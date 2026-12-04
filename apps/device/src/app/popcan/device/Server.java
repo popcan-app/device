@@ -1,0 +1,217 @@
+package app.popcan.device;
+
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
+import android.os.Process;
+import android.util.Log;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+final class Server {
+    static final String SOCKET = "popcan.device";
+    static final int VERSION = 1;
+
+    static final class Failure extends Exception {
+        final String code;
+
+        Failure(String code, String message) {
+            super(message);
+            this.code = code;
+        }
+    }
+
+    interface Handler {
+        JSONObject handle(JSONObject params) throws Exception;
+    }
+
+    private final App app;
+    private final CopyOnWriteArrayList<Client> clients = new CopyOnWriteArrayList<>();
+
+    Server(App app) {
+        this.app = app;
+    }
+
+    void start() {
+        Thread t = new Thread(this::serve, "popcan-server");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    void event(String name, JSONObject data) {
+        JSONObject msg = new JSONObject();
+        try {
+            msg.put("event", name);
+            msg.put("data", data == null ? new JSONObject() : data);
+        } catch (JSONException e) {
+            return;
+        }
+        for (Client c : clients) c.send(msg);
+    }
+
+    private void serve() {
+        LocalServerSocket server;
+        try {
+            server = new LocalServerSocket(SOCKET);
+        } catch (IOException e) {
+            Log.e(App.TAG, "listen @" + SOCKET, e);
+            return;
+        }
+        Log.i(App.TAG, "listening on @" + SOCKET);
+        for (;;) {
+            try {
+                LocalSocket s = server.accept();
+                int uid = s.getPeerCredentials().getUid();
+                if (uid != 0 && uid != Process.SHELL_UID && uid != Process.SYSTEM_UID) {
+                    s.close();
+                    continue;
+                }
+                Client c = new Client(s);
+                clients.add(c);
+                Thread t = new Thread(c::run, "popcan-client");
+                t.setDaemon(true);
+                t.start();
+            } catch (IOException e) {
+                Log.w(App.TAG, "accept", e);
+            }
+        }
+    }
+
+    private final class Client {
+        final LocalSocket socket;
+        final OutputStream out;
+
+        Client(LocalSocket socket) throws IOException {
+            this.socket = socket;
+            this.out = socket.getOutputStream();
+        }
+
+        synchronized void send(JSONObject msg) {
+            try {
+                out.write((msg.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            } catch (IOException e) {
+                close();
+            }
+        }
+
+        void close() {
+            clients.remove(this);
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
+        }
+
+        void run() {
+            try {
+                JSONObject hello = new JSONObject();
+                hello.put("protocol", "popcan.device");
+                hello.put("version", VERSION);
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents"));
+                JSONObject msg = new JSONObject();
+                msg.put("event", "hello");
+                msg.put("data", hello);
+                send(msg);
+                BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+                String line;
+                while ((line = in.readLine()) != null) {
+                    if (!line.trim().isEmpty()) send(dispatch(line));
+                }
+            } catch (IOException | JSONException e) {
+                Log.d(App.TAG, "client: " + e);
+            } finally {
+                close();
+            }
+        }
+    }
+
+    private JSONObject dispatch(String line) {
+        JSONObject res = new JSONObject();
+        Object id = null;
+        try {
+            JSONObject req;
+            try {
+                req = new JSONObject(line);
+            } catch (JSONException e) {
+                throw new Failure("bad_request", "not a JSON object");
+            }
+            id = req.opt("id");
+            String method = req.optString("method", "");
+            JSONObject params = req.optJSONObject("params");
+            if (params == null) params = new JSONObject();
+            Handler h = handler(method);
+            if (h == null) throw new Failure("unknown_method", method);
+            JSONObject result = h.handle(params);
+            res.put("ok", true);
+            res.put("result", result == null ? new JSONObject() : result);
+        } catch (Failure f) {
+            fail(res, f.code, f.getMessage());
+        } catch (Exception e) {
+            fail(res, "internal", String.valueOf(e));
+        }
+        try {
+            if (id != null) res.put("id", id);
+        } catch (JSONException ignored) {
+        }
+        return res;
+    }
+
+    private static void fail(JSONObject res, String code, String message) {
+        try {
+            res.put("ok", false);
+            res.put("error", new JSONObject().put("code", code).put("message", message == null ? "" : message));
+        } catch (JSONException ignored) {
+        }
+    }
+
+    private Handler handler(String method) {
+        switch (method) {
+            case "ping":
+                return p -> new JSONObject().put("version", VERSION);
+            case "ime.state":
+                return p -> Ime.state();
+            case "ime.setInset":
+                return Ime::setInset;
+            case "ime.commit":
+                return Ime::commit;
+            case "ime.compose":
+                return Ime::compose;
+            case "ime.finishCompose":
+                return Ime::finishCompose;
+            case "ime.delete":
+                return Ime::delete;
+            case "ime.select":
+                return Ime::select;
+            case "ime.key":
+                return Ime::key;
+            case "ime.action":
+                return Ime::action;
+            case "ime.text":
+                return Ime::text;
+            case "ime.hide":
+                return Ime::hide;
+            case "biometric.status":
+                return p -> app.biometrics.status();
+            case "biometric.enroll":
+                return app.biometrics::enroll;
+            case "biometric.remove":
+                return app.biometrics::remove;
+            case "biometric.respond":
+                return app.biometrics::respond;
+            case "recents.show":
+                return p -> {
+                    RecentsActivity.toggle(app, true);
+                    return null;
+                };
+            default:
+                return null;
+        }
+    }
+}

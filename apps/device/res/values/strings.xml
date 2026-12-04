@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Popcan</string>
+    <string name="keyboard_name">Popcan keyboard</string>
+    <string name="recents_empty">No recent apps</string>
+    <string name="recents_clear">Clear all</string>
+</resources>

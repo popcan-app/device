@@ -1,0 +1,13 @@
+on post-fs-data
+    mkdir /data/vendor/wifi 0771 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+    start popcan-wifi
+
+on boot
+    setprop wifi.interface wlan0
+
+service popcan-wifi /vendor/bin/popcan-wifi.sh
+    user root
+    group root wifi net_admin net_raw inet
+    disabled

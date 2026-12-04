@@ -1,0 +1,64 @@
+Popcan device image
+Required Notice: Copyright 2026 Jonas Danila (https://popcan.app)
+Licensor Line of Business: Popcan virtual and cloud device platform (https://popcan.app)
+
+Popcan's own code in this repository (build scripts, init, system app, HALs,
+tools and the Go module with its proto packages) is licensed under the PolyForm
+Shield License 1.0.0 (LICENSE). Everything listed below is not: each part keeps
+its own licence, in this repository and in the image. The Apache License 2.0 is
+in LICENSES/Apache-2.0.txt.
+
+A copy of this file, of LICENSE and of LICENSES/Apache-2.0.txt is in the image
+under /system/etc/popcan/; Android's own notices are in
+/system/etc/NOTICE.xml.gz and in each APEX.
+
+In this repository:
+
+- vendor/bin/redroid.c2.sh and vendor/etc/init/popcan-c2.rc are adapted from
+  redroid's Codec2 switch (https://github.com/remote-android/redroid-c2),
+  Apache-2.0; changed for Popcan (Codec2 always on, other buffer pools).
+- Declarations of Android interfaces follow the Android Open Source Project,
+  Apache-2.0: the stubs in apps/device/stubs, build/contacts/stubs and
+  build/signatures/stubs, the gralloc structures in build/gralloc/gralloc.c,
+  the headers in build/camera/include and the WebView provider list in
+  build/rro/webview-res.
+- The NFC controller simulator in build/nfc is modelled on AOSP's casimir
+  (packages/modules/Nfc/tools/casimir), Apache-2.0.
+- CLA.md is adapted from the Individual Contributor License Agreement of the
+  Apache Software Foundation, Apache-2.0.
+
+In the image built from it:
+
+- redroid (https://github.com/remote-android/redroid-doc): the base image,
+  Apache-2.0. It is built from the Android Open Source Project, Apache-2.0
+  with components under BSD, MIT, GPL-2.0 (kernel headers only) and other
+  licences listed in /system/etc/NOTICE.xml.gz. Files the build patches
+  (init scripts, build.prop, services.jar, ContactsProvider) stay under
+  their upstream licence.
+- AOSP sources compiled here (hardware/interfaces AIDL definitions,
+  system/media camera_metadata, frameworks/native and system/core headers):
+  Apache-2.0.
+- Chromium and its WebView, built by holtdroid/chromium-builds
+  (https://github.com/holtdroid/chromium-builds) from unmodified Chromium
+  sources: BSD-3-Clause, with the licences of bundled third-party code
+  shown at chrome://credits and in the WebView's about page.
+- From the Android emulator's Google APIs system image (vendor partition):
+  the Wi-Fi HAL and libwifi-hal (Apache-2.0, AOSP), wpa_supplicant
+  (BSD-3-Clause) and mac80211_create_radios (Apache-2.0). With
+  NDK_TRANSLATION=on (amd64, off by default) also libndk_translation and
+  berberis, distributed under the Android Software Development Kit
+  License Agreement.
+- From Alpine Linux packages: hostapd (BSD-3-Clause), nftables and libnftnl
+  (GPL-2.0-or-later), libmnl and libnl (LGPL-2.1-or-later), readline
+  (GPL-3.0-or-later), GMP (LGPL-3.0-or-later or GPL-2.0-or-later), ncurses
+  (X11), jansson and musl (MIT), OpenSSL (Apache-2.0). Their sources are those
+  of the Alpine 3.22 packages of the same versions.
+- stb_image_write by Sean Barrett (https://github.com/nothings/stb):
+  public domain or MIT, at the user's choice.
+- Mesa (https://mesa3d.org), only with GPU=mesa: MIT.
+- Go modules linked into /popcan-init, /vendor/bin/popcan-net,
+  /vendor/bin/popcan-data and /vendor/bin/popcan-web: google/nftables,
+  vishvananda/netlink and vishvananda/netns (Apache-2.0), mdlayher/netlink and
+  mdlayher/socket (MIT), coder/websocket (ISC), golang.org/x/sys,
+  golang.org/x/net and golang.org/x/sync (BSD-3-Clause), and the Go standard
+  library (BSD-3-Clause).

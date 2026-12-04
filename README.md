@@ -1,0 +1,93 @@
+# Popcan device image
+
+Android 16 in a container for [Popcan](https://popcan.app): redroid's 64-bit-only base prepared to be driven from a web panel. Published as `ghcr.io/popcan-app/device:16` (also `:16-<commit sha>` and `:latest`) for `linux/amd64` and `linux/arm64`.
+
+What it adds to redroid:
+
+- **The Popcan system app** (`app.popcan.device`): the home screen, recents, the keyboard and the control socket `@popcan.device` ([docs/PROTOCOL.md](docs/PROTOCOL.md), version 1). Launcher3 and LatinIME are gone.
+- **A keyboard that takes no space**: the default input method has height 0, so apps keep the whole screen while the portal types; `ime.setInset` reserves an empty area for phone clients with their own keyboard. Any script works: text is committed as given (`commitText`, composing, deletion, selection, key events, editor actions), and the focused editor's input type, action, hint and locales are reported back.
+- **Fingerprint and face unlock answered from the portal**: fake AIDL HALs with working enrolment; when an app calls `BiometricPrompt`, the socket raises `biometric.prompt` and the portal answers `match` or `no_match`.
+- **Chromium 159** ([holtdroid/chromium-builds](https://github.com/holtdroid/chromium-builds)) as the default browser and its WebView as the system WebView, both checked at build time for checksum, package, signer, ABI and uncompressed libraries.
+- **Wi-Fi from boot**: a simulated access point `FizzBuzz` the device joins at boot, with no privileges beyond Android's own (see [Wi-Fi](#wi-fi)).
+- **A device identity set by whoever runs it**: model, manufacturer, brand, device, build number, fingerprint, serial, device name and MAC addresses, at runtime (see [Identity](#identity)).
+- **Fewer system apps**, removed before the final `FROM scratch` so the download shrinks: the list is in [docs/DECISIONS.md](docs/DECISIONS.md) (4).
+- Kept from [holtdroid-redroid](https://github.com/holtdroid/holtdroid-redroid): adbd as root, Codec2 software video encoders, a camera HAL fed over `@holtdroid-camera`, an init wrapper that keeps Android off the node's cgroups and sysctls, capability trimming for unprivileged containers, Android 16 on mainline kernels (ashmem and uname shims), the userfaultfd GC, fewer first-boot packages, and minimal system bars behind `androidboot.holtdroid_bars=minimal`.
+
+## Running it
+
+The host kernel needs binder (`modprobe binder_linux` on Ubuntu, from `linux-modules-extra`); for Wi-Fi also `modprobe mac80211_hwsim radios=0`. Nothing else on the host changes. [scripts/boot.sh](scripts/boot.sh) runs the image the way holtdroid's `provider/docker` does, without `--privileged`:
+
+```sh
+IMAGE=ghcr.io/popcan-app/device:16 bash scripts/boot.sh
+adb connect 127.0.0.1:5555
+```
+
+That is: `--cap-drop ALL` plus Android's capabilities and `MKNOD`, `apparmor=unconfined`, the devices `/dev/fuse`, `/dev/net/tun`, `/dev/loop-control` and `/dev/null` as `/dev/kmsg` (plus `/dev/dma_heap/system` when the host has it, for the screen stream with software rendering), the device cgroup rules `b 7:* rwm` and `c <binder major>:* rwm`, a private cgroup namespace and a volume on `/data`. `SECCOMP=<profile.json>` sets the seccomp profile; the verification below used holtdroid's `session.AndroidSeccomp`.
+
+### Identity
+
+Set with `POPCAN_<KEY>` environment variables or `popcan.<key>=<value>` boot arguments (arguments win). popcan-init writes them into the `ro.*` properties before Android's init starts, for this boot only; nothing is baked in.
+
+| Key | Default | Sets |
+|---|---|---|
+| `manufacturer` | `Popcan` | `ro.product.manufacturer` and every partition's |
+| `brand` | `popcan` | `ro.product.brand`, fingerprint |
+| `model` | `Popcan One` | `ro.product.model` (`Build.MODEL`) |
+| `device` | `one` | `ro.product.device`, `ro.build.product`, fingerprint |
+| `product` | `popcan_one` | `ro.product.name`, fingerprint |
+| `board` | the device | `ro.product.board` |
+| `device_name` | the model | Settings' device name, the Bluetooth name |
+| `build_id` | Android's (`BP2A.250605.031.A3`) | `ro.build.id`, display id, fingerprint |
+| `incremental` | `1` | `ro.build.version.incremental` |
+| `build_type`, `build_tags` | `user`, `release-keys` | `ro.build.type`, `ro.build.tags` |
+| `build_user`, `build_host` | `popcan` | `ro.build.user`, `ro.build.host` |
+| `fingerprint` | built from the above | `ro.build.fingerprint` and every partition's |
+| `serial` | random, kept in `/data` | `ro.serialno` (`androidboot.serialno`) |
+| `wifi_mac` | random, kept in `/data` | `wlan0`'s address (`WifiInfo`) |
+| `bt_mac` | Android's | `persist.service.bdroid.bdaddr` (amd64; arm64 has no Bluetooth) |
+| `wifi_ssid` | `FizzBuzz` | the simulated network |
+
+Values are checked: no line breaks, codenames limited to letters, digits, `.`, `_` and `-`, MACs as `02:00:00:12:34:56`; an unknown `POPCAN_` variable stops the boot. Build-time and unchangeable: the Android version and security patch of the redroid base, the ABI, and `ro.debuggable=1`, which adbd as root needs. No default contains `redroid`, `userdebug`, `test-keys` or `sdk`.
+
+### Wi-Fi
+
+With `mac80211_hwsim` loaded, the image creates two radios inside its own network namespace, moves one into a private router namespace running hostapd and dnsmasq, and joins it as soon as WifiService is up. The uplink is NATed through the container's `eth0`.
+
+| Option | Host needs | Container needs | Result |
+|---|---|---|---|
+| `mac80211_hwsim radios=0` (used) | the module loaded once | `NET_ADMIN`, `SYS_ADMIN` (already in Android's list) | real 802.11 association, any SSID, configurable MAC |
+| `virt_wifi` | the module | `NET_ADMIN` | a fake connected network whose SSID is fixed in the kernel (`VirtWifi`) |
+| none | nothing | nothing | no Wi-Fi; the uplink appears as Ethernet `eth1` |
+
+No option needs more than redroid already does; radios live in the container's network namespace and disappear with it. The image never loads a module itself.
+
+## Verified
+
+On 2026-12-04 the arm64 image was built and booted in a Lima VM (Ubuntu, kernel 7.0, 6 vCPU on Apple Silicon) with `scripts/boot.sh` and holtdroid's seccomp profile, unprivileged, then checked over adb:
+
+- `sys.boot_completed=1` 8 s after `docker run` on a fresh volume; about 830 MiB of memory once idle. Image 848 MB compressed.
+- Launcher3, LatinIME, Provision, ManagedProvisioning, Browser2, Calendar, Music, QuickSearchBox, Traceur, BasicDreams, EasterEgg, WallpaperCropper, MtpService, DynamicSystemInstallationService and PrintRecommendationService absent (`pm path`).
+- `dumpsys webviewupdate`: current provider `com.android.webview` 159.0.8154.58. Role holders: browser `org.chromium.chrome` (159.0.8154.58), home `app.popcan.device`. Opening `http://example.com` starts `ChromeTabbedActivity`. Recents component `app.popcan.device/.RecentsActivity`, and `recents.show` and the home key switch between recents and home.
+- `cmd wifi status`: connected to `FizzBuzz` (and to `CanOfWorms` with `POPCAN_WIFI_SSID`), the network is `WIFI CONNECTED` in `dumpsys connectivity`; `WifiInfo` MAC equals `POPCAN_WIFI_MAC`.
+- Identity overrides (`Galaxy A05`/`samsung`, `Pixel 8a`/`Google`): `getprop` shows the model, manufacturer, brand, device, product, build id, incremental, serial and `brand/product/device:16/id/incremental:user/release-keys` fingerprint; Settings' device name follows `popcan.device_name`.
+- Default input method `app.popcan.device/.Keyboard`. In a test app's text field the keyboard window frame is 0 px high; with `ime.setInset {"dp":260}` it is 683 px and back to 0 with `{"px":0}`. `ime.commit` of Russian, Chinese, Korean and emoji text, `ime.compose` + `ime.finishCompose`, `ime.key` (backspace) and `ime.action` reached the app; `ime.start` reported input type, action `send` and hint.
+- `biometric.enroll` for fingerprint and face; a `BiometricPrompt` (`BIOMETRIC_STRONG`) raised `biometric.prompt`, `no_match` gave the app `onAuthenticationFailed`, `match` gave `onAuthenticationSucceeded` (type biometric). With face only, `match` succeeds after the prompt's Confirm tap, Android's default for face unless the app calls `setConfirmationRequired(false)`.
+- File capabilities survive the prune stage: `run-as` and `simpleperf_app_runner` keep `cap_setgid,cap_setuid=ep` (also diffed at build time).
+- adb through the published port (`docker run -p`) connects.
+
+Not verified here: amd64 (built only in CI, same stages with x86_64 artifacts), Bluetooth (off on arm64, DECISIONS 11), GPU rendering, the camera feed.
+
+## Known limits
+
+- Bluetooth is off on arm64 (redroid's sim HAL there is an ASan build that crashes).
+- Keys bound to biometric authentication (`CryptoObject`) don't work: the fake HALs' tokens are not signed for KeyMint.
+- Platform and system app are signed with AOSP's public test keys.
+- No hardware video encoders.
+
+## Building
+
+`make image` builds one platform (`PLATFORM=linux/arm64` by default) with the pins from `versions/16.env`; build arguments `GPU=mesa` (amd64 Vulkan drivers), `NDK_TRANSLATION=on` (amd64 runs arm64 apps, Android SDK licence), `BLUETOOTH=on|off|auto`, `CAMERA=on|off`. The Android SDK tools run as `linux/amd64`, emulated on an arm64 builder.
+
+## Licences
+
+Apache-2.0 ([LICENSE](LICENSE)); third-party components and their licences are listed in [NOTICE](NOTICE), which the image carries in `/system/etc/popcan/`.

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Removes the system apps Popcan replaces or doesn't need from the root file
+# system in $1; fails when one of them is gone upstream, so the list stays true.
+set -eu
+cd "$1"
+for d in \
+  system/app/BasicDreams system/app/BookmarkProvider system/app/EasterEgg system/app/PrintRecommendationService system/app/Traceur \
+  system/priv-app/BuiltInPrintService system/priv-app/DeviceAsWebcam system/priv-app/DeviceDiagnostics \
+  system/priv-app/DynamicSystemInstallationService system/priv-app/LiveWallpapersPicker system/priv-app/ManagedProvisioning \
+  system/priv-app/MtpService system/priv-app/MusicFX \
+  system/product/app/Browser2 system/product/app/Calendar system/product/app/LatinIME system/product/app/Music \
+  system/product/app/PhotoTable system/product/app/QuickSearchBox \
+  system/system_ext/app/AccessibilityMenu \
+  system/system_ext/priv-app/Launcher3QuickStep system/system_ext/priv-app/Provision system/system_ext/priv-app/WallpaperCropper; do
+  test -d "$d" || { echo "prune: $d is missing upstream" >&2; exit 1; }
+  rm -rf "$d"
+done
+for f in $(grep -rlE 'package="(com.android.launcher3|com.android.inputmethod.latin|com.android.provision|com.android.managedprovisioning|com.android.wallpapercropper|com.android.mtp|com.android.dynsystem|com.android.traceur)"' system/etc/permissions system/system_ext/etc/permissions system/product/etc/permissions 2>/dev/null); do
+  if [ "$(grep -c '<privapp-permissions ' "$f")" = 1 ]; then rm "$f"; fi
+done
+rm -rf system/product/app/webview/oat system/product/app/webview/lib
+chmod 755 system/priv-app/PopcanDevice system/product/app/Chromium system/etc/popcan
+bad=$(find system vendor -type d ! -perm -0001 ! -path system/xbin ! -path vendor/lost+found)
+[ -z "$bad" ] || { echo "prune: directories others can't enter: $bad" >&2; exit 1; }
+test -f system/product/app/webview/webview.apk
+test -f system/product/app/Chromium/Chromium.apk
+test -f system/priv-app/PopcanDevice/PopcanDevice.apk

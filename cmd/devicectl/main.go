@@ -1,0 +1,136 @@
+// Command devicectl talks to the Popcan system app's control socket
+// (docs/protocol.md) through a forwarded port:
+//
+//	adb forward tcp:7100 localabstract:popcan.device
+//	devicectl call ime.commit '{"text":"привет"}'
+//	devicectl wait biometric.prompt
+//	devicectl events
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"os"
+	"time"
+)
+
+type message struct {
+	ID     *int64          `json:"id,omitempty"`
+	OK     *bool           `json:"ok,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+	Event string          `json:"event,omitempty"`
+	Data  json.RawMessage `json:"data,omitempty"`
+}
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:7100", "forwarded control socket")
+	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+	if err := run(*addr, *timeout, flag.Args()); err != nil {
+		fmt.Fprintln(os.Stderr, "devicectl:", err)
+		os.Exit(1)
+	}
+}
+
+func run(addr string, timeout time.Duration, args []string) error {
+	if len(args) == 0 {
+		flag.Usage()
+		return errors.New("no command")
+	}
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	in := bufio.NewScanner(conn)
+	in.Buffer(make([]byte, 1<<20), 1<<24)
+	next := func() (message, error) {
+		if timeout > 0 {
+			_ = conn.SetReadDeadline(time.Now().Add(timeout))
+		}
+		if !in.Scan() {
+			if in.Err() != nil {
+				return message{}, in.Err()
+			}
+			return message{}, errors.New("connection closed")
+		}
+		var m message
+		err := json.Unmarshal(in.Bytes(), &m)
+		return m, err
+	}
+	hello, err := next()
+	if err != nil {
+		return fmt.Errorf("hello: %w", err)
+	}
+	if hello.Event != "hello" {
+		return fmt.Errorf("expected hello, got %s", in.Text())
+	}
+	switch args[0] {
+	case "call":
+		if len(args) < 2 {
+			return errors.New("call needs a method")
+		}
+		params := json.RawMessage("{}")
+		if len(args) > 2 {
+			params = json.RawMessage(args[2])
+			if !json.Valid(params) {
+				return errors.New("params are not valid JSON")
+			}
+		}
+		req, _ := json.Marshal(map[string]any{"id": 1, "method": args[1], "params": params})
+		if _, err := conn.Write(append(req, '\n')); err != nil {
+			return err
+		}
+		for {
+			m, err := next()
+			if err != nil {
+				return err
+			}
+			if m.ID == nil {
+				continue
+			}
+			fmt.Println(in.Text())
+			if m.OK == nil || !*m.OK {
+				return errors.New("call failed")
+			}
+			return nil
+		}
+	case "wait":
+		if len(args) < 2 {
+			return errors.New("wait needs an event name")
+		}
+		for {
+			m, err := next()
+			if err != nil {
+				return err
+			}
+			if m.Event == args[1] {
+				fmt.Println(in.Text())
+				return nil
+			}
+		}
+	case "events":
+		timeout = 0
+		_ = conn.SetReadDeadline(time.Time{})
+		for {
+			if _, err := next(); err != nil {
+				return err
+			}
+			fmt.Println(in.Text())
+		}
+	default:
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+}
