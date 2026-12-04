@@ -55,6 +55,10 @@ final class Server {
         for (Client c : clients) c.send(msg);
     }
 
+    boolean hasClients() {
+        return !clients.isEmpty();
+    }
+
     private void serve() {
         LocalServerSocket server;
         try {
@@ -114,7 +118,7 @@ final class Server {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
-                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar"));
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -250,6 +254,12 @@ final class Server {
                 return p -> calendar().list(p);
             case "calendar.reset":
                 return p -> calendar().reset(p);
+            case "passkeys.sync":
+                return p -> Passkeys.sync(app, p);
+            case "passkeys.list":
+                return p -> Passkeys.list(app);
+            case "passkey.respond":
+                return Passkeys::respond;
             default:
                 return null;
         }

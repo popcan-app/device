@@ -2,8 +2,8 @@
 
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
-biometric sensors, recents, the app list and the system contacts and
-calendar. `cmd/devicectl` is a reference client.
+biometric sensors, recents, the app list, the system contacts and
+calendar, and passkeys. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -22,7 +22,7 @@ calendar. `cmd/devicectl` is a reference client.
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -80,6 +80,9 @@ may change.
 | `calendar.ack` | `{items:[{localId, localVersion, id?, version?}]}` | `{acked, stale:[localId]}` |
 | `calendar.list` | `{offset?=0, limit?=100}` | `{events:[{localId, id?, version?, event}], total}` |
 | `calendar.reset` | | `{deleted}`: removes the Popcan calendars and their events |
+| `passkeys.sync` | `{passkeys:[{id, rpId, userName, userDisplayName?, userHandle, lastUsed?}]}` | `{count}`: replaces the passkeys the device offers; no private keys |
+| `passkeys.list` | | `{passkeys:[…]}`: what the device offers now, with passkeys created since the last sync |
+| `passkey.respond` | `{requestId, …}` | `{answered}`: answers `passkey.create` or `passkey.get` |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -96,6 +99,9 @@ as the current input method; otherwise they fail with `no_editor`.
 | `biometric.cancel` | `{modality}`: the app or the framework cancelled it |
 | `biometric.answered` | `{modality, result}` |
 | `biometric.enrolled` | `{modality, user, id}` |
+| `passkey.create` | `{requestId, rp, user, origin, package, clientDataHash, pubKeyCredParams, excludeCredentials, authenticatorSelection, attestation}` |
+| `passkey.get` | `{requestId, credentialId, rpId, origin, package, clientDataHash, userVerification}` |
+| `passkey.cancel` | `{requestId}`: the app gave up or 120 s passed |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
@@ -174,3 +180,42 @@ calendars first. A recurring event (`rrule`) has `duration` (RFC 5545)
 instead of `end`. An all-day event starts and ends at UTC midnight.
 `status` is `confirmed`, `tentative` or `cancelled`; `reminders` are minutes
 before the start. Pulled events also carry `localCalendarId`.
+
+## Passkeys
+
+The portal is the authenticator: it keeps the private keys and signs; the
+device never sees a key. The system app is Android's credential provider
+(a system `CredentialProviderService`, always enabled), so an app that asks
+Credential Manager for a passkey, directly or through androidx.credentials,
+gets Popcan's entries in the system sheet.
+
+1. The portal sends `passkeys.sync` with the metadata of its passkeys
+   (`id` and `userHandle` base64url, as in WebAuthn). The device offers
+   them for their `rpId` and the request's `allowCredentials`. Without a
+   connected client it offers nothing.
+2. **Sign-in.** The user picks a Popcan passkey; the server sends
+   `passkey.get`. The portal asks its user, then answers with
+   `passkey.respond {requestId, authenticatorData, signature, userHandle?}`:
+   `authenticatorData` is `SHA-256(rpId) ‖ flags ‖ signCount`, and
+   `signature` is the credential key's signature over
+   `authenticatorData ‖ clientDataHash`.
+3. **Registration.** The user picks Popcan in the create sheet; the server
+   sends `passkey.create`. The portal answers with
+   `{requestId, credentialId, attestationObject, authenticatorData,
+   publicKey, publicKeyAlgorithm}` (`publicKey` is the SPKI DER), and the
+   device adds the passkey to the ones it offers.
+4. Either may be refused with `{requestId, error}`: `cancelled`,
+   `not_allowed`, `excluded` (a credential in `excludeCredentials` is the
+   portal's) or `not_supported` (no algorithm in `pubKeyCredParams`). The
+   app gets the matching WebAuthn error. No answer in 120 s cancels it.
+
+The device builds `clientDataJSON` (`type`, `challenge`, `origin`, and
+`androidPackageName` for apps) and the WebAuthn JSON the app receives;
+`clientDataHash` is its SHA-256, or the hash a privileged browser passed
+in. `origin` is the browser's origin, or for an app
+`android:apk-key-hash:<base64url SHA-256 of its signing certificate>`,
+which is what the relying party checks against its `assetlinks.json`.
+
+`devicectl authenticator keys.json` is a reference portal side: ES256 keys
+in a file, flags UP, UV, BE and BS, `none` attestation, a sign counter per
+key; it approves every request (`-deny` refuses them).
