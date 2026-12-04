@@ -5,6 +5,7 @@ Android 16 in a container for [Popcan](https://popcan.app): redroid's 64-bit-onl
 What it adds to redroid:
 
 - **The Popcan system app** (`app.popcan.device`): the home screen, recents, the keyboard and the control socket `@popcan.device` ([docs/PROTOCOL.md](docs/PROTOCOL.md), version 1). Launcher3 and LatinIME are gone.
+- **Contacts and calendar synced by the portal**: the system contacts and calendar sit under a local `Popcan` account the portal pushes to and pulls app edits from over the socket. Settings and Contacts stay installed for the intents apps rely on, but have no launcher entry.
 - **A keyboard that takes no space**: the default input method has height 0, so apps keep the whole screen while the portal types; `ime.setInset` reserves an empty area for phone clients with their own keyboard. Any script works: text is committed as given (`commitText`, composing, deletion, selection, key events, editor actions), and the focused editor's input type, action, hint and locales are reported back.
 - **Fingerprint and face unlock answered from the portal**: fake AIDL HALs with working enrolment; when an app calls `BiometricPrompt`, the socket raises `biometric.prompt` and the portal answers `match` or `no_match`.
 - **Chromium 159** ([holtdroid/chromium-builds](https://github.com/holtdroid/chromium-builds)) as the default browser and its WebView as the system WebView, both checked at build time for checksum, package, signer, ABI and uncompressed libraries.
@@ -74,6 +75,7 @@ On 2026-12-04 the arm64 image was built and booted in a Lima VM (Ubuntu, kernel 
 - `biometric.enroll` for fingerprint and face; a `BiometricPrompt` (`BIOMETRIC_STRONG`) raised `biometric.prompt`, `no_match` gave the app `onAuthenticationFailed`, `match` gave `onAuthenticationSucceeded` (type biometric). With face only, `match` succeeds after the prompt's Confirm tap, Android's default for face unless the app calls `setConfirmationRequired(false)`.
 - File capabilities survive the prune stage: `run-as` and `simpleperf_app_runner` keep `cap_setgid,cap_setuid=ep` (also diffed at build time).
 - adb through the published port (`docker run -p`) connects.
+- Contacts and calendar sync: `contacts.push` of a contact with phones, a custom-labelled email, organization and note shows up in `content://com.android.contacts`; an edit from the shell comes back in `contacts.pull` with the portal's id and version, a stale `localVersion` is refused by `contacts.ack`, the right one clears it. `calendar.pushCalendars` and `calendar.push` of a single and a weekly event (`rrule` + `duration`) expand into instances with reminders; a deletion on the device comes back as `deleted` and the ack removes it. `contacts.changed` and `calendar.changed` fire on device edits. Settings has no launcher entry, while `android.settings.SETTINGS` and `APPLICATION_DETAILS_SETTINGS` still open; `apps.list` leaves Settings and Contacts out. The system app holds the contacts and calendar permissions from first boot.
 
 Not verified here: amd64 (built only in CI, same stages with x86_64 artifacts), Bluetooth (off on arm64, DECISIONS 11), GPU rendering, the camera feed.
 

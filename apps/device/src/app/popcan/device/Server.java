@@ -114,7 +114,7 @@ final class Server {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
-                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents"));
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -171,6 +171,18 @@ final class Server {
         }
     }
 
+    private ContactsSync contacts() throws Failure {
+        ContactsSync c = app.contacts;
+        if (c == null) throw new Failure("not_ready", "contacts are not available before the user is unlocked");
+        return c;
+    }
+
+    private CalendarSync calendar() throws Failure {
+        CalendarSync c = app.calendar;
+        if (c == null) throw new Failure("not_ready", "the calendar is not available before the user is unlocked");
+        return c;
+    }
+
     private Handler handler(String method) {
         switch (method) {
             case "ping":
@@ -210,6 +222,34 @@ final class Server {
                     RecentsActivity.toggle(app, true);
                     return null;
                 };
+            case "apps.list":
+                return p -> Apps.list(app, p);
+            case "apps.icon":
+                return p -> Apps.icon(app, p);
+            case "contacts.push":
+                return p -> contacts().push(p);
+            case "contacts.pull":
+                return p -> contacts().pull(p);
+            case "contacts.ack":
+                return p -> contacts().ack(p);
+            case "contacts.list":
+                return p -> contacts().list(p);
+            case "contacts.reset":
+                return p -> contacts().reset(p);
+            case "calendar.calendars":
+                return p -> calendar().calendars(p);
+            case "calendar.pushCalendars":
+                return p -> calendar().pushCalendars(p);
+            case "calendar.push":
+                return p -> calendar().push(p);
+            case "calendar.pull":
+                return p -> calendar().pull(p);
+            case "calendar.ack":
+                return p -> calendar().ack(p);
+            case "calendar.list":
+                return p -> calendar().list(p);
+            case "calendar.reset":
+                return p -> calendar().reset(p);
             default:
                 return null;
         }

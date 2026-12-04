@@ -2,7 +2,8 @@
 
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
-biometric sensors and recents. `cmd/devicectl` is a reference client.
+biometric sensors, recents, the app list and the system contacts and
+calendar. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -21,7 +22,7 @@ biometric sensors and recents. `cmd/devicectl` is a reference client.
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -40,7 +41,8 @@ incompatible one raises it.
 request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call), `timeout`, `nothing_pending`, `hal_unavailable`,
-`enroll_failed`, `remove_failed`, `internal`. Messages are for logs only and
+`enroll_failed`, `remove_failed`, `not_found`, `not_ready` (contacts and
+calendar before the user is unlocked), `internal`. Messages are for logs only and
 may change.
 
 ## Methods
@@ -64,6 +66,20 @@ may change.
 | `biometric.remove` | `{modality?, user?=0}` | removes every template of the user |
 | `biometric.respond` | `{result:"match"\|"no_match", modality?}` | `{modality, answered}`: answers the waiting authentication |
 | `recents.show` | | opens the recents screen |
+| `apps.list` | `{includeHidden?=false}` | `{apps:[{package, activity, label, system, hidden?}]}`: launchable activities, without Settings and Contacts unless `includeHidden` |
+| `apps.icon` | `{package}` | `{package, png}`: the launcher icon, 192 px, base64 |
+| `contacts.push` | `{contacts:[Contact]}` | `{upserted, deleted, items:[{id, localId}\|{id, deleted}]}` |
+| `contacts.pull` | `{limit?=100}` | `{changes:[Change], more}` |
+| `contacts.ack` | `{items:[{localId, localVersion, id?, version?}]}` | `{acked, stale:[localId]}` |
+| `contacts.list` | `{offset?=0, limit?=100}` | `{contacts:[{localId, id?, version?, contact}], total}` |
+| `contacts.reset` | | `{deleted}`: removes every Popcan contact |
+| `calendar.pushCalendars` | `{calendars:[{id, name, color?="#RRGGBB", timezone?, visible?=true, readOnly?=false, deleted?}]}` | `{items:[{id, localId}\|{id, deleted}]}` |
+| `calendar.calendars` | | `{calendars:[{localId, id, name, color, timezone, visible, readOnly}]}` |
+| `calendar.push` | `{events:[Event]}` | `{upserted, deleted, items}` |
+| `calendar.pull` | `{limit?=100}` | `{changes:[Change], more}` |
+| `calendar.ack` | `{items:[{localId, localVersion, id?, version?}]}` | `{acked, stale:[localId]}` |
+| `calendar.list` | `{offset?=0, limit?=100}` | `{events:[{localId, id?, version?, event}], total}` |
+| `calendar.reset` | | `{deleted}`: removes the Popcan calendars and their events |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -80,6 +96,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `biometric.cancel` | `{modality}`: the app or the framework cancelled it |
 | `biometric.answered` | `{modality, result}` |
 | `biometric.enrolled` | `{modality, user, id}` |
+| `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
 untrusted display text.
@@ -100,3 +117,60 @@ Between the app and the HALs the socket is internal:
 HALs, line-based (`auth <user> <operationId>`, `detect <user>`, `cancel`,
 `ok match|nomatch`, `enrolled <user> <id>` towards the app; `match`,
 `nomatch` from it), not part of this protocol.
+
+## Contacts and calendar sync
+
+The portal owns the data; the device keeps a copy that apps read and edit
+through the normal providers. Everything lives under one local account,
+`Popcan` of type `app.popcan.device`, created at boot. Its sync adapters do
+nothing: the portal syncs over this socket, as the account's sync adapter
+(`CALLER_IS_SYNCADAPTER`), so its writes never mark rows dirty.
+
+- **Ids.** `id` is the portal's id (1 to 256 characters), stored as the
+  row's `SOURCE_ID` / `_SYNC_ID`. `version` is an opaque portal string
+  (an etag), stored and returned untouched. `localId` is the provider's row
+  id. A contact or event an app created on the device has no `id` until the
+  portal acks it with one.
+- **Push** upserts by `id` and replaces the whole item: its phones, emails,
+  reminders and so on. `deleted:true` removes it for good. The portal wins:
+  a push clears the item's local changes.
+- **Pull** returns what apps changed or deleted since the last ack: `Change`
+  is `{localId, id?, version?, localVersion, deleted, contact|event}`. Ack
+  each change with the `localVersion` it came with, plus the `id` and
+  `version` the portal gave it. An item changed again after the pull fails
+  the ack (`stale`) and shows up in the next pull. Acking a deletion removes
+  the row.
+- At most 500 items per call; strings up to 16 KiB; lists up to 50 entries.
+
+`Contact`:
+
+```json
+{"id":"c1","version":"e3","starred":false,
+ "name":{"display":"Ada Lovelace","given":"Ada","family":"Lovelace","middle":"","prefix":"","suffix":""},
+ "phones":[{"number":"+44 20 7946 0000","type":"mobile"}],
+ "emails":[{"address":"ada@example.com","type":"work"}],
+ "addresses":[{"formatted":"12 St James's Sq, London","type":"home"}],
+ "organization":{"company":"Analytical Engines","title":"Programmer"},
+ "note":"…","photo":"<base64 JPEG or PNG, at most 1 MiB>"}
+```
+
+Phone types: `home`, `mobile`, `work`, `fax_work`, `fax_home`, `pager`,
+`other`, `callback`, `car`, `company_main`, `isdn`, `main`, `other_fax`,
+`radio`, `telex`, `tty_tdd`, `work_mobile`, `work_pager`, `assistant`,
+`mms`. Email: `home`, `work`, `other`, `mobile`. Address: `home`, `work`,
+`other`. Any of them may be `custom` with a `label`.
+
+`Event` (times in milliseconds since the epoch, UTC):
+
+```json
+{"id":"e1","version":"7","calendar":"work","title":"Stand-up","description":"…","location":"Room 3",
+ "start":1765263600000,"end":1765264500000,"allDay":false,"timezone":"Europe/Berlin",
+ "rrule":"FREQ=WEEKLY;BYDAY=MO","duration":"PT15M","exdate":"20261215T090000Z",
+ "free":false,"status":"confirmed","reminders":[10]}
+```
+
+`calendar` is a calendar's `id` from `calendar.pushCalendars`; push the
+calendars first. A recurring event (`rrule`) has `duration` (RFC 5545)
+instead of `end`. An all-day event starts and ends at UTC midnight.
+`status` is `confirmed`, `tentative` or `cancelled`; `reminders` are minutes
+before the start. Pulled events also carry `localCalendarId`.

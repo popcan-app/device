@@ -7,5 +7,6 @@
         <permission name="android.permission.MANAGE_BIOMETRIC" />
         <permission name="android.permission.USE_BIOMETRIC_INTERNAL" />
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <permission name="android.permission.CHANGE_COMPONENT_ENABLED_STATE" />
     </privapp-permissions>
 </permissions>
