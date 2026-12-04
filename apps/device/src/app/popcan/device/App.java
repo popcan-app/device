@@ -41,6 +41,7 @@ public class App extends Application {
         biometrics.start();
         Apps.hideSettings(this);
         Notifications.start(this);
+        CaCerts.approve(this);
         HandlerThread t = new HandlerThread("popcan-sync");
         t.start();
         work = new Handler(t.getLooper());

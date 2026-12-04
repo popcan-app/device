@@ -27,7 +27,7 @@ args+=(--device /dev/null:/dev/kmsg:rwm)
 [ ! -e /dev/dma_heap/system ] || args+=(--device /dev/dma_heap/system:/dev/dma_heap/system:rwm)
 args+=(--device-cgroup-rule 'b 7:* rwm' --device-cgroup-rule "c $binder:* rwm")
 args+=(--cgroupns private -v "$name-data:/data" -p "127.0.0.1:$port:5555")
-while IFS= read -r e; do args+=(-e "$e"); done < <(env | grep '^POPCAN_' || true)
+while IFS= read -r e; do args+=(-e "$e"); done < <(compgen -e | grep '^POPCAN_' || true)
 
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" "${args[@]}" "$image" \

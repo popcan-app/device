@@ -53,6 +53,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init:", err)
 		os.Exit(1)
 	}
+	cas, err := caCerts(os.Environ())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init:", err)
+		os.Exit(1)
+	}
 	if err := isolateCgroup(); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init:", err)
 		os.Exit(1)
@@ -64,6 +69,10 @@ func main() {
 	ensureLoopDevices()
 	if err := applyIdentity(vals); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init: identity:", err)
+		os.Exit(1)
+	}
+	if err := writeCACerts(cas); err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init: ca certificates:", err)
 		os.Exit(1)
 	}
 	if err := exec.Command("/proc/self/exe", "--guard").Start(); err != nil {
@@ -304,6 +313,21 @@ func applyIdentity(vals map[string]string) error {
 	_ = syscall.Unmount(productProp, syscall.MNT_DETACH)
 	if err := syscall.Mount(out, productProp, "", syscall.MS_BIND, ""); err != nil {
 		return fmt.Errorf("bind %s over %s: %w", out, productProp, err)
+	}
+	return nil
+}
+
+func writeCACerts(cas []caFile) error {
+	if len(cas) == 0 {
+		return nil
+	}
+	if err := os.MkdirAll(caDir, 0o755); err != nil {
+		return err
+	}
+	for i, c := range cas {
+		if err := os.WriteFile(filepath.Join(caDir, fmt.Sprintf("%s.%d", c.name, i)), c.pem, 0o644); err != nil {
+			return err
+		}
 	}
 	return nil
 }
