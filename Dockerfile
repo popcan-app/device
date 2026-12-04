@@ -325,7 +325,7 @@ COPY build/rro/ /rro/
 COPY build/sysconfig/ /sysconfig/
 RUN set -eux; \
     aapt2 dump resources /in/framework-res.apk > /w/framework.txt; \
-    for r in string/config_ethernet_iface_regex string/config_recentsComponentName string/config_defaultBrowser xml/config_webview_packages dimen/status_bar_height_portrait; do \
+    for r in string/config_ethernet_iface_regex string/config_recentsComponentName string/config_defaultBrowser bool/config_safe_media_volume_enabled bool/config_dreamsSupported xml/config_webview_packages dimen/status_bar_height_portrait; do \
       grep -qE " $r( |\$)" /w/framework.txt; \
     done; \
     rm /w/framework.txt; \

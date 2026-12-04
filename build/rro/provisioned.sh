@@ -11,6 +11,7 @@ cp /sysconfig/popcan-excluded-packages.xml /out/system/etc/sysconfig/
 aapt2 dump resources /in/SettingsProvider.apk > /w/settings.txt
 grep -q ' bool/def_device_provisioned$' /w/settings.txt
 grep -q ' bool/def_user_setup_complete$' /w/settings.txt
+for r in integer/def_screen_off_timeout bool/def_lockscreen_disabled bool/def_stay_on_while_plugged_in; do grep -q " $r\$" /w/settings.txt; done
 [ "$(aapt2 dump packagename /in/SettingsProvider.apk)" = com.android.providers.settings ]
 [ -z "$(aapt2 dump overlayable /in/SettingsProvider.apk)" ]
 rm /w/settings.txt
