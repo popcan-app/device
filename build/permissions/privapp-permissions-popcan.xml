@@ -8,5 +8,6 @@
         <permission name="android.permission.USE_BIOMETRIC_INTERNAL" />
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
         <permission name="android.permission.CHANGE_COMPONENT_ENABLED_STATE" />
+        <permission name="android.permission.PROVIDE_DEFAULT_ENABLED_CREDENTIAL_SERVICE" />
     </privapp-permissions>
 </permissions>

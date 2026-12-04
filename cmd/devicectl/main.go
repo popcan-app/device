@@ -1,10 +1,11 @@
 // Command devicectl talks to the Popcan system app's control socket
-// (docs/protocol.md) through a forwarded port:
+// (docs/PROTOCOL.md) through a forwarded port:
 //
 //	adb forward tcp:7100 localabstract:popcan.device
 //	devicectl call ime.commit '{"text":"привет"}'
 //	devicectl wait biometric.prompt
 //	devicectl events
+//	devicectl authenticator passkeys.json
 package main
 
 import (
@@ -34,7 +35,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7100", "forwarded control socket")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events")
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json>")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -130,6 +131,27 @@ func run(addr string, timeout time.Duration, args []string) error {
 			}
 			fmt.Println(in.Text())
 		}
+	case "authenticator":
+		_ = conn.SetReadDeadline(time.Time{})
+		timeout = 0
+		deny := len(args) > 1 && args[1] == "-deny"
+		if deny {
+			args = args[1:]
+		}
+		if len(args) < 2 {
+			return errors.New("authenticator needs a key file")
+		}
+		id := int64(0)
+		send := func(method string, params any) error {
+			id++
+			req, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
+			if err != nil {
+				return err
+			}
+			_, err = conn.Write(append(req, '\n'))
+			return err
+		}
+		return authenticate(send, next, args[1], deny)
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
