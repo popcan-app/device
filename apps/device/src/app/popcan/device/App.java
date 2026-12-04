@@ -43,6 +43,8 @@ public class App extends Application {
         Apps.hideSettings(this);
         Notifications.start(this);
         CaCerts.approve(this);
+        Camera.start();
+        Microphone.start(this);
         HandlerThread t = new HandlerThread("popcan-sync");
         t.start();
         work = new Handler(t.getLooper());

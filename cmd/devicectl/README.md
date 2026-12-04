@@ -14,3 +14,16 @@ devicectl events
 - `call` sends one request with id 1, prints the reply and exits non-zero when `ok` is false; events that arrive first are skipped.
 - `wait` prints the first event of that name; `events` prints every line until the connection closes.
 - Every read has the `-timeout` deadline (30 s), except `events`. Lines up to 16 MiB are read.
+
+Feeding the camera and the microphone (PROTOCOL.md, Camera and microphone):
+
+```sh
+adb forward tcp:7101 localabstract:popcan.camera.feed
+devicectl -addr 127.0.0.1:7101 camera -camera front -fps 2 a.jpg b.png
+adb forward tcp:7102 localabstract:popcan.microphone
+devicectl -addr 127.0.0.1:7102 microphone -tone 440 -duration 30s
+devicectl -addr 127.0.0.1:7102 microphone -channels 2 speech-48k-stereo.s16le
+```
+
+- `camera` sends the images in turn at `-fps`, as JPEG frames, until interrupted or `-duration` passes.
+- `microphone` plays raw 48 kHz signed 16-bit little-endian PCM from a file, or a sine tone, at real-time pace.

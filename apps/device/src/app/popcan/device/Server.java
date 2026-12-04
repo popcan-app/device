@@ -55,6 +55,11 @@ final class Server {
         for (Client c : clients) c.send(msg);
     }
 
+    static void emit(String name, JSONObject data) {
+        App a = App.instance;
+        if (a != null && a.server != null) a.server.event(name, data);
+    }
+
     boolean hasClients() {
         return !clients.isEmpty();
     }
@@ -118,7 +123,7 @@ final class Server {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
-                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose"));
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -284,6 +289,14 @@ final class Server {
                 return p -> Displays.launch(app, p);
             case "display.screenshot":
                 return Displays::screenshot;
+            case "camera.image":
+                return Camera::image;
+            case "camera.clear":
+                return Camera::clear;
+            case "camera.status":
+                return p -> Camera.status();
+            case "microphone.status":
+                return p -> Microphone.status();
             case "input.tap":
                 return Input::tap;
             case "input.swipe":
