@@ -35,3 +35,5 @@ notices are in /system/etc/NOTICE.xml.gz and in each APEX.
 - stb_image_write by Sean Barrett (https://github.com/nothings/stb):
   public domain or MIT, at the user's choice.
 - Mesa (https://mesa3d.org), only with GPU=mesa: MIT.
+- frida-server (https://frida.re), as /system/bin/pcinstr with the name of
+  one socket changed: wxWindows Library Licence, Version 3.1.

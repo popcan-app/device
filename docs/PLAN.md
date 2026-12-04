@@ -15,5 +15,5 @@
 1. Molo's server speaks the control protocol: answers `biometric.prompt` from the portal, types through `ime.*` instead of `adb shell input`, sets the inset for phone clients. Molo is not changed by this repository.
 2. Molo pulls `ghcr.io/popcan-app/device:16` and passes `POPCAN_*` identity from the device profile.
 3. An `it` suite (`make it`) that boots the image in the Lima VM and runs the checks in the README automatically.
-4. Bump procedure for Chromium and redroid pins: one change updating `versions/16.env`, every checksum and the guards.
+4. Bump procedure for Chromium and redroid pins: one change updating `versions/16.yaml`, every checksum and the guards.
 5. The open questions in [QUESTIONS.md](QUESTIONS.md).

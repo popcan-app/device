@@ -10,6 +10,7 @@ What it adds to redroid:
 - **Notifications in the portal**: every notification is forwarded with its texts, icons and actions; the portal opens, answers (inline reply), dismisses or snoozes it, and the device's shade and heads-up stay off.
 - **Virtual displays with parallel input**: the portal creates extra screens, launches an app on each and drives them at once with taps, swipes, multi-touch gestures and keys, each display with its own focus and input queue.
 - **Root certificates from the operator**: CAs in `POPCAN_CA_CERTS` are trusted by apps and Chromium for that boot, with no "network may be monitored" notification (see [Certificates](#certificates)).
+- **Frida from boot, for root only**: frida-server runs from the first boot under another name, behind a socket only adb reaches (see [Frida](#frida)).
 - **A keyboard that takes no space**: the default input method has height 0, so apps keep the whole screen while the portal types; `ime.setInset` reserves an empty area for phone clients with their own keyboard. Any script works: text is committed as given (`commitText`, composing, deletion, selection, key events, editor actions), and the focused editor's input type, action, hint and locales are reported back.
 - **Fingerprint and face unlock answered from the portal**: fake AIDL HALs with working enrolment; when an app calls `BiometricPrompt`, the socket raises `biometric.prompt` and the portal answers `match` or `no_match`.
 - **Chromium 159** ([holtdroid/chromium-builds](https://github.com/holtdroid/chromium-builds)) as the default browser and its WebView as the system WebView, both checked at build time for checksum, package, signer, ABI and uncompressed libraries.
@@ -58,6 +59,18 @@ Values are checked: no line breaks, codenames limited to letters, digits, `.`, `
 
 `POPCAN_CA_CERTS` holds one or more PEM CA certificates (real newlines or `\n` escapes, at most 32). popcan-init checks that each is a CA and stages them; at `post-fs-data` they are added, for this boot only, to copies of the system trust store (`/apex/com.android.conscrypt/cacerts` and `/system/etc/security/cacerts`, bound over the originals) and to user 0's added CAs, which the system app approves so no "network may be monitored" notification appears. Apps trust them as system CAs, including apps whose network security config ignores user CAs; Chromium and WebView, which trust only their own root store plus user CAs, trust them through the user copy. Removing a certificate from the variable removes it at the next boot; CAs a user installed themselves are left alone.
 
+### Frida
+
+frida-server (version in [`versions/16.yaml`](versions/16.yaml)) starts as soon as Android has booted (`sys.boot_completed`) and stays up; init restarts it if it exits. Connect through adb:
+
+```sh
+adb forward tcp:27042 localfilesystem:/dev/socket/pcinstr/control
+frida-ps -H 127.0.0.1:27042
+frida -H 127.0.0.1:27042 -f com.example.app    # spawn, or -n / -p to attach
+```
+
+The client must be the same Frida version. Nothing listens on TCP or on an abstract socket an app could reach: the relay `pcinstrd` runs frida-server (`pcinstr`) in a network namespace of its own and passes connections from `/dev/socket/pcinstr/control` (root, 0600) into it. Spawning works because the relay also forwards the socket zygote's children report to, renamed from `frida-zymbiote-*` to `pcinstr-zygote-*` in the binary. Apps can't see root processes (`/proc` is mounted `hidepid=invisible`), and no socket or process they can list is named after Frida; Frida's own traces appear only inside a process someone instruments.
+
 ### Wi-Fi
 
 With `mac80211_hwsim` loaded, the image creates two radios inside its own network namespace, moves one into a private router namespace running hostapd and dnsmasq, and joins it as soon as WifiService is up. The uplink is NATed through the container's `eth0`.
@@ -90,6 +103,8 @@ On 2026-12-04 the arm64 image was built and booted in a Lima VM (Ubuntu, kernel 
 - Root certificates: with a test CA in `POPCAN_CA_CERTS` it is in both system stores and in user 0's added CAs under OpenSSL's subject hash; the probe app's `HttpsURLConnection` and Chromium load a server signed by it and reject one signed by another CA, and no "network may be monitored" notification is posted. Booted again without the variable, the CA is gone from every store.
 - Virtual displays: three displays from `display.create`, an app launched on each with `display.launch`; swipes sent with `wait:false` to all three overlapped in time in the apps' touch logs, a two-finger `input.touch` arrived as `POINTER_DOWN`/`POINTER_UP`, `input.key` reached the focused app of its display only, `display.screenshot` returned the app's frame, and `display.remove` destroyed its activity.
 
+- Frida 17.30.2: `pcinstrd` and `pcinstr` run as root once boot completes, with the control socket `/dev/socket/pcinstr/control` (root, 0600) the only way in; nothing listens on TCP. Through `adb forward … localfilesystem:` the Python client of the same version lists processes, attaches to the system app and runs a script, and spawns Chromium (`-f`), which resumes and stays up. After `pkill pcinstr` init restarts the pair and clients reconnect. As an app uid (no `readproc`) neither process is visible, `/proc/net/unix` holds no name containing `frida`, and `/dev/socket/pcinstr` can't be listed.
+
 Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, same stages with x86_64 artifacts), Bluetooth (off on arm64, DECISIONS 11), GPU rendering, the camera feed.
 
 ## Known limits
@@ -99,9 +114,13 @@ Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, sam
 - Platform and system app are signed with AOSP's public test keys.
 - No hardware video encoders.
 
+## Versions
+
+[`versions/16.yaml`](versions/16.yaml) pins everything the image embeds: the redroid base (by digest), the emulator system image, Chromium and its WebView, frida-server and Mesa, each with its checksums per architecture. `go run ./cmd/pins versions/16.yaml` checks the file (known keys only, digests and SHA-256 sums well-formed) and prints the build arguments; `make image` and CI use it, and `make test` fails on a malformed file. A bump changes the version and its checksums in one commit; the build verifies every download against them.
+
 ## Building
 
-`make image` builds one platform (`PLATFORM=linux/arm64` by default) with the pins from `versions/16.env`; build arguments `GPU=mesa` (amd64 Vulkan drivers), `NDK_TRANSLATION=on` (amd64 runs arm64 apps, Android SDK licence), `BLUETOOTH=on|off|auto`, `CAMERA=on|off`. The Android SDK tools run as `linux/amd64`, emulated on an arm64 builder.
+`make image` builds one platform (`PLATFORM=linux/arm64` by default) with the pins from `versions/16.yaml` (see [Versions](#versions)); build arguments `GPU=mesa` (amd64 Vulkan drivers), `NDK_TRANSLATION=on` (amd64 runs arm64 apps, Android SDK licence), `BLUETOOTH=on|off|auto`, `CAMERA=on|off`. The Android SDK tools run as `linux/amd64`, emulated on an arm64 builder.
 
 ## Licences
 

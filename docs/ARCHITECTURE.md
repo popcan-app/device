@@ -2,7 +2,7 @@
 
 ## Build
 
-The `Dockerfile` is a chain of stages; pins live in `versions/16.env` and are passed as build arguments (the base image's digest is also the `REDROID_IMAGE` default).
+The `Dockerfile` is a chain of stages; what the image embeds (redroid, the emulator system image, Chromium and WebView, Frida, Mesa) is pinned in `versions/16.yaml`, which `cmd/pins` validates and turns into build arguments (`make image`, CI's `make check` job). Build tools (NDK, SDK, AOSP sources, base images) stay pinned in the `Dockerfile`'s `ARG` defaults.
 
 ```
 redroid 16.0.0_64only ─┐
@@ -10,10 +10,11 @@ sdk (NDK, build-tools, android.jar, aapt2) ─┬─ camera-build ── camera 
                                             ├─ biometrics-build ── fingerprint and face HALs
                                             ├─ apps-build ── app.popcan.device (platform test key)
                                             ├─ chromium ── Chromium + WebView APKs, guarded
+                                            ├─ frida ── frida-server, socket name patched
                                             ├─ emu ── Wi-Fi HAL, wpa_supplicant from the emulator image
                                             ├─ rro ── static overlays
                                             └─ kernel-compat-build, servicemanager-build
-init (Go) ── popcan-init
+init (Go) ── popcan-init, pcinstrd (Frida relay)
 assembled ─ compat ─ capped ─ full ─ prune ─ FROM scratch
 ```
 
@@ -24,7 +25,8 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 1. The container runtime starts `/popcan-init` with the boot arguments (`CMD`) and the `POPCAN_*` environment.
 2. popcan-init reads the identity and the CA certificates, isolates its cgroup, guards the node's sysctls, creates loop devices if missing, binds the identity build.prop over `/system/product/etc/build.prop`, stages the CAs in `/dev/.popcan-ca`, starts its `--guard` child, confines Android with the AppArmor profile of the same name when there is one, and execs `/init` with `popcan.*` arguments removed and `androidboot.serialno` added.
 3. Android boots. `popcan-cacerts` (post-fs-data) adds the staged CAs to the system and user trust stores. `popcan-wifi` (post-fs-data) builds the router namespace, the radios and the access point and joins `FizzBuzz` once WifiService is up. The biometric HALs start with the other vendor HALs.
-4. `app.popcan.device` is persistent: it starts with system_server, sets the device name and the default input method, opens `@popcan.device` and connects to the HALs' sockets.
+4. Once `sys.boot_completed` is set (Frida's Java bridge needs the package manager up), `pcinstrd` starts frida-server in a new network namespace and opens `/dev/socket/pcinstr/control`.
+5. `app.popcan.device` is persistent: it starts with system_server, sets the device name and the default input method, opens `@popcan.device` and connects to the HALs' sockets.
 
 ## Components inside Android
 
@@ -34,6 +36,7 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 | Popcan system app | `/system/priv-app/PopcanDevice` | framework APIs, `@popcan.device` (clients), `@popcan.biometrics.*` (HALs) |
 | Fingerprint and face HALs | `/vendor/bin/hw/android.hardware.biometrics.*-service.popcan` | framework over binder, the system app over their sockets |
 | Camera HAL | `/vendor/bin/hw/android.hardware.camera.provider-popcan` | frames from `@holtdroid-camera` |
+| Frida | `/vendor/bin/pcinstrd` (relay), `/system/bin/pcinstr` (frida-server; in `/system` so the linker gives it the system namespace its Java bridge needs) in its own network namespace | clients over `/dev/socket/pcinstr/control`, zygote's children over `@/pcinstr-zygote-*` |
 | Wi-Fi | `/vendor/bin/popcan-wifi.sh`, hostapd, dnsmasq, nft in `/vendor/popcan-net` | the kernel's `mac80211_hwsim` |
 | Chromium, WebView | `/system/product/app/Chromium`, `/system/product/app/webview` | |
 
@@ -43,6 +46,7 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 - Everything an app supplies (editor hints, labels, package names in `ime.start`, prompts) is untrusted display text for the portal (RULES SEC-2).
 - Identity values come from the operator and are validated before they reach a build.prop: no line breaks, restricted codenames, well-formed MACs.
 - CA certificates come from the operator like the identity: only CA certificates pass popcan-init, and they are trusted for that boot only. Whoever sets them can intercept the device's TLS, which is their purpose.
+- Frida runs as root and can instrument any process. Its control socket is a filesystem socket owned by root, mode 0600, in a 0700 directory, reached with `adb forward`; frida-server itself listens only inside a network namespace of its own, so apps can neither list nor connect to it. The one socket left in the device's namespace is the zygote report socket, which carries a pid and a process name and gives no control.
 - The image never writes the host: sysctls outside the container's network namespace are guarded, and no module is loaded from inside.
 
 ## What the host must provide
