@@ -13,13 +13,14 @@ lint:
 	@for f in $$(find . -name '*.sh' -not -path './.git/*'); do bash -n "$$f" || exit 1; done
 
 test:
+	go run ./cmd/pins versions/16.yaml >/dev/null
 	go test ./...
 	GOOS=linux GOARCH=amd64 go vet ./...
 	GOOS=linux GOARCH=arm64 go vet ./...
 
 image:
 	@df -h . | tail -1
-	docker buildx build --platform $(PLATFORM) $$(sed 's/^/--build-arg /' versions/16.env) --load -t $(TAG) $(ARGS) .
+	docker buildx build --platform $(PLATFORM) $$(go run ./cmd/pins versions/16.yaml | sed 's/^/--build-arg /') --load -t $(TAG) $(ARGS) .
 
 boot:
 	IMAGE=$(TAG) bash scripts/boot.sh

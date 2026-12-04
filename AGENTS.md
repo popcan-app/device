@@ -8,7 +8,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 
 ## Layout
 
-- `Dockerfile`: every change to redroid as a build stage; pins come from `versions/16.env`
+- `Dockerfile`: every change to redroid as a build stage; what the image embeds is pinned in `versions/16.yaml` (checked and turned into build arguments by `cmd/pins`)
 - `cmd/popcan-init`: the entrypoint (cgroup isolation, sysctl guard, device identity, then `/init`)
 - `cmd/devicectl`: reference client of the control protocol
 - `apps/device`: the Popcan system app `app.popcan.device` (Java, built with the SDK's `javac`, `d8` and `aapt2` by `apps/build.sh`)

@@ -1,0 +1,35 @@
+# What the Android 16 image embeds, pinned. `go run ./cmd/pins versions/16.yaml`
+# checks this file and prints the Dockerfile's build arguments; a bump changes
+# the version and every checksum here in one commit.
+
+redroid:
+  image: docker.io/redroid/redroid:16.0.0_64only-latest@sha256:7b1e389bd15f37af3bcd06138f5b2ffa7cfba4332bd5ef54c53e99c2f160a15b
+
+# Google's emulator image, source of the Wi-Fi HAL and, with NDK_TRANSLATION=on, libndk_translation.
+system-image:
+  release: 36_r07
+  sha256:
+    amd64: b1bb0769d0bed7698e61f203d7dc9bf6e7c37cd01a39d0d8788a11186bc78160
+    arm64: fb47d861d6f87230ee0fe70f610d579935ca77f41a0eefbf391595d3dc4b5ee2
+
+# Chromium and its WebView from github.com/holtdroid/chromium-builds.
+chromium:
+  version: 159.0.8154.58
+  sha256:
+    amd64: 0fb156b792e67e71e88291097603f8310196fdf7f32a3356807eedf7bd979e32
+    arm64: 3c96e9f059866964355010c31851fab65958af3f712b33f65415fcdcd8a2fc54
+  webview-sha256:
+    amd64: 3af8ad5254c05a5d49cc2f8677a89401ab0fb410dfa48362050bad30f87bb784
+    arm64: a3c6fd75f1829d45682e4cd9a27e4debf6f0f9625e62228d84af748f2d3efb10
+
+# frida-server-<version>-android-<arch>.xz from github.com/frida/frida releases; checksums of the .xz.
+frida:
+  version: 17.30.2
+  sha256:
+    amd64: e81ef40ef6e4aec67099404603f8cb275ce6a79eebc7ed32c758dbfbbbf4b3f0
+    arm64: d6ae0824314c145a4652437568dbc47ed8ec853d6cfa111e3c12fc2ceedac778
+
+# Vulkan drivers built from source with GPU=mesa (amd64 only).
+mesa:
+  version: 26.2.5
+  sha256: 794b3d1729075dae7ebd47c7283b7ca0cdb5dec668f7f11cc0a5d82f6138a0a5

@@ -26,6 +26,8 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 20
+    outputs:
+      args: ${{ steps.pins.outputs.args }}
     env:
       HAS_FORMULA_KEY: ${{ secrets.FORMULA_DEPLOY_KEY != '' }}
     defaults:
@@ -52,6 +54,9 @@ jobs:
         with:
           working_directory: device
       - run: mise exec -- make lint test
+      - id: pins
+        run: |
+          { echo 'args<<EOF'; mise exec -- go run ./cmd/pins versions/16.yaml; echo EOF; } >> "$GITHUB_OUTPUT"
       - if: env.HAS_FORMULA_KEY == 'true'
         run: mise exec -- make formula
 
@@ -77,9 +82,6 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
           sudo docker image prune -af >/dev/null
           df -h /
-      - id: pins
-        run: |
-          { echo 'args<<EOF'; cat versions/16.env; echo EOF; } >> "$GITHUB_OUTPUT"
       - if: matrix.arch == 'arm64'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
@@ -95,7 +97,7 @@ jobs:
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
-          build-args: ${{ steps.pins.outputs.args }}
+          build-args: ${{ needs.check.outputs.args }}
           provenance: mode=max
           sbom: true
           outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) }}
