@@ -3,7 +3,7 @@
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
 biometric sensors, recents, the app list, the system contacts and
-calendar, and passkeys. `cmd/devicectl` is a reference client.
+calendar, passkeys and notifications. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -22,7 +22,7 @@ calendar, and passkeys. `cmd/devicectl` is a reference client.
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -80,6 +80,13 @@ may change.
 | `calendar.ack` | `{items:[{localId, localVersion, id?, version?}]}` | `{acked, stale:[localId]}` |
 | `calendar.list` | `{offset?=0, limit?=100}` | `{events:[{localId, id?, version?, event}], total}` |
 | `calendar.reset` | | `{deleted}`: removes the Popcan calendars and their events |
+| `notifications.list` | | `{notifications:[Notification]}`: everything posted now |
+| `notifications.icon` | `{key, which?="small"\|"large"\|"picture"\|"app"}` | `{key, which, png}`: at most 512 px, base64 |
+| `notifications.open` | `{key}` | sends the content intent, as a tap on the notification; auto-cancel notifications go away |
+| `notifications.action` | `{key, index, inputs?:{resultKey: text}}` | sends action `index`; `inputs` answers its remote inputs (inline reply) |
+| `notifications.dismiss` | `{key}` or `{all:true}` | as a swipe; ongoing ones stay |
+| `notifications.snooze` | `{key, ms}` | hides it for `ms`, then it is posted again |
+| `notifications.settings` | `{hideOnDevice?}` | `{hideOnDevice, connected}`; `hideOnDevice` (default true) hides the shade, icons and heads-up on the device |
 | `passkeys.sync` | `{passkeys:[{id, rpId, userName, userDisplayName?, userHandle, lastUsed?}]}` | `{count}`: replaces the passkeys the device offers; no private keys |
 | `passkeys.list` | | `{passkeys:[…]}`: what the device offers now, with passkeys created since the last sync |
 | `passkey.respond` | `{requestId, …}` | `{answered}`: answers `passkey.create` or `passkey.get` |
@@ -99,6 +106,9 @@ as the current input method; otherwise they fail with `no_editor`.
 | `biometric.cancel` | `{modality}`: the app or the framework cancelled it |
 | `biometric.answered` | `{modality, result}` |
 | `biometric.enrolled` | `{modality, user, id}` |
+| `notification.posted` | `Notification`: new or updated (same `key`) |
+| `notification.removed` | `{key, reason}`: `reason` is `NotificationListenerService.REASON_*` (1 click, 2 cancel, 3 cancel all, 8 app cancel, 18 snoozed, …) |
+| `notification.ready` | `{}`: the listener (re)connected; call `notifications.list` |
 | `passkey.create` | `{requestId, rp, user, origin, package, clientDataHash, pubKeyCredParams, excludeCredentials, authenticatorSelection, attestation}` |
 | `passkey.get` | `{requestId, credentialId, rpId, origin, package, clientDataHash, userVerification}` |
 | `passkey.cancel` | `{requestId}`: the app gave up or 120 s passed |
@@ -219,3 +229,33 @@ which is what the relying party checks against its `assetlinks.json`.
 `devicectl authenticator keys.json` is a reference portal side: ES256 keys
 in a file, flags UP, UV, BE and BS, `none` attestation, a sign counter per
 key; it approves every request (`-deny` refuses them).
+
+## Notifications
+
+The system app is a notification listener (granted to itself at boot), so
+the portal sees every notification and acts on it the way the shade would.
+With `hideOnDevice` (the default) SystemUI shows no notification icons, no
+heads-up and no shade, so the portal is the only place they appear.
+
+`Notification`:
+
+```json
+{"key":"0|app.example|7|null|10071","package":"app.example","appLabel":"Example","id":7,"postTime":1765263600000,
+ "channel":{"id":"chat","name":"Chat","importance":4},"importance":4,"category":"msg","group":"g1","groupSummary":false,
+ "ongoing":false,"clearable":true,"foregroundService":false,"fullScreen":false,"visibility":0,"color":"#3F7DE8",
+ "style":"android.app.Notification$MessagingStyle","title":"Ada","text":"Lunch at noon?","bigText":"…","subText":"…",
+ "lines":["…"],"messages":[{"time":1765263600000,"sender":"Ada","text":"Lunch at noon?"}],"conversationTitle":"…",
+ "progress":{"max":100,"current":40,"indeterminate":false},
+ "hasContentIntent":true,"hasLargeIcon":false,"hasPicture":false,"customView":false,
+ "actions":[{"index":0,"title":"Like","semantic":0,"contextual":false},
+            {"index":1,"title":"Reply","semantic":1,"contextual":false,"inputs":[{"key":"text","label":"Reply","freeForm":true}]}]}
+```
+
+Fields an app did not set are absent. Titles, texts and labels are the
+app's untrusted display text. `customView` marks notifications drawn with
+the app's own layout: the portal gets their text and actions only. The
+small icon is a mask to tint with `color`.
+
+What stays on the device: full-screen intents (incoming calls, alarms)
+still open their activity, and sounds and vibration still play (the sound
+reaches the portal with the device's audio). Toasts are not notifications.
