@@ -47,12 +47,36 @@ public class MainActivity extends Activity {
         status = new TextView(this);
         root.addView(edit);
         root.addView(status);
+        root.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_UP
+                    || a == android.view.MotionEvent.ACTION_POINTER_DOWN || a == android.view.MotionEvent.ACTION_POINTER_UP) {
+                log("touch " + android.view.MotionEvent.actionToString(a) + " display=" + v.getDisplay().getDisplayId()
+                        + " pointers=" + e.getPointerCount() + " x=" + (int) e.getX() + " y=" + (int) e.getY() + " t=" + e.getEventTime());
+            }
+            return true;
+        });
         setContentView(root);
         edit.requestFocus();
         if (getIntent().getBooleanExtra("opened", false)) log("opened from notification");
         String auth = getIntent().getStringExtra("auth");
         if (auth != null) authenticate();
         if (getIntent().hasExtra("notify")) notifyDemo();
+        String fetch = getIntent().getStringExtra("fetch");
+        if (fetch != null) {
+            new Thread(() -> {
+                try {
+                    javax.net.ssl.HttpsURLConnection c = (javax.net.ssl.HttpsURLConnection) new java.net.URL(fetch).openConnection();
+                    c.setConnectTimeout(5000);
+                    c.setReadTimeout(5000);
+                    String body = new String(c.getInputStream().readAllBytes());
+                    int code = c.getResponseCode();
+                    runOnUiThread(() -> log("fetch ok " + code + " " + body.trim()));
+                } catch (Exception e) {
+                    runOnUiThread(() -> log("fetch error " + e));
+                }
+            }).start();
+        }
         String passkey = getIntent().getStringExtra("passkey");
         if (passkey != null) passkey(passkey, getIntent().getStringExtra("rp"));
     }

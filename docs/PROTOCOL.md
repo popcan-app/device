@@ -3,7 +3,7 @@
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
 biometric sensors, recents, the app list, the system contacts and
-calendar, passkeys and notifications. `cmd/devicectl` is a reference client.
+calendar, passkeys, notifications, virtual displays and input. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -22,7 +22,7 @@ calendar, passkeys and notifications. `cmd/devicectl` is a reference client.
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -41,7 +41,7 @@ incompatible one raises it.
 request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call), `timeout`, `nothing_pending`, `hal_unavailable`,
-`enroll_failed`, `remove_failed`, `not_found`, `not_ready` (contacts and
+`enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, contacts and
 calendar before the user is unlocked), `internal`. Messages are for logs only and
 may change.
 
@@ -90,6 +90,15 @@ may change.
 | `passkeys.sync` | `{passkeys:[{id, rpId, userName, userDisplayName?, userHandle, lastUsed?}]}` | `{count}`: replaces the passkeys the device offers; no private keys |
 | `passkeys.list` | | `{passkeys:[…]}`: what the device offers now, with passkeys created since the last sync |
 | `passkey.respond` | `{requestId, …}` | `{answered}`: answers `passkey.create` or `passkey.get` |
+| `display.create` | `{width?=1080, height?=2400, dpi?=420, name?, decorations?=false}` | `Display`: a new virtual display; at most 8 |
+| `display.list` | | `{displays:[Display]}`: every display, Popcan's and Android's (0 is the main screen) |
+| `display.remove` | `{id}` | removes a Popcan display; its activities are destroyed |
+| `display.launch` | `{display, package, activity?, newTask?=false}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere |
+| `display.screenshot` | `{id, maxSize?}` | `{id, width, height, png}`: the last frame of a Popcan display, base64 |
+| `input.tap` | `{display?=0, x, y, ms?=50, wait?=true}` | |
+| `input.swipe` | `{display?=0, x1, y1, x2, y2, ms?=300, wait?=true}` | |
+| `input.touch` | `{display?=0, events:[{type:"down"\|"move"\|"up"\|"cancel", pointers:[{id, x, y}], pointer?, delayMs?}], wait?=true}` | any gesture, up to 10 pointers |
+| `input.key` | `{display?=0, code, meta?=0, action?="press"\|"down"\|"up", wait?=true}` | a key event to the display's focused window |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -259,3 +268,41 @@ small icon is a mask to tint with `color`.
 What stays on the device: full-screen intents (incoming calls, alarms)
 still open their activity, and sounds and vibration still play (the sound
 reaches the portal with the device's audio). Toasts are not notifications.
+
+## Virtual displays and input
+
+A Popcan display is a separate screen with its own focus: an app launched
+on it runs, takes touches and keys, and stays resumed next to the apps on
+other displays, so several apps can be driven at once. `Display`:
+
+```json
+{"id":2,"name":"popcan-1","width":1080,"height":2400,"dpi":420,"state":2,"popcan":true}
+```
+
+Displays are trusted and own their content: nothing mirrors onto them and
+the main screen's apps stay where they are. `decorations` adds the system
+bars and lets the home app show on the display. Displays live as long as
+the system app; after a restart of it (or of the device) they are gone and
+`display.list` shows only Android's. `display.screenshot` reads frames the
+system app receives itself; the main screen and Android's own displays are
+captured through scrcpy or `screencap` as before.
+
+Coordinates are pixels of the display. Each display has its own input
+queue: gestures on one display run in order, gestures on different displays
+run at the same time. Replies on one connection come in request order, so a
+client that drives several displays in parallel sends `wait:false` (the
+reply `{queued:true}` comes at once and errors are not reported) or uses
+one connection per display. A gesture longer than 60 s is cut there.
+
+`input.touch` events are sent in order, each after its `delayMs`. `pointers`
+lists every finger that is down after the event (for `up`, before it);
+`pointer` names the finger that goes down or up, the last one by default:
+
+```json
+{"id":1,"method":"input.touch","params":{"display":2,"events":[
+  {"type":"down","pointers":[{"id":0,"x":300,"y":1200}]},
+  {"type":"down","pointer":1,"pointers":[{"id":0,"x":300,"y":1200},{"id":1,"x":700,"y":1200}],"delayMs":20},
+  {"type":"move","pointers":[{"id":0,"x":200,"y":1200},{"id":1,"x":800,"y":1200}],"delayMs":16},
+  {"type":"up","pointer":1,"pointers":[{"id":0,"x":200,"y":1200},{"id":1,"x":800,"y":1200}],"delayMs":16},
+  {"type":"up","pointers":[{"id":0,"x":200,"y":1200}]}]}}
+```

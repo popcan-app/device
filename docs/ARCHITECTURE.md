@@ -22,8 +22,8 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 ## Boot
 
 1. The container runtime starts `/popcan-init` with the boot arguments (`CMD`) and the `POPCAN_*` environment.
-2. popcan-init reads the identity, isolates its cgroup, guards the node's sysctls, creates loop devices if missing, binds the identity build.prop over `/system/product/etc/build.prop`, starts its `--guard` child, confines Android with the AppArmor profile of the same name when there is one, and execs `/init` with `popcan.*` arguments removed and `androidboot.serialno` added.
-3. Android boots. `popcan-wifi` (post-fs-data) builds the router namespace, the radios and the access point and joins `FizzBuzz` once WifiService is up. The biometric HALs start with the other vendor HALs.
+2. popcan-init reads the identity and the CA certificates, isolates its cgroup, guards the node's sysctls, creates loop devices if missing, binds the identity build.prop over `/system/product/etc/build.prop`, stages the CAs in `/dev/.popcan-ca`, starts its `--guard` child, confines Android with the AppArmor profile of the same name when there is one, and execs `/init` with `popcan.*` arguments removed and `androidboot.serialno` added.
+3. Android boots. `popcan-cacerts` (post-fs-data) adds the staged CAs to the system and user trust stores. `popcan-wifi` (post-fs-data) builds the router namespace, the radios and the access point and joins `FizzBuzz` once WifiService is up. The biometric HALs start with the other vendor HALs.
 4. `app.popcan.device` is persistent: it starts with system_server, sets the device name and the default input method, opens `@popcan.device` and connects to the HALs' sockets.
 
 ## Components inside Android
@@ -42,6 +42,7 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 - The control socket accepts root, shell and system peers only; anything else is closed before a byte is read. Whoever reaches adb already controls the device, so the socket adds no capability.
 - Everything an app supplies (editor hints, labels, package names in `ime.start`, prompts) is untrusted display text for the portal (RULES SEC-2).
 - Identity values come from the operator and are validated before they reach a build.prop: no line breaks, restricted codenames, well-formed MACs.
+- CA certificates come from the operator like the identity: only CA certificates pass popcan-init, and they are trusted for that boot only. Whoever sets them can intercept the device's TLS, which is their purpose.
 - The image never writes the host: sysctls outside the container's network namespace are guarded, and no module is loaded from inside.
 
 ## What the host must provide

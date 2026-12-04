@@ -383,8 +383,8 @@ COPY --from=vendor --chown=0:2000 --chmod=755 /out/vendor/bin/gpu_config.sh /ven
 COPY --from=vendor --chown=0:0 --chmod=600 /out/vendor/build.prop /vendor/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/odm/etc/build.prop /odm/etc/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/system/build.prop /system/build.prop
-COPY --chown=0:2000 --chmod=755 vendor/bin/redroid.c2.sh /vendor/bin/redroid.c2.sh
-COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-bars.rc vendor/etc/init/popcan-device.rc /vendor/etc/init/
+COPY --chown=0:2000 --chmod=755 vendor/bin/redroid.c2.sh vendor/bin/popcan-cacerts.sh /vendor/bin/
+COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-bars.rc vendor/etc/init/popcan-device.rc vendor/etc/init/popcan-cacerts.rc /vendor/etc/init/
 COPY --from=chromium --chown=0:0 --chmod=644 /out/webview.apk /system/product/app/webview/webview.apk
 COPY --from=chromium --chown=0:0 --chmod=644 /out/chromium.apk /system/product/app/Chromium/Chromium.apk
 COPY --from=apps-build --chown=0:0 --chmod=644 /out/device.apk /system/priv-app/PopcanDevice/PopcanDevice.apk
