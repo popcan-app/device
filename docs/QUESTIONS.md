@@ -25,7 +25,3 @@ Bluetooth is off on arm64 because redroid's arm64 sim HAL is an ASan build that 
 ## 6. Android 15 as a fallback
 
 Only Android 16 is built. **Recommended:** add `15` only if a target app or a host kernel needs it; the Dockerfile's version-specific stages were removed, so it would be a new set of pins and guards.
-
-## 7. A deploy key for formula in this repository's CI
-
-label's CI checks formula out with a read-only deploy key (`FORMULA_DEPLOY_KEY`). This repository's workflow runs `make formula` only when that secret exists, so until then CI runs lint and tests and `formula check` runs locally only. Creating a key is a new credential, so it waits for the maintainer. **Recommended:** add a read-only deploy key to popcan-app/formula and its private half as `FORMULA_DEPLOY_KEY` in popcan-app/device.
