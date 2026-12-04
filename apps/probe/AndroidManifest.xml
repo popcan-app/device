@@ -12,5 +12,7 @@
             </intent-filter>
         </activity>
         <receiver android:name=".MainActivity$Receiver" android:exported="false" />
+        <provider android:name=".Files" android:authorities="app.popcan.probe.files" android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
