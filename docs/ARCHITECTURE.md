@@ -25,8 +25,8 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 1. The container runtime starts `/popcan-init` with the boot arguments (`CMD`) and the `POPCAN_*` environment.
 2. popcan-init reads the identity and the CA certificates, isolates its cgroup, guards the node's sysctls, creates loop devices if missing, binds the identity build.prop over `/system/product/etc/build.prop`, stages the CAs in `/dev/.popcan-ca`, starts its `--guard` child, confines Android with the AppArmor profile of the same name when there is one, and execs `/init` with `popcan.*` arguments removed and `androidboot.serialno` added.
 3. Android boots. `popcan-cacerts` (post-fs-data) adds the staged CAs to the system and user trust stores. `popcan-wifi` (post-fs-data) builds the router namespace, the radios and the access point and joins `FizzBuzz` once WifiService is up. The biometric HALs start with the other vendor HALs.
-4. Once `sys.boot_completed` is set (Frida's Java bridge needs the package manager up), `pcinstrd` starts frida-server in a new network namespace and opens `/dev/socket/pcinstr/control`.
-5. `app.popcan.device` is persistent: it starts with system_server, sets the device name and the default input method, opens `@popcan.device` and connects to the HALs' sockets.
+4. `app.popcan.device` is persistent: it starts with system_server, sets the device name and the default input method, opens `@popcan.device` and connects to the HALs' sockets; it keeps the screen on and unlocked and every volume stream at maximum.
+5. Once `sys.boot_completed` is set (Frida's Java bridge needs the package manager up), `pcinstrd` starts frida-server in a new network namespace and opens `/dev/socket/pcinstr/control`.
 
 ## Components inside Android
 

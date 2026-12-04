@@ -34,6 +34,7 @@ public class App extends Application {
         super.onCreate();
         instance = this;
         applyDeviceName();
+        DeviceState.start(this);
         ensureKeyboard();
         biometrics = new Biometrics(this);
         server = new Server(this);
