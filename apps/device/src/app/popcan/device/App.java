@@ -2,7 +2,17 @@ package app.popcan.device;
 
 import android.app.Application;
 import android.content.ComponentName;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.HandlerThread;
+import android.os.UserManager;
+import android.provider.CalendarContract;
+import android.provider.ContactsContract;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemProperties;
@@ -15,6 +25,9 @@ public class App extends Application {
     final Handler main = new Handler(Looper.getMainLooper());
     Server server;
     Biometrics biometrics;
+    volatile ContactsSync contacts;
+    volatile CalendarSync calendar;
+    private Handler work;
 
     @Override
     public void onCreate() {
@@ -26,6 +39,59 @@ public class App extends Application {
         server = new Server(this);
         server.start();
         biometrics.start();
+        Apps.hideSettings(this);
+        HandlerThread t = new HandlerThread("popcan-sync");
+        t.start();
+        work = new Handler(t.getLooper());
+        if (getSystemService(UserManager.class).isUserUnlocked()) {
+            work.post(this::startSync);
+        } else {
+            registerReceiver(new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context c, Intent i) {
+                    unregisterReceiver(this);
+                    work.post(App.this::startSync);
+                }
+            }, new IntentFilter(Intent.ACTION_USER_UNLOCKED));
+        }
+    }
+
+    private void startSync() {
+        try {
+            Accounts.ensure(this);
+            ContactsSync cs = new ContactsSync(this);
+            cs.ensureVisible();
+            contacts = cs;
+            calendar = new CalendarSync(this);
+            watch(ContactsContract.AUTHORITY_URI, "contacts.changed", () -> contacts.dirty());
+            watch(CalendarContract.Events.CONTENT_URI, "calendar.changed", () -> calendar.dirty());
+        } catch (RuntimeException e) {
+            Log.e(TAG, "sync", e);
+        }
+    }
+
+    private void watch(Uri uri, String event, java.util.function.IntSupplier dirty) {
+        Runnable check = () -> {
+            int n;
+            try {
+                n = dirty.getAsInt();
+            } catch (RuntimeException e) {
+                Log.w(TAG, event + ": " + e);
+                return;
+            }
+            if (n == 0) return;
+            try {
+                server.event(event, new org.json.JSONObject().put("dirty", n));
+            } catch (org.json.JSONException ignored) {
+            }
+        };
+        getContentResolver().registerContentObserver(uri, true, new ContentObserver(work) {
+            @Override
+            public void onChange(boolean self) {
+                work.removeCallbacks(check);
+                work.postDelayed(check, 1000);
+            }
+        });
     }
 
     private void ensureKeyboard() {

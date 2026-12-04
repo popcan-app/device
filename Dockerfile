@@ -389,6 +389,7 @@ COPY --from=chromium --chown=0:0 --chmod=644 /out/webview.apk /system/product/ap
 COPY --from=chromium --chown=0:0 --chmod=644 /out/chromium.apk /system/product/app/Chromium/Chromium.apk
 COPY --from=apps-build --chown=0:0 --chmod=644 /out/device.apk /system/priv-app/PopcanDevice/PopcanDevice.apk
 COPY --chown=0:0 --chmod=644 build/permissions/privapp-permissions-popcan.xml /system/etc/permissions/
+COPY --chown=0:0 --chmod=644 build/permissions/default-permissions-popcan.xml /system/etc/default-permissions/
 COPY --chown=0:0 --chmod=644 build/sysconfig/popcan-device.xml /system/etc/sysconfig/
 COPY --from=biometrics-build --chown=0:2000 --chmod=755 /out/bin/hw/ /vendor/bin/hw/
 COPY --chown=0:0 --chmod=644 build/biometrics/android.hardware.biometrics-popcan.rc /vendor/etc/init/

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<exceptions>
+    <exception package="app.popcan.device">
+        <permission name="android.permission.READ_CONTACTS" fixed="true" />
+        <permission name="android.permission.WRITE_CONTACTS" fixed="true" />
+        <permission name="android.permission.GET_ACCOUNTS" fixed="true" />
+        <permission name="android.permission.READ_CALENDAR" fixed="true" />
+        <permission name="android.permission.WRITE_CALENDAR" fixed="true" />
+    </exception>
+</exceptions>
