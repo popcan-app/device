@@ -1,0 +1,14 @@
+on post-fs-data
+    mkdir /data/vendor/popcan_biometrics 0770 system system
+
+service vendor.fingerprint-popcan /vendor/bin/hw/android.hardware.biometrics.fingerprint-service.popcan
+    interface aidl android.hardware.biometrics.fingerprint.IFingerprint/default
+    class hal
+    user system
+    group system
+
+service vendor.face-popcan /vendor/bin/hw/android.hardware.biometrics.face-service.popcan
+    interface aidl android.hardware.biometrics.face.IFace/default
+    class hal
+    user system
+    group system

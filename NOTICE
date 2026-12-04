@@ -1,0 +1,37 @@
+Popcan device image
+Copyright 2026 the Popcan authors
+
+This repository's build scripts, init, system app, HALs and tools are
+licensed under the Apache License, Version 2.0 (LICENSE). It started from
+holtdroid-redroid (https://github.com/holtdroid/holtdroid-redroid),
+Apache-2.0, copyright the Holtdroid authors.
+
+The image built from it contains third-party components under their own
+licences. A copy of this file and of LICENSE is in the image at
+/system/etc/popcan/NOTICE and /system/etc/popcan/LICENSE; Android's own
+notices are in /system/etc/NOTICE.xml.gz and in each APEX.
+
+- redroid (https://github.com/remote-android/redroid-doc): the base image,
+  Apache-2.0. It is built from the Android Open Source Project, Apache-2.0
+  with components under BSD, MIT, GPL-2.0 (kernel headers only) and other
+  licences listed in /system/etc/NOTICE.xml.gz.
+- AOSP sources compiled here (hardware/interfaces AIDL definitions,
+  system/media camera_metadata, frameworks/native and system/core headers):
+  Apache-2.0.
+- Chromium and its WebView, built by holtdroid/chromium-builds
+  (https://github.com/holtdroid/chromium-builds) from unmodified Chromium
+  sources: BSD-3-Clause, with the licences of bundled third-party code
+  shown at chrome://credits and in the WebView's about page.
+- From the Android emulator's Google APIs system image (vendor partition):
+  the Wi-Fi HAL and libwifi-hal (Apache-2.0, AOSP), wpa_supplicant
+  (BSD-3-Clause) and mac80211_create_radios (Apache-2.0). With
+  NDK_TRANSLATION=on (amd64, off by default) also libndk_translation and
+  berberis, distributed under the Android Software Development Kit
+  License Agreement.
+- From Alpine Linux packages: hostapd (BSD-3-Clause), nftables
+  (GPL-2.0-only), libnftnl and libmnl (GPL-2.0-or-later), musl
+  (MIT), libnl (LGPL-2.1), OpenSSL (Apache-2.0). Their sources are those of
+  the Alpine 3.22 packages of the same versions.
+- stb_image_write by Sean Barrett (https://github.com/nothings/stb):
+  public domain or MIT, at the user's choice.
+- Mesa (https://mesa3d.org), only with GPU=mesa: MIT.

@@ -1,0 +1,3 @@
+on post-fs-data
+    write /data/local/chrome-command-line "_ --disable-fre --no-default-browser-check --no-first-run"
+    chmod 0644 /data/local/chrome-command-line

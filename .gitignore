@@ -1,0 +1,6 @@
+AGENTS.local.md
+CLAUDE.local.md
+go.work
+go.work.sum
+__pycache__/
+bin/

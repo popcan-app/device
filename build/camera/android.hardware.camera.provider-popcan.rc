@@ -1,0 +1,6 @@
+service vendor.camera-provider-popcan /vendor/bin/hw/android.hardware.camera.provider-popcan
+    interface aidl android.hardware.camera.provider.ICameraProvider/popcan/0
+    class hal
+    user cameraserver
+    group audio camera input drmrpc inet
+    oneshot

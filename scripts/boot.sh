@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Boots the image the way holtdroid's provider/docker runs redroid without --privileged:
+# every capability dropped but Android's list, the loop and binder device cgroup rules, a
+# private cgroup namespace and a fresh /data volume. Extra arguments go to /init after
+# the image's own boot arguments (popcan.model=..., androidboot.redroid_width=...).
+set -euo pipefail
+
+image=${IMAGE:-popcan-device:16}
+name=${NAME:-popcan-device}
+port=${ADB_PORT:-5555}
+seccomp=${SECCOMP:-}
+
+binder=$(awk '$2 == "binder" {print $1}' /proc/devices)
+if [ -z "$binder" ]; then
+  echo "boot: the host kernel has no binder driver (modprobe binder_linux devices=binder,hwbinder,vndbinder)" >&2
+  exit 1
+fi
+
+caps=(CHOWN DAC_OVERRIDE DAC_READ_SEARCH FOWNER FSETID KILL SETGID SETUID SETPCAP NET_BIND_SERVICE NET_ADMIN NET_RAW
+  IPC_LOCK SYS_CHROOT SYS_PTRACE SYS_ADMIN SYS_BOOT SYS_NICE SYS_RESOURCE WAKE_ALARM BLOCK_SUSPEND BPF MKNOD)
+args=(--cap-drop ALL)
+for c in "${caps[@]}"; do args+=(--cap-add "$c"); done
+args+=(--security-opt apparmor=unconfined)
+[ -z "$seccomp" ] || args+=(--security-opt "seccomp=$seccomp")
+for d in /dev/fuse /dev/net/tun /dev/loop-control; do args+=(--device "$d:$d:rwm"); done
+args+=(--device /dev/null:/dev/kmsg:rwm)
+[ ! -e /dev/dma_heap/system ] || args+=(--device /dev/dma_heap/system:/dev/dma_heap/system:rwm)
+args+=(--device-cgroup-rule 'b 7:* rwm' --device-cgroup-rule "c $binder:* rwm")
+args+=(--cgroupns private -v "$name-data:/data" -p "127.0.0.1:$port:5555")
+while IFS= read -r e; do args+=(-e "$e"); done < <(env | grep '^POPCAN_' || true)
+
+docker rm -f "$name" >/dev/null 2>&1 || true
+docker run -d --name "$name" "${args[@]}" "$image" \
+  qemu=1 androidboot.hardware=redroid androidboot.redroid_gpu_mode=guest androidboot.use_memfd=true \
+  androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420 androidboot.redroid_fps=60 "$@"

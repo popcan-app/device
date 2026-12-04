@@ -1,0 +1,7 @@
+[repo]
+name = "device"
+
+[[allow]]
+check = "IMG-ROOT"
+path = "Dockerfile"
+reason = "Android's own init runs as root inside the container; popcan-init confines it before exec (docs/ARCHITECTURE.md)"

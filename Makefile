@@ -1,0 +1,33 @@
+FORMULA_DIR ?= ../formula
+PLATFORM ?= linux/arm64
+TAG ?= popcan-device:16
+ARGS ?=
+
+.PHONY: check lint test image boot probe formula
+
+check: lint test formula
+
+lint:
+	test -z "$$(gofmt -l cmd)"
+	python3 -m py_compile build/lpunpack.py
+	@for f in $$(find . -name '*.sh' -not -path './.git/*'); do bash -n "$$f" || exit 1; done
+
+test:
+	go test ./...
+	GOOS=linux GOARCH=amd64 go vet ./...
+	GOOS=linux GOARCH=arm64 go vet ./...
+
+image:
+	@df -h . | tail -1
+	docker buildx build --platform $(PLATFORM) $$(sed 's/^/--build-arg /' versions/16.env) --load -t $(TAG) $(ARGS) .
+
+boot:
+	IMAGE=$(TAG) bash scripts/boot.sh
+
+probe:
+	docker buildx build --platform $(PLATFORM) --target probe -o bin .
+
+formula:
+	@if command -v formula >/dev/null 2>&1; then formula check "$(CURDIR)"; \
+	elif [ -f "$(FORMULA_DIR)/cmd/formula/main.go" ]; then mise exec -C "$(FORMULA_DIR)" -- go run ./cmd/formula check "$(CURDIR)"; \
+	else echo "formula: not installed and no checkout at $(FORMULA_DIR); clone popcan-app/formula there or set FORMULA_DIR" >&2; exit 1; fi

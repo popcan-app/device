@@ -1,0 +1,15 @@
+# popcan-init
+
+The image's entrypoint (`/popcan-init`), run as root before Android's `/init`.
+
+It guarantees, in this order, before it execs `/init`:
+
+1. The device identity is valid or the container stops: every `POPCAN_<KEY>` variable and `popcan.<key>=` argument names a known setting, values carry no line break, codenames match `[A-Za-z0-9._-]+`, MACs `aa:bb:cc:dd:ee:ff`. Arguments win over variables.
+2. It runs in a child cgroup with its own cgroup namespace and a writable cgroup2 mount, so Android's init can create process groups.
+3. The node's sysctls Android writes outside `/proc/sys/net` are covered by plain files (a `--guard` child waits for init's own procfs mount and binds them), so nothing reaches the host kernel; `kptr_restrict` and `mmap_rnd_bits` stay real.
+4. `/dev/loop0..511` exist.
+5. The identity's `ro.*` properties are appended to a copy of `/system/product/etc/build.prop` under `/dev/.popcan-identity` and the copy is bound over the original for this boot; the image is unchanged.
+6. When it runs under an AppArmor profile named `<x>-init`, Android is confined to `<x>`.
+7. `/init` gets the remaining arguments plus `androidboot.serialno` (the configured serial, else one kept in `/data/.popcan-serial`); `POPCAN_*` variables are removed from its environment.
+
+Any failure before the exec stops the container with a message on stderr; it never boots Android half-configured. Linux only (`main_other.go` exits).
