@@ -49,10 +49,41 @@ public class MainActivity extends Activity {
         root.addView(status);
         setContentView(root);
         edit.requestFocus();
+        if (getIntent().getBooleanExtra("opened", false)) log("opened from notification");
         String auth = getIntent().getStringExtra("auth");
         if (auth != null) authenticate();
+        if (getIntent().hasExtra("notify")) notifyDemo();
         String passkey = getIntent().getStringExtra("passkey");
         if (passkey != null) passkey(passkey, getIntent().getStringExtra("rp"));
+    }
+
+    private void notifyDemo() {
+        android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+        nm.createNotificationChannel(new android.app.NotificationChannel("chat", "Chat", android.app.NotificationManager.IMPORTANCE_HIGH));
+        int f = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+        android.app.PendingIntent open = android.app.PendingIntent.getActivity(this, 0,
+                new android.content.Intent(this, MainActivity.class).putExtra("opened", true), f | android.app.PendingIntent.FLAG_IMMUTABLE);
+        android.app.PendingIntent like = android.app.PendingIntent.getBroadcast(this, 1,
+                new android.content.Intent(this, Receiver.class).setAction("like"), f | android.app.PendingIntent.FLAG_IMMUTABLE);
+        android.app.PendingIntent reply = android.app.PendingIntent.getBroadcast(this, 2,
+                new android.content.Intent(this, Receiver.class).setAction("reply"), f | android.app.PendingIntent.FLAG_MUTABLE);
+        android.app.RemoteInput input = new android.app.RemoteInput.Builder("text").setLabel("Reply").build();
+        android.app.Notification n = new android.app.Notification.Builder(this, "chat")
+                .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("Ada").setContentText("Lunch at noon?")
+                .setContentIntent(open).setAutoCancel(true)
+                .addAction(new android.app.Notification.Action.Builder(null, "Like", like).build())
+                .addAction(new android.app.Notification.Action.Builder(null, "Reply", reply).addRemoteInput(input).build())
+                .build();
+        nm.notify(7, n);
+        log("notified");
+    }
+
+    public static class Receiver extends android.content.BroadcastReceiver {
+        @Override
+        public void onReceive(android.content.Context c, android.content.Intent i) {
+            Bundle r = android.app.RemoteInput.getResultsFromIntent(i);
+            Log.i(TAG, "PROBE action " + i.getAction() + (r != null ? " text=" + r.getCharSequence("text") : ""));
+        }
     }
 
     private static final String PK = "androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL";

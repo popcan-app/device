@@ -40,6 +40,7 @@ public class App extends Application {
         server.start();
         biometrics.start();
         Apps.hideSettings(this);
+        Notifications.start(this);
         HandlerThread t = new HandlerThread("popcan-sync");
         t.start();
         work = new Handler(t.getLooper());
