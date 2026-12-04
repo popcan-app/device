@@ -6,6 +6,11 @@
 //	devicectl wait biometric.prompt
 //	devicectl events
 //	devicectl authenticator passkeys.json
+//
+//	adb forward tcp:7101 localabstract:popcan.camera.feed
+//	devicectl -addr 127.0.0.1:7101 camera -camera front a.jpg b.jpg
+//	adb forward tcp:7102 localabstract:popcan.microphone
+//	devicectl -addr 127.0.0.1:7102 microphone -tone 440
 package main
 
 import (
@@ -35,7 +40,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7100", "forwarded control socket")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json>")
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -49,6 +54,12 @@ func run(addr string, timeout time.Duration, args []string) error {
 	if len(args) == 0 {
 		flag.Usage()
 		return errors.New("no command")
+	}
+	switch args[0] {
+	case "camera":
+		return feedCamera(addr, args[1:])
+	case "microphone":
+		return feedMicrophone(addr, args[1:])
 	}
 	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {

@@ -79,8 +79,145 @@ public class MainActivity extends Activity {
         }
         String compose = getIntent().getStringExtra("compose");
         if (compose != null) compose(compose, getIntent().getBooleanExtra("result", false));
+        String cam = getIntent().getStringExtra("camera");
+        if (cam != null) camera(cam);
+        if (getIntent().hasExtra("record")) record();
+        if (getIntent().hasExtra("gralloc")) {
+            int[] fmts = {0x23, 0x32315659, 0x11, 0x10, 0x22, 1, 0x21, 0x36};
+            long[] usages = {0x33, 0x3, 0x30, 0x103, 0x20000, 0x20033, 0x10033};
+            for (int f : fmts) {
+                StringBuilder sb = new StringBuilder("gralloc fmt 0x" + Integer.toHexString(f) + ":");
+                for (long u : usages) {
+                    boolean ok;
+                    try {
+                        android.hardware.HardwareBuffer hb = android.hardware.HardwareBuffer.create(f == 0x21 ? 65536 : 640, f == 0x21 ? 1 : 480, f, 1, u);
+                        hb.close();
+                        ok = true;
+                    } catch (Throwable e) {
+                        ok = false;
+                    }
+                    sb.append(" u0x").append(Long.toHexString(u)).append(ok ? "=ok" : "=no");
+                }
+                log(sb.toString());
+            }
+        }
         String passkey = getIntent().getStringExtra("passkey");
         if (passkey != null) passkey(passkey, getIntent().getStringExtra("rp"));
+    }
+
+    private void camera(String facing) {
+        android.hardware.camera2.CameraManager cm = getSystemService(android.hardware.camera2.CameraManager.class);
+        android.os.HandlerThread t = new android.os.HandlerThread("probe-camera");
+        t.start();
+        android.os.Handler h = new android.os.Handler(t.getLooper());
+        try {
+            String id = null;
+            for (String c : cm.getCameraIdList()) {
+                Integer f = cm.getCameraCharacteristics(c).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING);
+                boolean front = f != null && f == android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT;
+                if (front == facing.equals("front")) id = c;
+            }
+            log("camera ids " + java.util.Arrays.toString(cm.getCameraIdList()) + " using " + id);
+            android.media.ImageReader r = android.media.ImageReader.newInstance(640, 480, android.graphics.ImageFormat.YUV_420_888, 4);
+            final int[] n = {0};
+            r.setOnImageAvailableListener(rd -> {
+                android.media.Image img = rd.acquireLatestImage();
+                if (img == null) return;
+                n[0]++;
+                if (n[0] % 15 == 1) log("camera frame " + n[0] + " " + img.getWidth() + "x" + img.getHeight() + " " + mean(img));
+                img.close();
+            }, h);
+            cm.openCamera(id, new android.hardware.camera2.CameraDevice.StateCallback() {
+                @Override
+                public void onOpened(android.hardware.camera2.CameraDevice d) {
+                    try {
+                        android.hardware.camera2.CaptureRequest.Builder b = d.createCaptureRequest(android.hardware.camera2.CameraDevice.TEMPLATE_PREVIEW);
+                        b.addTarget(r.getSurface());
+                        d.createCaptureSession(new android.hardware.camera2.params.SessionConfiguration(
+                                android.hardware.camera2.params.SessionConfiguration.SESSION_REGULAR,
+                                java.util.List.of(new android.hardware.camera2.params.OutputConfiguration(r.getSurface())), getMainExecutor(),
+                                new android.hardware.camera2.CameraCaptureSession.StateCallback() {
+                                    @Override
+                                    public void onConfigured(android.hardware.camera2.CameraCaptureSession s) {
+                                        try {
+                                            s.setRepeatingRequest(b.build(), null, h);
+                                            h.postDelayed(() -> {
+                                                d.close();
+                                                log("camera closed after " + n[0] + " frames");
+                                            }, getIntent().getIntExtra("seconds", 6) * 1000L);
+                                        } catch (Exception e) {
+                                            log("camera repeat error " + e);
+                                        }
+                                    }
+
+                                    @Override
+                                    public void onConfigureFailed(android.hardware.camera2.CameraCaptureSession s) {
+                                        log("camera configure failed");
+                                    }
+                                }));
+                    } catch (Exception e) {
+                        log("camera session error " + e);
+                    }
+                }
+
+                @Override
+                public void onDisconnected(android.hardware.camera2.CameraDevice d) {
+                    log("camera disconnected");
+                }
+
+                @Override
+                public void onError(android.hardware.camera2.CameraDevice d, int e) {
+                    log("camera error " + e);
+                }
+            }, h);
+        } catch (Exception e) {
+            log("camera error " + e);
+        }
+    }
+
+    private static String mean(android.media.Image img) {
+        StringBuilder sb = new StringBuilder();
+        for (int p = 0; p < 3; p++) {
+            android.media.Image.Plane pl = img.getPlanes()[p];
+            java.nio.ByteBuffer b = pl.getBuffer();
+            int w = p == 0 ? img.getWidth() : img.getWidth() / 2, hh = p == 0 ? img.getHeight() : img.getHeight() / 2;
+            long sum = 0;
+            int cnt = 0;
+            for (int y = 0; y < hh; y += 4) {
+                for (int x = 0; x < w; x += 4) {
+                    int i = y * pl.getRowStride() + x * pl.getPixelStride();
+                    if (i < b.limit()) {
+                        sum += b.get(i) & 0xff;
+                        cnt++;
+                    }
+                }
+            }
+            sb.append("YUV".charAt(p)).append('=').append(cnt == 0 ? 0 : sum / cnt).append(' ');
+        }
+        return sb.toString().trim();
+    }
+
+    private void record() {
+        new Thread(() -> {
+            int rate = 48000;
+            int min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+            android.media.AudioRecord rec = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, rate,
+                    android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, rate));
+            rec.startRecording();
+            short[] buf = new short[rate / 2];
+            int seconds = getIntent().getIntExtra("seconds", 6);
+            for (int i = 0; i < seconds * 2; i++) {
+                int n = rec.read(buf, 0, buf.length);
+                double sum = 0;
+                for (int j = 0; j < n; j++) sum += (double) buf[j] * buf[j];
+                long rms = n > 0 ? Math.round(Math.sqrt(sum / n)) : -1;
+                String line = "record read " + n + " rms " + rms;
+                runOnUiThread(() -> log(line));
+            }
+            rec.stop();
+            rec.release();
+            runOnUiThread(() -> log("record done"));
+        }).start();
     }
 
     private void notifyDemo() {
@@ -236,6 +373,6 @@ public class MainActivity extends Activity {
 
     private void log(String s) {
         Log.i(TAG, "PROBE " + s);
-        if (status != null) status.setText(s);
+        if (status != null) status.post(() -> status.setText(s));
     }
 }

@@ -9,6 +9,7 @@ What it adds to redroid:
 - **Passkeys from the portal**: the system app is Android's credential provider; apps asking Credential Manager for a passkey see the portal's passkeys, and the portal signs each sign-in and registration, so private keys never reach the device.
 - **Notifications in the portal**: every notification is forwarded with its texts, icons and actions; the portal opens, answers (inline reply), dismisses or snoozes it, and the device's shade and heads-up stay off.
 - **Email, SMS and calls handed to the portal**: `mailto:`, `sms:` and `tel:` requests from apps and links arrive in the portal with recipients, subject, body and attachments, and the portal's answer goes back to an app that waits for one; the device has no mail, messaging or dialer app of its own.
+- **Camera and microphone from the portal**: a back and a front camera show the portal's stream (JPEG frames, raw I420 or H.264) or a still picture, and every recording hears the portal's audio; events say when an app opens a camera or starts recording, so the portal streams only then.
 - **Virtual displays with parallel input**: the portal creates extra screens, launches an app on each and drives them at once with taps, swipes, multi-touch gestures and keys, each display with its own focus and input queue.
 - **Root certificates from the operator**: CAs in `POPCAN_CA_CERTS` are trusted by apps and Chromium for that boot, with no "network may be monitored" notification (see [Certificates](#certificates)).
 - **Frida from boot, for root only**: frida-server runs from the first boot under another name, behind a socket only adb reaches (see [Frida](#frida)).
@@ -19,7 +20,7 @@ What it adds to redroid:
 - **Wi-Fi from boot**: a simulated access point `FizzBuzz` the device joins at boot, with no privileges beyond Android's own (see [Wi-Fi](#wi-fi)).
 - **A device identity set by whoever runs it**: model, manufacturer, brand, device, build number, fingerprint, serial, device name and MAC addresses, at runtime (see [Identity](#identity)).
 - **Fewer system apps**, removed before the final `FROM scratch` so the download shrinks: the list is in [docs/DECISIONS.md](docs/DECISIONS.md) (4).
-- Kept from [holtdroid-redroid](https://github.com/holtdroid/holtdroid-redroid): adbd as root, Codec2 software video encoders, a camera HAL fed over `@holtdroid-camera`, an init wrapper that keeps Android off the node's cgroups and sysctls, capability trimming for unprivileged containers, Android 16 on mainline kernels (ashmem and uname shims), the userfaultfd GC, fewer first-boot packages, and minimal system bars behind `androidboot.holtdroid_bars=minimal`.
+- Kept from [holtdroid-redroid](https://github.com/holtdroid/holtdroid-redroid): adbd as root, Codec2 software video encoders, a camera HAL (now with a front camera, fed by the system app over `@popcan.camera`), an init wrapper that keeps Android off the node's cgroups and sysctls, capability trimming for unprivileged containers, Android 16 on mainline kernels (ashmem and uname shims), the userfaultfd GC, fewer first-boot packages, and minimal system bars behind `androidboot.holtdroid_bars=minimal`.
 
 ## Running it
 
@@ -109,9 +110,11 @@ On 2026-12-04 the arm64 image was built and booted in a Lima VM (Ubuntu, kernel 
 
 - Email, SMS and dial requests: `SENDTO mailto:`, `SEND message/rfc822`, `SENDTO smsto:` and `DIAL`/`VIEW tel:` resolve to the system app alone (`cmd package query-activities`). From the probe app, a `mailto:` with cc, subject and body, an `smsto:` with `sms_body`, a `tel:` and a `SEND` with a content-URI attachment each raised `compose.request` with those fields and the caller's package, the probe was back on top at once, and `compose.attachment` returned the attachment's bytes. Started for a result, the app waited behind the invisible activity; `compose.respond` `sent` gave it `RESULT_OK`, the back key `RESULT_CANCELED` plus `compose.cancel`.
 
+- Camera and microphone: `dumpsys media.camera` lists a back and a front camera; opening either raises `camera.opened` with the stream size and closing it `camera.closed`, and `camera.image` decodes a JPEG. Frames don't reach the app with software rendering (Known limits). A probe app recording from `MIC` read silence (RMS 0, reads not blocked) with no stream, and a 440 Hz tone from `devicectl microphone` at half scale (RMS 11584, the expected 32767 × 0.5 / √2) while it played; `microphone.status` reported the stream.
+
 - Always on: on a fresh volume `screen_off_timeout` is 2147483647, `stay_on_while_plugged_in` 7, `screensaver_enabled` 0 and `locksettings get-disabled` true; after power off and on the device is `Awake` with no keyguard. Every volume stream sits at its maximum (music 15/15, ring 7/7, …); volume down, mute and `cmd media_session volume --set 2` are undone within a second, and setting a 15 s timeout is put back to the maximum.
 
-Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, same stages with x86_64 artifacts), Bluetooth (off on arm64, DECISIONS 11), GPU rendering, the camera feed.
+Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, same stages with x86_64 artifacts), Bluetooth (off on arm64, DECISIONS 11), GPU rendering, camera frames reaching an app (see Known limits).
 
 ## Known limits
 
@@ -119,6 +122,7 @@ Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, sam
 - Keys bound to biometric authentication (`CryptoObject`) don't work: the fake HALs' tokens are not signed for KeyMint.
 - Platform and system app are signed with AOSP's public test keys.
 - No hardware video encoders.
+- Camera frames need a gralloc that allocates YUV 4:2:0 and BLOB buffers. With software rendering (`androidboot.redroid_gpu_mode=guest`) redroid's `gralloc.redroid` allocates only RGBA and YV12, so an app opens a camera (and `camera.opened` is raised) but gets no frames and can't take a JPEG. Host GPU mode uses minigbm, which allocates both. Pointing guest mode's gralloc at a `vgem` render node instead broke SurfaceFlinger's EGL setup.
 
 ## Versions
 

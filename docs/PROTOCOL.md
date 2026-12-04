@@ -3,7 +3,7 @@
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
 biometric sensors, recents, the app list, the system contacts and
-calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input. `cmd/devicectl` is a reference client.
+calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -22,7 +22,7 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -98,6 +98,10 @@ may change.
 | `display.remove` | `{id}` | removes a Popcan display; its activities are destroyed |
 | `display.launch` | `{display, package, activity?, newTask?=false}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere |
 | `display.screenshot` | `{id, maxSize?}` | `{id, width, height, png}`: the last frame of a Popcan display, base64 |
+| `camera.image` | `{camera?="both"\|"back"\|"front", data}` | `{width, height}`: a still picture (JPEG, PNG, WebP; base64, up to 16 MiB) the camera shows while no stream feeds it |
+| `camera.clear` | `{camera?="both"}` | removes the still picture; without a stream the camera shows color bars |
+| `camera.status` | | `{cameras:[{camera, open, width?, height?, fps?, source:"stream"\|"image"\|"none"}]}` |
+| `microphone.status` | | `{available, streaming, recording, packages}` |
 | `input.tap` | `{display?=0, x, y, ms?=50, wait?=true}` | |
 | `input.swipe` | `{display?=0, x1, y1, x2, y2, ms?=300, wait?=true}` | |
 | `input.touch` | `{display?=0, events:[{type:"down"\|"move"\|"up"\|"cancel", pointers:[{id, x, y}], pointer?, delayMs?}], wait?=true}` | any gesture, up to 10 pointers |
@@ -126,6 +130,10 @@ as the current input method; otherwise they fail with `no_editor`.
 | `passkey.cancel` | `{requestId}`: the app gave up or 120 s passed |
 | `compose.request` | `ComposeRequest`: an app asked to write an email, send an SMS or dial a number |
 | `compose.cancel` | `{requestId}`: the app waiting for a result went away, or 5 minutes passed |
+| `camera.opened` | `{camera, width, height, fps}`: an app started streaming from that camera; feed it now |
+| `camera.closed` | `{camera}` |
+| `microphone.started` | `{packages}`: something records (again with the new list when it changes) |
+| `microphone.stopped` | `{}`: nothing records any more |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
@@ -349,3 +357,58 @@ activity until `compose.respond`: `sent` returns `RESULT_OK`, `cancelled`
 
 `ACTION_CALL` (calling without the dialer, which needs `CALL_PHONE`) stays
 with Telecom and fails without a SIM; it does not reach the portal.
+
+## Camera and microphone
+
+The device has a back and a front camera and a microphone whose picture and
+sound come from the portal. Media go over two more abstract sockets, with
+the same peer rule as `@popcan.device` (root, shell, system); the JSON
+protocol only reports and sets still pictures.
+
+### Camera feed: `@popcan.camera.feed`
+
+`adb forward tcp:7101 localabstract:popcan.camera.feed`. The client sends
+one JSON line, the server answers `{"ok":true}` or `{"ok":false,"error":…}`
+and closes, then the client sends frames, each a big-endian uint32 length
+and that many bytes, up to 16 MiB:
+
+```json
+{"camera":"both","format":"jpeg"}
+```
+
+| `format` | A frame | |
+|---|---|---|
+| `jpeg` | one image (JPEG, PNG or WebP) | decoded with `BitmapFactory`; larger than 1920 px on a side is scaled down |
+| `i420` | `width × height × 3/2` bytes of planar YUV 4:2:0 | needs even `width` and `height` in the header, up to 4096 |
+| `h264` | one Annex B access unit; the first carries SPS and PPS | decoded with MediaCodec; `width` and `height` in the header are a hint |
+
+`camera` is `back`, `front` or `both`. A newer feed for a camera replaces the
+older one. The camera shows the newest frame for two seconds; after that,
+or when the feed closes, it falls back to the still picture from
+`camera.image`, and without one to color bars. Frames of any size are
+center-cropped to what the app asked for, so a landscape feed fills a
+portrait preview by cutting its sides. The cameras report a sensor
+orientation of 90° (back) and 270° (front), so apps rotate the picture the
+way they would on a phone.
+
+Feeding costs nothing while no app has a camera open: `camera.opened` says
+when one does and with what size, `camera.closed` when it stops, and
+`camera.status` tells a client that connects later.
+
+### Microphone: `@popcan.microphone`
+
+`adb forward tcp:7102 localabstract:popcan.microphone`. The client sends
+
+```json
+{"format":"s16le","rate":48000,"channels":1}
+```
+
+gets `{"ok":true}`, then streams raw PCM at real-time pace: signed 16-bit
+little-endian, 48 kHz, 1 or 2 channels (mono is played on both). One
+stream at a time; a new connection replaces the old one. Without a stream
+apps record silence.
+
+Every recording is captured, whatever its source (`MIC`, `CAMCORDER`,
+`VOICE_RECOGNITION`, `VOICE_COMMUNICATION`, `UNPROCESSED`, …), from Java,
+native code and WebView alike. `microphone.started` carries the packages
+that record, so the portal can start sending only then.

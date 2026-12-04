@@ -23,6 +23,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -45,8 +46,9 @@ using ndk::ScopedAStatus;
 namespace {
 
 constexpr const char* kInstance = "android.hardware.camera.provider.ICameraProvider/popcan/0";
-constexpr const char* kDeviceName = "device@1.1/popcan/0";
-constexpr char kFeed[] = "holtdroid-camera";
+const std::vector<std::string> kDeviceNames = {"device@1.1/popcan/0", "device@1.1/popcan/1"};
+constexpr char kFeed[] = "popcan.camera";
+constexpr int kMaxFeed = 4096;
 constexpr int kMaxW = 1920, kMaxH = 1080;
 constexpr int32_t kJpegMaxSize = 3 << 20;
 constexpr int64_t kMinFrame = 33333333;
@@ -145,7 +147,7 @@ std::vector<int32_t> resultKeys() {
     return keys;
 }
 
-Meta characteristics() {
+Meta characteristics(bool front) {
     Meta m;
     m.set<uint8_t>(ANDROID_COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES, {ANDROID_COLOR_CORRECTION_ABERRATION_MODE_OFF,
                                                                         ANDROID_COLOR_CORRECTION_ABERRATION_MODE_FAST});
@@ -168,7 +170,7 @@ Meta characteristics() {
     m.set<uint8_t>(ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL, ANDROID_INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED);
     m.set<int32_t>(ANDROID_JPEG_AVAILABLE_THUMBNAIL_SIZES, {0, 0, 160, 90, 160, 120});
     m.set<int32_t>(ANDROID_JPEG_MAX_SIZE, kJpegMaxSize);
-    m.set<uint8_t>(ANDROID_LENS_FACING, ANDROID_LENS_FACING_BACK);
+    m.set<uint8_t>(ANDROID_LENS_FACING, front ? ANDROID_LENS_FACING_FRONT : ANDROID_LENS_FACING_BACK);
     m.set<float>(ANDROID_LENS_INFO_AVAILABLE_APERTURES, {2.0f});
     m.set<float>(ANDROID_LENS_INFO_AVAILABLE_FOCAL_LENGTHS, {3.3f});
     m.set<uint8_t>(ANDROID_LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION, {ANDROID_LENS_OPTICAL_STABILIZATION_MODE_OFF});
@@ -199,7 +201,7 @@ Meta characteristics() {
     m.set<float>(ANDROID_SENSOR_INFO_PHYSICAL_SIZE, {4.8f, 2.7f});
     m.set<int64_t>(ANDROID_SENSOR_INFO_MAX_FRAME_DURATION, 66666666);
     m.set<uint8_t>(ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE, ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME);
-    m.set<int32_t>(ANDROID_SENSOR_ORIENTATION, 90);
+    m.set<int32_t>(ANDROID_SENSOR_ORIENTATION, front ? 270 : 90);
     m.set<int32_t>(ANDROID_SENSOR_AVAILABLE_TEST_PATTERN_MODES, {ANDROID_SENSOR_TEST_PATTERN_MODE_OFF});
     m.set<uint8_t>(ANDROID_STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES, {ANDROID_STATISTICS_FACE_DETECT_MODE_OFF});
     m.set<int32_t>(ANDROID_STATISTICS_INFO_MAX_FACE_COUNT, 0);
@@ -293,13 +295,14 @@ void colorBars(Frame& f, int w, int h) {
     }
 }
 
-// Feed takes frames from the agent on the abstract socket @holtdroid-camera,
-// which the Pod's containers share and Android's INET firewall doesn't see:
-// it connects once a stream needs them,
-// asks for "<width> <height> <fps>\n" and reads I420 frames of that size
-// until the session closes. Without the agent the device shows color bars.
+// Feed takes frames from the system app on the abstract socket @popcan.camera:
+// it connects once a stream needs them, sends "<back|front> <width> <height> <fps>\n"
+// and reads frames, each a little-endian uint32 width and height followed by
+// I420 of that size, until the session closes. A frame older than two seconds,
+// or none, shows color bars.
 class Feed {
   public:
+    explicit Feed(bool front) : front_(front) {}
     ~Feed() { stop(); }
 
     void start(int w, int h, int fps) {
@@ -359,8 +362,8 @@ class Feed {
                     fd_ = fd;
                 }
                 char hello[64];
-                int n = snprintf(hello, sizeof(hello), "%d %d %d\n", w, h, fps);
-                if (write(fd, hello, n) == n) read(fd, w, h);
+                int n = snprintf(hello, sizeof(hello), "%s %d %d %d\n", front_ ? "front" : "back", w, h, fps);
+                if (write(fd, hello, n) == n) read(fd);
                 std::lock_guard<std::mutex> l(mu_);
                 fd_ = -1;
             }
@@ -375,23 +378,37 @@ class Feed {
         }
     }
 
-    void read(int fd, int w, int h) {
+    static bool full(int fd, uint8_t* p, size_t size) {
+        size_t got = 0;
+        while (got < size) {
+            ssize_t n = ::read(fd, p + got, size - got);
+            if (n <= 0) return false;
+            got += size_t(n);
+        }
+        return true;
+    }
+
+    void read(int fd) {
         while (true) {
-            auto f = std::make_shared<Frame>();
-            f->w = w, f->h = h;
-            f->i420.resize(size_t(w) * h * 3 / 2);
-            size_t got = 0;
-            while (got < f->i420.size()) {
-                ssize_t n = ::read(fd, f->i420.data() + got, f->i420.size() - got);
-                if (n <= 0) return;
-                got += size_t(n);
+            uint8_t hdr[8];
+            if (!full(fd, hdr, sizeof(hdr))) return;
+            uint32_t w = hdr[0] | hdr[1] << 8 | hdr[2] << 16 | uint32_t(hdr[3]) << 24;
+            uint32_t h = hdr[4] | hdr[5] << 8 | hdr[6] << 16 | uint32_t(hdr[7]) << 24;
+            if (w < 2 || h < 2 || w > kMaxFeed || h > kMaxFeed || w % 2 || h % 2) {
+                ERR("bad frame size %ux%u from @%s", w, h, kFeed);
+                return;
             }
+            auto f = std::make_shared<Frame>();
+            f->w = int(w), f->h = int(h);
+            f->i420.resize(size_t(w) * h * 3 / 2);
+            if (!full(fd, f->i420.data(), f->i420.size())) return;
             std::lock_guard<std::mutex> l(mu_);
             frame_ = std::move(f);
             got_ = now();
         }
     }
 
+    const bool front_;
     std::mutex mu_;
     std::thread thread_;
     bool running_ = false;
@@ -553,7 +570,7 @@ void waitFence(int fd) {
 
 class Session : public device::BnCameraDeviceSession {
   public:
-    Session(std::shared_ptr<device::ICameraDeviceCallback> cb) : cb_(std::move(cb)) {
+    Session(std::shared_ptr<device::ICameraDeviceCallback> cb, bool front) : cb_(std::move(cb)), feed_(front) {
         worker_ = std::thread([this] { work(); });
     }
     ~Session() override { shutdown(); }
@@ -844,15 +861,17 @@ class Session : public device::BnCameraDeviceSession {
 
 class Device : public device::BnCameraDevice {
   public:
+    explicit Device(bool front) : front_(front) {}
+
     ScopedAStatus getCameraCharacteristics(device::CameraMetadata* out) override {
-        *out = characteristics().aidl();
+        *out = characteristics(front_).aidl();
         return ScopedAStatus::ok();
     }
     ScopedAStatus getPhysicalCameraCharacteristics(const std::string&, device::CameraMetadata*) override {
         return error(common::Status::ILLEGAL_ARGUMENT);
     }
     ScopedAStatus getResourceCost(common::CameraResourceCost* out) override {
-        out->resourceCost = 100;
+        out->resourceCost = 50;
         return ScopedAStatus::ok();
     }
     ScopedAStatus isStreamCombinationSupported(const device::StreamConfiguration& cfg, bool* out) override {
@@ -872,10 +891,10 @@ class Device : public device::BnCameraDevice {
                        std::shared_ptr<device::ICameraDeviceSession>* out) override {
         std::lock_guard<std::mutex> l(mu_);
         if (auto s = session_.lock()) s->close();
-        auto s = ndk::SharedRefBase::make<Session>(cb);
+        auto s = ndk::SharedRefBase::make<Session>(cb, front_);
         session_ = s;
         *out = s;
-        LOG("opened");
+        LOG("opened %s", front_ ? "front" : "back");
         return ScopedAStatus::ok();
     }
     ScopedAStatus openInjectionSession(const std::shared_ptr<device::ICameraDeviceCallback>&,
@@ -887,6 +906,7 @@ class Device : public device::BnCameraDevice {
     ScopedAStatus getTorchStrengthLevel(int32_t*) override { return error(common::Status::OPERATION_NOT_SUPPORTED); }
 
   private:
+    const bool front_;
     std::mutex mu_;
     std::weak_ptr<Session> session_;
 };
@@ -896,14 +916,16 @@ class Provider : public provider::BnCameraProvider {
     ScopedAStatus setCallback(const std::shared_ptr<provider::ICameraProviderCallback>&) override { return ScopedAStatus::ok(); }
     ScopedAStatus getVendorTags(std::vector<common::VendorTagSection>*) override { return ScopedAStatus::ok(); }
     ScopedAStatus getCameraIdList(std::vector<std::string>* out) override {
-        out->push_back(kDeviceName);
+        *out = kDeviceNames;
         return ScopedAStatus::ok();
     }
     ScopedAStatus getCameraDeviceInterface(const std::string& name, std::shared_ptr<device::ICameraDevice>* out) override {
-        if (name != kDeviceName) return error(common::Status::ILLEGAL_ARGUMENT);
+        auto it = std::find(kDeviceNames.begin(), kDeviceNames.end(), name);
+        if (it == kDeviceNames.end()) return error(common::Status::ILLEGAL_ARGUMENT);
+        size_t i = size_t(it - kDeviceNames.begin());
         std::lock_guard<std::mutex> l(mu_);
-        if (!device_) device_ = ndk::SharedRefBase::make<Device>();
-        *out = device_;
+        if (!devices_[i]) devices_[i] = ndk::SharedRefBase::make<Device>(i == 1);
+        *out = devices_[i];
         return ScopedAStatus::ok();
     }
     ScopedAStatus notifyDeviceStateChange(int64_t) override { return ScopedAStatus::ok(); }
@@ -915,7 +937,7 @@ class Provider : public provider::BnCameraProvider {
 
   private:
     std::mutex mu_;
-    std::shared_ptr<Device> device_;
+    std::shared_ptr<Device> devices_[2];
 };
 
 }  // namespace
