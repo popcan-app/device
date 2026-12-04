@@ -3,7 +3,7 @@
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
 biometric sensors, recents, the app list, the system contacts and
-calendar, passkeys, notifications, virtual displays and input. `cmd/devicectl` is a reference client.
+calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -22,7 +22,7 @@ calendar, passkeys, notifications, virtual displays and input. `cmd/devicectl` i
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -90,6 +90,9 @@ may change.
 | `passkeys.sync` | `{passkeys:[{id, rpId, userName, userDisplayName?, userHandle, lastUsed?}]}` | `{count}`: replaces the passkeys the device offers; no private keys |
 | `passkeys.list` | | `{passkeys:[…]}`: what the device offers now, with passkeys created since the last sync |
 | `passkey.respond` | `{requestId, …}` | `{answered}`: answers `passkey.create` or `passkey.get` |
+| `compose.list` | | `{requests:[ComposeRequest]}`: requests not answered yet, kept 10 minutes |
+| `compose.attachment` | `{requestId, index}` | `{requestId, index, size, data}`: an attachment's bytes, base64 |
+| `compose.respond` | `{requestId, result?="sent"\|"cancelled"}` | `{answered}`: returns the result to an app waiting for one and forgets the request |
 | `display.create` | `{width?=1080, height?=2400, dpi?=420, name?, decorations?=false}` | `Display`: a new virtual display; at most 8 |
 | `display.list` | | `{displays:[Display]}`: every display, Popcan's and Android's (0 is the main screen) |
 | `display.remove` | `{id}` | removes a Popcan display; its activities are destroyed |
@@ -121,6 +124,8 @@ as the current input method; otherwise they fail with `no_editor`.
 | `passkey.create` | `{requestId, rp, user, origin, package, clientDataHash, pubKeyCredParams, excludeCredentials, authenticatorSelection, attestation}` |
 | `passkey.get` | `{requestId, credentialId, rpId, origin, package, clientDataHash, userVerification}` |
 | `passkey.cancel` | `{requestId}`: the app gave up or 120 s passed |
+| `compose.request` | `ComposeRequest`: an app asked to write an email, send an SMS or dial a number |
+| `compose.cancel` | `{requestId}`: the app waiting for a result went away, or 5 minutes passed |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
@@ -306,3 +311,41 @@ lists every finger that is down after the event (for `up`, before it);
   {"type":"up","pointer":1,"pointers":[{"id":0,"x":200,"y":1200},{"id":1,"x":800,"y":1200}],"delayMs":16},
   {"type":"up","pointers":[{"id":0,"x":200,"y":1200}]}]}}
 ```
+
+## Email, SMS and dial requests
+
+The system app is the device's only email, messaging and phone app: it
+handles `mailto:` (`SENDTO`, `VIEW`, and `SEND` / `SEND_MULTIPLE` of
+`message/rfc822`), `sms:`, `smsto:`, `mms:`, `mmsto:` (`SENDTO`, `VIEW`) and
+`tel:` (`DIAL`, `VIEW`, and `DIAL` without a number), shows nothing and
+raises `compose.request`. Links in Chromium reach it the same way.
+
+`ComposeRequest`:
+
+```json
+{"requestId":"3f0c…","kind":"email","action":"android.intent.action.SENDTO","uri":"mailto:ada@example.com?subject=Hello",
+ "caller":"app.example","forResult":false,"to":["ada@example.com"],"cc":["bob@example.com"],"subject":"Hello","body":"Hi there",
+ "attachments":[{"index":0,"type":"text/plain","name":"note.txt","size":13}]}
+```
+
+`kind` is `email`, `sms` or `dial`. A dial request carries `number` instead
+of recipients, subject, body and attachments; an SMS request has `to` and
+`body`. `bcc` and `html` appear when the app set them. Recipients come from
+the URI and the standard extras (`EXTRA_EMAIL`, `EXTRA_CC`, `EXTRA_BCC`,
+`address`), the body from the URI's `body`, `EXTRA_TEXT` and `sms_body`.
+Attachments (`EXTRA_STREAM`, clip data) are copied when the request arrives,
+at most 10, 16 MiB each and 32 MiB in all; one that is not copied has
+`skipped`: `too_many`, `too_large` or `unreadable`, and no `size`. Every
+field is the calling app's untrusted text, `caller` included unless the app
+asked for a result (then Android names it).
+
+When the app only started the activity (`forResult: false`) it is back on
+screen at once; the request stays for `compose.attachment` until
+`compose.respond` or 10 minutes. When it waits for a result
+(`startActivityForResult`), the app stays paused behind an invisible
+activity until `compose.respond`: `sent` returns `RESULT_OK`, `cancelled`
+`RESULT_CANCELED`. The back key, or 5 minutes without an answer, returns
+`RESULT_CANCELED` and raises `compose.cancel`.
+
+`ACTION_CALL` (calling without the dialer, which needs `CALL_PHONE`) stays
+with Telecom and fails without a SIM; it does not reach the portal.

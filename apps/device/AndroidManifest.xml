@@ -80,6 +80,51 @@
             </intent-filter>
             <meta-data android:name="android.credentials.provider" android:resource="@xml/credential_provider" />
         </service>
+        <activity android:name=".ComposeActivity" android:exported="false" android:theme="@style/Invisible"
+            android:excludeFromRecents="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode" />
+        <activity-alias android:name=".Email" android:targetActivity=".ComposeActivity" android:exported="true"
+            android:label="@string/compose_email" android:icon="@drawable/logo">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mailto" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="message/rfc822" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Messages" android:targetActivity=".ComposeActivity" android:exported="true"
+            android:label="@string/compose_sms" android:icon="@drawable/logo">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Phone" android:targetActivity=".ComposeActivity" android:exported="true"
+            android:label="@string/compose_dial" android:icon="@drawable/logo">
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tel" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".Passkeys$Prompt" android:exported="false" android:theme="@style/Invisible"
             android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" />
         <service android:name=".Notifications$Listener" android:exported="true" android:label="@string/app_name"

@@ -5,4 +5,7 @@
     <string name="recents_clear">Clear all</string>
     <string name="passkeys_name">Popcan passkeys</string>
     <string name="passkey">Passkey</string>
+    <string name="compose_email">Email</string>
+    <string name="compose_sms">Messages</string>
+    <string name="compose_dial">Phone</string>
 </resources>

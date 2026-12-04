@@ -43,7 +43,7 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 ## Trust
 
 - The control socket accepts root, shell and system peers only; anything else is closed before a byte is read. Whoever reaches adb already controls the device, so the socket adds no capability.
-- Everything an app supplies (editor hints, labels, package names in `ime.start`, prompts) is untrusted display text for the portal (RULES SEC-2).
+- Everything an app supplies (editor hints, labels, package names in `ime.start`, prompts, email, SMS and dial requests with their attachments) is untrusted display text for the portal (RULES SEC-2).
 - Identity values come from the operator and are validated before they reach a build.prop: no line breaks, restricted codenames, well-formed MACs.
 - CA certificates come from the operator like the identity: only CA certificates pass popcan-init, and they are trusted for that boot only. Whoever sets them can intercept the device's TLS, which is their purpose.
 - Frida runs as root and can instrument any process. Its control socket is a filesystem socket owned by root, mode 0600, in a 0700 directory, reached with `adb forward`; frida-server itself listens only inside a network namespace of its own, so apps can neither list nor connect to it. The one socket left in the device's namespace is the zygote report socket, which carries a pid and a process name and gives no control.

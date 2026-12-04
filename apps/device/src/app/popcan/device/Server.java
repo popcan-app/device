@@ -118,7 +118,7 @@ final class Server {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
-                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input"));
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -268,6 +268,12 @@ final class Server {
                 return Notifications::snooze;
             case "notifications.settings":
                 return p -> Notifications.settings(app, p);
+            case "compose.list":
+                return p -> Compose.list();
+            case "compose.attachment":
+                return Compose::attachment;
+            case "compose.respond":
+                return Compose::respond;
             case "display.create":
                 return p -> Displays.create(app, p);
             case "display.list":

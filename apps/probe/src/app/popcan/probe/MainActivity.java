@@ -77,6 +77,8 @@ public class MainActivity extends Activity {
                 }
             }).start();
         }
+        String compose = getIntent().getStringExtra("compose");
+        if (compose != null) compose(compose, getIntent().getBooleanExtra("result", false));
         String passkey = getIntent().getStringExtra("passkey");
         if (passkey != null) passkey(passkey, getIntent().getStringExtra("rp"));
     }
@@ -186,6 +188,50 @@ public class MainActivity extends Activity {
                         log("auth error " + code + " " + msg);
                     }
                 });
+    }
+
+    private void compose(String kind, boolean result) {
+        android.content.Intent i;
+        switch (kind) {
+            case "mailto":
+                i = new android.content.Intent(android.content.Intent.ACTION_SENDTO,
+                        android.net.Uri.parse("mailto:ada@example.com?cc=bob@example.com&subject=Hello&body=Hi%20there"));
+                break;
+            case "sms":
+                i = new android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:+15550100"))
+                        .putExtra("sms_body", "Code 1234");
+                break;
+            case "dial":
+                i = new android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:+1 555 0100"));
+                break;
+            default:
+                java.io.File f = new java.io.File(getCacheDir(), "note.txt");
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+                    o.write("attached text".getBytes());
+                } catch (java.io.IOException e) {
+                    log("compose error " + e);
+                    return;
+                }
+                android.net.Uri u = android.net.Uri.parse("content://app.popcan.probe.files/note.txt");
+                i = new android.content.Intent(android.content.Intent.ACTION_SEND).setType("message/rfc822")
+                        .putExtra(android.content.Intent.EXTRA_EMAIL, new String[] {"ada@example.com"})
+                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "Report")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, "See attached")
+                        .putExtra(android.content.Intent.EXTRA_STREAM, u)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }
+        try {
+            if (result) startActivityForResult(i, 7);
+            else startActivity(i);
+            log("compose started " + kind + " result=" + result);
+        } catch (android.content.ActivityNotFoundException e) {
+            log("compose error no handler");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int code, android.content.Intent data) {
+        log("compose result " + request + " " + code);
     }
 
     private void log(String s) {
