@@ -53,6 +53,7 @@ public class App extends Application {
         Network.start(this);
         Packages.start(this);
         SystemPackages.start(this);
+        Signatures.start(this);
         HandlerThread t = new HandlerThread("popcan-sync");
         t.start();
         work = new Handler(t.getLooper());

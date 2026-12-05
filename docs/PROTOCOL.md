@@ -22,7 +22,7 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -154,6 +154,10 @@ may change.
 | `packages.discard` | `{upload}` | `{upload}`: deletes a finished upload now |
 | `packages.system.list` | | `{packages:[SystemPackage], rebootRequired, disabled?}` |
 | `packages.system.remove` | `{package}` | `{package, state:"dropped"\|"pending-remove", rebootRequired}` |
+| `signatures.state` | | `SignatureState` |
+| `signatures.set` | `{enabled, packages?:[package]}` | `SignatureState`: turns the signature override on (granting it to `packages`) or off (revoking every grant) |
+| `signatures.grant` | `{package}` | `SignatureState` |
+| `signatures.revoke` | `{package}` | `SignatureState` |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -195,6 +199,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: at most one per 300 ms, while `ui.watch` is on |
 | `packages.progress` | `{id, stage:"inspecting"\|"writing"\|"committing"\|"obb", bytes?, total?}`: at most two a second while writing |
 | `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}`; for `target:"system"` also `{target, systemId, rebootRequired}` |
+| `signatures.changed` | `SignatureState`, after any change, including a chosen package installed again and re-granted |
 | `packages.failed` | `{id, package?, code, message, installed?}`: `installed` is true when only the OBB files failed |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 
@@ -763,3 +768,17 @@ Nothing changes until the next boot. Before Android starts, popcan-init checks e
 `packages.system.remove` drops a pending package at once (`dropped`) or marks an active one `pending-remove`; an update on the data partition (`updatedOnData`, installed over the system package by `adb install` or a store) is uninstalled first. The next boot doesn't mount it, deletes its files and Android's caches for it, and Android wipes its data, so the device is back to a clean state.
 
 `SystemPackage`: `{id, package, state:"pending-install"|"active"|"pending-remove", versionCode, versionName?, label?, files, bytes, updatedOnData?, privileged?}`. `privileged` says whether Android scanned it from its mounted directory; `rebootRequired` is true while any package isn't `active`; `disabled` reports a boot with `POPCAN_SYSTEM_PACKAGES=off`. `label` and `versionName` come from the uploaded files.
+
+## Signature override
+
+> **The portal must warn before it turns the override on or grants it to an app.** Letting an app report a signing certificate it doesn't have is a grey area: apps and services rely on signatures to know who they talk to, doing this may violate their terms of service, and the user does it on their own responsibility; Popcan takes none. Show this, and have the user confirm it, before `signatures.set` with `enabled:true` and before `signatures.grant`.
+
+Some apps (service frameworks that stand in for another vendor's, typically installed as [system packages](#system-packages)) only work if Android reports another signing certificate for them. The image can do that, off by default and per app:
+
+- An app gets the override only if it requests `android.permission.FAKE_PACKAGE_SIGNATURE`, declares the certificate in an application `<meta-data android:name="fake-signature" android:value="<hex of the DER certificate>">`, and holds the permission. The system app defines that permission as `signature|development`: no permission dialog can grant it, and the system app revokes it from every app the portal hasn't chosen while the override is on (an install with all permissions granted, `pm grant` over adb) and from every app while it is off.
+- The override is code in `services.jar` that is used only on boots after the portal turned it on: the image carries a second `services.jar` with it, and at `post-fs-data` it is bound over the stock one while the system app's flag is set. Other boots run the stock jar byte for byte.
+- For such an app, `getPackageInfo` and `getInstalledPackages` report that certificate in `signatures` (`GET_SIGNATURES`) and `signingInfo` (`GET_SIGNING_CERTIFICATES`) as asked by the caller. `checkSignatures`, `hasSigningCertificate`, signature permissions and shared uids keep using the real certificate, so the app gains no permission from it. Nothing else is touched: no package names or keys are built in, and there is no attestation, Play Integrity or root hiding.
+
+`signatures.set {enabled:true, packages}` sets the flag and grants the permission to each listed app, after checking that it is installed (`not_found`), requests the permission and declares the meta-data (`bad_params`, before any change); `unsupported` if the image has no override. Granted apps are remembered and granted again when they are reinstalled. `signatures.grant` and `signatures.revoke` change one app while the override is on. `signatures.set {enabled:false}` revokes every grant and clears the flag. Turning it on or off takes effect at the next boot (restart the container); grants and revokes act at once, but apps that cached package information may need a force-stop.
+
+`SignatureState`: `{available, enabled, active, restartRequired, packages:[{package, requested, declared, granted, chosen, installed?}]}`. `enabled` is the flag, `active` whether this boot runs the override, `restartRequired` when they differ. `packages` lists apps that request the permission or declare the meta-data, plus chosen ones (`installed:false` once removed).

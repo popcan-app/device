@@ -63,6 +63,8 @@ public class MainActivity extends Activity {
         String auth = getIntent().getStringExtra("auth");
         if (auth != null) authenticate();
         if (getIntent().hasExtra("notify")) notifyDemo();
+        String signatures = getIntent().getStringExtra("signatures");
+        if (signatures != null) signatures(signatures.isEmpty() ? getPackageName() : signatures);
         String fetch = getIntent().getStringExtra("fetch");
         if (fetch != null) {
             new Thread(() -> {
@@ -408,6 +410,23 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int code, android.content.Intent data) {
         log("compose result " + request + " " + code);
+    }
+
+    private void signatures(String pkg) {
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            android.content.pm.PackageInfo a = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNATURES);
+            android.content.pm.PackageInfo b = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+            log("signatures " + pkg + " signatures=" + sha256(a.signatures[0].toByteArray()) + " signingInfo=" + sha256(b.signingInfo.getApkContentsSigners()[0].toByteArray()));
+        } catch (Exception e) {
+            log("signatures " + pkg + " error " + e);
+        }
+    }
+
+    private static String sha256(byte[] b) throws java.security.NoSuchAlgorithmException {
+        StringBuilder s = new StringBuilder();
+        for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(b)) s.append(String.format("%02x", x));
+        return s.toString();
     }
 
     private void log(String s) {
