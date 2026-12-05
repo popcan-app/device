@@ -55,6 +55,7 @@ func TestRenderGolden(t *testing.T) {
 		{"no-redirect.nft", fullState, Caps{}},
 		{"dns.nft", dnsOnlyState, Caps{Redirect: true, TProxy: true, IPv6: true}},
 		{"dns-ipv4-only.nft", dnsOnlyState, Caps{Redirect: true, TProxy: true}},
+		{"resolver-routes.nft", resolverState, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
 		{"one-route.nft", `{"routes":[{"id":"pl","tcp":7102,"udp":7202}],"uids":{"10123":{"route":"pl"}}}`, Caps{Redirect: true, TProxy: true}},
 	}
 	for _, tt := range tests {
@@ -137,11 +138,11 @@ func TestCompileDNSOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	rs := compile(s, Caps{Redirect: true, TProxy: true, IPv6: true})
-	if rs.routed() || rs.Policy || rs.DNS == nil || !slices.Equal(rs.DNS.UIDs, []uint32{10130, 20130}) {
-		t.Fatalf("dns-only uids: routed %t, dns %+v", rs.routed(), rs.DNS)
+	if p, _ := rs.prog(progDNS); rs.routed() || rs.Policy || rs.DNS == nil || !slices.Equal(p.UIDs, []uint32{10130, 20130}) || p.Tagged {
+		t.Fatalf("dns-only uids: routed %t, dns %+v, prog %+v", rs.routed(), rs.DNS, p)
 	}
 	text := rs.Text()
-	for _, want := range []string{"table ip popcan_dns", "table ip6 popcan_dns", "{ 10130, 20130 }", `th dport 53 xt match "bpf" redirect to :7053`, `th dport 853 xt match "bpf" reject with tcp reset`} {
+	for _, want := range []string{"table ip popcan_dns", "table ip6 popcan_dns", "{ 10130, 20130 }", `th dport 53 xt match "bpf" @dns redirect to :7053`, `th dport 853 xt match "bpf" @dns reject with tcp reset`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in\n%s", want, text)
 		}
@@ -152,14 +153,88 @@ func TestCompileDNSOnly(t *testing.T) {
 	if compile(State{DNS: s.DNS, UIDs: map[uint32]Choice{}}, Caps{Redirect: true}).DNS != nil {
 		t.Error("a dns listener nobody uses renders rules")
 	}
-	if rs := compile(State{DNS: &DNS{Port: 7053, Resolver: true}}, Caps{Redirect: true}); rs.DNS == nil || !slices.Equal(rs.DNS.UIDs, []uint32{aidDNS}) || rs.routed() {
+	if rs := compile(State{DNS: &DNS{Port: 7053, Resolver: true}}, Caps{Redirect: true}); rs.DNS == nil || rs.routed() {
 		t.Errorf("resolver coverage alone: %+v", rs.DNS)
+	} else if p, _ := rs.prog(progDNS); !slices.Equal(p.UIDs, []uint32{aidDNS}) || !p.Tagged {
+		t.Errorf("resolver coverage alone: %+v", p)
 	}
 	if v6 := compile(s, Caps{Redirect: true}).DNS.V6; !strings.Contains(fmt.Sprint(v6), fmt.Sprint(stmt{op: opRejectPort, n: 6})) {
 		t.Errorf("ipv6 dns without ipv6 nat is not rejected: %v", v6)
 	}
 	if !slices.Contains(listenerPorts(s), 7053) {
 		t.Error("the dns listener port is not guarded")
+	}
+}
+
+const resolverState = `{
+  "routes": [
+    {"id": "pl", "tcp": 7102, "udp": 7202},
+    {"id": "de", "tcp": 7103, "dns": 7303},
+    {"id": "us", "tcp": 7104},
+    {"id": "fr", "tcp": 7105, "udp": 7205}
+  ],
+  "mitm": {"tcp": 8181},
+  "dns": {"port": 7053},
+  "uids": {
+    "10123": {"route": "pl"},
+    "20123": {"route": "pl"},
+    "10124": {"route": "de", "mitm": true},
+    "10125": {"route": "us"},
+    "10130": {"route": "direct", "dns": true},
+    "10131": {"route": "direct", "mitm": true}
+  }
+}`
+
+func TestCompileResolverRoutes(t *testing.T) {
+	s, err := decodeState([]byte(resolverState))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps := Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}
+	rs := compile(s, caps)
+	want := map[string][]uint32{progDNS: {10130}, routeProg("pl"): {10123, 20123}, routeProg("de"): {10124}, routeProg("us"): {10125}, progLeak: {aidDNS}}
+	if len(rs.Progs) != len(want) {
+		t.Fatalf("programs %+v", rs.Progs)
+	}
+	for name, uids := range want {
+		if p, ok := rs.prog(name); !ok || !slices.Equal(p.UIDs, uids) || p.Tagged {
+			t.Errorf("program %s: %+v", name, p)
+		}
+	}
+	if _, ok := rs.prog(routeProg("fr")); ok {
+		t.Error("a route nobody uses has a program")
+	}
+	text := rs.Text()
+	for _, w := range []string{
+		`meta l4proto udp th dport 53 xt match "bpf" @route_pl jump r_pl_udp`,
+		`meta l4proto tcp th dport 53 xt match "bpf" @route_pl jump r_pl_tcp`,
+		`meta l4proto udp th dport 53 xt match "bpf" @route_de jump r_de_dns`,
+		`meta l4proto udp th dport 53 xt match "bpf" @route_us jump r_us_udp`,
+		`meta l4proto udp th dport 853 xt match "bpf" @resolver reject`,
+		`meta l4proto tcp th dport 53 xt match "bpf" @resolver reject with tcp reset`,
+	} {
+		if !strings.Contains(text, w) {
+			t.Errorf("missing %q in\n%s", w, text)
+		}
+	}
+	s.DNS.Resolver = true
+	rs = compile(s, caps)
+	if _, ok := rs.prog(progLeak); ok {
+		t.Error("resolver lookups rejected while the dns listener takes them")
+	}
+	if p, _ := rs.prog(progDNS); !p.Tagged || !slices.Equal(p.UIDs, []uint32{aidDNS, 10130}) {
+		t.Errorf("dns program with all: %+v", p)
+	}
+	caps.DNS = false
+	rs = compile(s, caps)
+	for _, p := range rs.Progs {
+		if p.Name != progDNS {
+			t.Errorf("program %s without xt_bpf", p.Name)
+		}
+	}
+	direct, _ := decodeState([]byte(`{"routes":[],"mitm":{"tcp":8181},"uids":{"10131":{"route":"direct","mitm":true}}}`))
+	if rs := compile(direct, Caps{Redirect: true, DNS: true}); len(rs.Progs) != 0 {
+		t.Errorf("mitm on direct apps rejects resolver lookups: %+v", rs.Progs)
 	}
 }
 

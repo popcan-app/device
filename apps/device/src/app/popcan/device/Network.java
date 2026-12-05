@@ -77,7 +77,7 @@ final class Network {
     private static String defRoute = DIRECT;
     private static boolean defMitm;
     private static int dnsPort;
-    private static boolean dnsAll = true;
+    private static boolean dnsAll;
     private static final Map<String, JSONObject> apps = new TreeMap<>();
     private static boolean dnsForced;
     private static String dnsSaved;
@@ -138,7 +138,7 @@ final class Network {
             defMitm = d != null && d.optBoolean("mitm", false);
             JSONObject dn = c.optJSONObject("dns");
             dnsPort = dn != null ? dn.optInt("port", 0) : 0;
-            dnsAll = dn == null || dn.optBoolean("all", true);
+            dnsAll = dn != null && dn.optBoolean("all", false);
             apps.clear();
             JSONObject a = c.optJSONObject("apps");
             if (a != null) {
@@ -230,7 +230,7 @@ final class Network {
         int base = baseUid(uid);
         if (dnsPort == 0 || !route.equals(DIRECT) || base < FIRST_APP_UID || base > LAST_APP_UID || base == Process.myUid()) return false;
         JSONObject e = entry(uid);
-        return e != null && e.has("dns") ? e.optBoolean("dns", false) : dnsAll;
+        return e == null || !e.has("dns") || e.optBoolean("dns", true);
     }
 
     private static Object dnsJson() throws JSONException {
@@ -528,7 +528,7 @@ final class Network {
             }
             if (!o.has("uid")) {
                 String r = e.getValue().optString("route", defRoute);
-                boolean d = dnsPort != 0 && r.equals(DIRECT) && (e.getValue().has("dns") ? e.getValue().optBoolean("dns") : dnsAll);
+                boolean d = dnsPort != 0 && r.equals(DIRECT) && e.getValue().optBoolean("dns", true);
                 o.put("route", r).put("mitm", e.getValue().optBoolean("mitm", defMitm)).put("dns", d);
             }
             list.put(o);
@@ -599,10 +599,9 @@ final class Network {
     }
 
     private static boolean wouldSteer(String route, boolean m, Map<String, JSONObject> a) {
-        if (!route.equals(DIRECT) || m || (dnsPort != 0 && dnsAll)) return true;
+        if (!route.equals(DIRECT) || m || dnsPort != 0) return true;
         for (JSONObject e : a.values()) {
             if (!e.optString("route", DIRECT).equals(DIRECT) || e.optBoolean("mitm", false)) return true;
-            if (dnsPort != 0 && e.optBoolean("dns", false)) return true;
         }
         return false;
     }
@@ -731,7 +730,7 @@ final class Network {
         if (!p.has("port")) throw new Server.Failure("bad_params", "port must be a port, 1 to 65535, or null");
         if (p.isNull("port")) {
             dnsPort = 0;
-            dnsAll = true;
+            dnsAll = false;
             return commit();
         }
         int port = port(p, "port", false);
@@ -742,7 +741,7 @@ final class Network {
             throw new Server.Failure("unsupported", "the kernel can't match the resolver's queries to apps");
         }
         dnsPort = port;
-        dnsAll = all == null || (Boolean) all;
+        dnsAll = all != null && (Boolean) all;
         return commit();
     }
 
@@ -758,7 +757,7 @@ final class Network {
         defRoute = DIRECT;
         defMitm = false;
         dnsPort = 0;
-        dnsAll = true;
+        dnsAll = false;
         return commit();
     }
 

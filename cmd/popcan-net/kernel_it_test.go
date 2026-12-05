@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -357,6 +359,26 @@ func rootQuery(t *testing.T, tags int, uid uint32) {
 	}
 }
 
+func ownedQuery(t *testing.T, uid int) error {
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	if err := unix.Fchown(fd, uid, -1); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Connect(fd, &unix.SockaddrInet4{Port: 53, Addr: [4]byte{192, 0, 2, 53}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unix.Write(fd, []byte("hi")); err != nil {
+		return err
+	}
+	_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 500000})
+	_, err = unix.Read(fd, make([]byte, 16))
+	return err
+}
+
 func TestKernelDNS(t *testing.T) {
 	dir := t.TempDir()
 	if err := unix.Mount("bpf", dir, "bpf", 0, ""); err != nil {
@@ -433,11 +455,35 @@ func TestKernelDNS(t *testing.T) {
 		runAs(t, bin, uid, "udp", "192.0.2.53:53")
 		expectNone(t, dnsUDP, fmt.Sprintf("dns of uid %d", uid))
 	}
+	ownedQuery(t, 10130)
+	expect(t, dnsUDP, "")
+	ownedQuery(t, 10132)
+	expectNone(t, dnsUDP, "a lookup owned by an uncovered app")
 	if caps.TProxy {
 		udpPL := tproxyOne(t, 7212)
 		runAs(t, bin, 10123, "udp", "192.0.2.53:53")
 		expect(t, udpPL, "192.0.2.53:53")
 		expectNone(t, dnsUDP, "dns of a routed uid")
+		ownedQuery(t, 10123)
+		expect(t, udpPL, "192.0.2.53:53")
+		expectNone(t, dnsUDP, "a resolver lookup of a routed uid")
+		rootQuery(t, tags, aidDNS)
+		expect(t, dnsUDP, "")
+
+		s, _ := decodeState(fmt.Appendf(nil, strings.Replace(dnsState, `, "resolver": true`, "", 1), 7053))
+		if err := k.apply(compile(s, caps)); err != nil {
+			t.Fatal(err)
+		}
+		if err := ownedQuery(t, aidDNS); !errors.Is(err, unix.ECONNREFUSED) && !errors.Is(err, unix.EPERM) {
+			t.Fatalf("an unattributed resolver lookup while an app is routed: %v", err)
+		}
+		if err := ownedQuery(t, 1000); errors.Is(err, unix.ECONNREFUSED) || errors.Is(err, unix.EPERM) {
+			t.Fatal("a system lookup was rejected")
+		}
+		rootQuery(t, tags, aidDNS)
+		expectNone(t, dnsUDP, "a resolver lookup without all")
+		ownedQuery(t, 10123)
+		expect(t, udpPL, "192.0.2.53:53")
 	}
 
 	apply(7054)
