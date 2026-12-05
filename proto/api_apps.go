@@ -181,6 +181,7 @@ type ContactChange struct {
 	LocalVersion int64    `json:"localVersion"`
 	Deleted      bool     `json:"deleted"`
 	Contact      *Contact `json:"contact,omitempty"`
+	CreatedBy    []string `json:"createdBy,omitempty"`
 }
 
 type ContactChanges struct {
@@ -252,10 +253,11 @@ const (
 )
 
 type ContactsVisibility struct {
-	Package  string   `json:"package"`
-	Mode     string   `json:"mode"`
-	Contacts []string `json:"contacts,omitempty"`
-	Groups   []string `json:"groups,omitempty"`
+	Package       string   `json:"package"`
+	Mode          string   `json:"mode"`
+	Contacts      []string `json:"contacts,omitempty"`
+	Groups        []string `json:"groups,omitempty"`
+	ForgetCreated bool     `json:"forgetCreated,omitempty"`
 }
 
 type ContactsVisibilityRule struct {
@@ -265,6 +267,7 @@ type ContactsVisibilityRule struct {
 	Groups    []string `json:"groups,omitempty"`
 	Installed bool     `json:"installed"`
 	Visible   *int     `json:"visible,omitempty"`
+	Created   *int     `json:"created,omitempty"`
 }
 
 type ContactsVisibilityList struct {
