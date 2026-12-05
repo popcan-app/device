@@ -142,6 +142,7 @@ COPY --from=camera-build /out/bin/ /bin/
 COPY build/camera/android.hardware.camera.provider-popcan.rc /etc/init/
 COPY build/camera/android.hardware.camera.provider-popcan.xml /etc/vintf/manifest/
 COPY build/camera/android.hardware.camera.xml /etc/permissions/
+COPY build/camera/media_profiles_V1_0.xml /etc/
 
 FROM scratch AS camera-off
 
