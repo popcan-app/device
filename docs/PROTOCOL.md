@@ -3,7 +3,7 @@
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
 biometric sensors, recents, the app list, the system contacts and
-calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone, sensors, location and device settings, per-app network routes, decryption windows and runtime CAs, app isolation, the clipboard, screen streams, shared storage, logs, app data, app control, installing and removing apps, and the UI tree of native screens and web pages alike, and the content of web pages. `cmd/devicectl` is a reference client.
+calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone, the sound the device plays, sensors, location and device settings, per-app network routes, decryption windows and runtime CAs, app isolation, the clipboard, screen streams, shared storage, logs, app data, app control, installing and removing apps, and the UI tree of native screens and web pages alike, and the content of web pages. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -150,6 +150,7 @@ Features and what they bring, beyond the methods named after them:
 | `managementNetworks` | container networks besides the uplink carry the sidecar's ports for root, system and shell and are guarded from apps, including ones connected later ([Transport](#transport)) |
 | `dnsSteering` | `net.dns.set`, `dns` in `net.apps.set`, `NetState` and `net.owner`, `available.dns`: DNS sent to a sidecar's listener without the rest of the traffic ([DNS steering](#dns-steering)) |
 | `contactsVisibility` | `contacts.visibility.*`, `groups` in `Contact` ([Contacts visibility](#contacts-visibility)) |
+| `audioOut` | `@popcan.audio`: the sound every app plays, as PCM or Opus ([Sound output](#sound-output)) |
 | `contactsGuard` | apps with a rule write only contacts they see, groups and their counts hidden from them, `created` and `forgetCreated` in `contacts.visibility.*`, `createdBy` in pulled contacts ([Contacts visibility](#contacts-visibility)) |
 
 ## Requests and replies
@@ -751,6 +752,48 @@ Every recording is captured, whatever its source (`MIC`, `CAMCORDER`,
 `VOICE_RECOGNITION`, `VOICE_COMMUNICATION`, `UNPROCESSED`, …), from Java,
 native code and WebView alike. `microphone.started` carries the packages
 that record, so the portal can start sending only then.
+
+## Sound output
+
+The system app streams what the device plays (feature `audioOut`): media, games, calls, alarms, notifications and ringtones of every app, Chromium and WebView included. It registers an `AudioPolicy` with a loop-back mix on every playback usage (`MODIFY_AUDIO_ROUTING`) while at least one client listens, and drops it when the last one leaves, so nothing is captured and nothing is rerouted while nobody listens.
+
+- Apps that opt out of capture (`allowAudioPlaybackCapture="false"`, `ALLOW_CAPTURE_BY_NONE` or `ALLOW_CAPTURE_BY_SYSTEM`) are captured too: the opt-out restricts screen recorders that use `MediaProjection`, and this is a remote control of the whole device, whose only listener is its owner. Protected content works the same way as on the screen: there is none on this image (no DRM HAL).
+- While someone listens, playback goes to the stream instead of the device's own output, which on this image is a silent stub. Apps play at the volume the device keeps at its maximum ([DECISIONS 23](DECISIONS.md)), so the client sets its own.
+- The stream is continuous and paced in real time: silence when nothing plays, never a pause, so a client can keep its playback clock from the byte count or the `pts`.
+- Sound reaches the stream at 48 kHz stereo; lower rates and mono are mixed down on the device.
+
+### Socket: `@popcan.audio`
+
+Same peer rule as `@popcan.device` (root, shell, system), at most 4 clients at once, each with its own format; a fifth gets `busy`. The client sends one JSON line:
+
+```json
+{"format":"opus","sampleRate":48000,"channels":2,"bitrate":128000}
+```
+
+| Field | Default | |
+|---|---|---|
+| `format` | required | `opus` or `pcm` |
+| `sampleRate` | 48000 | 8000, 12000, 16000, 24000 or 48000 |
+| `channels` | 2 | 1 or 2 |
+| `bitrate` | 64000 per channel | Opus only, 6000 to 510000 bits per second |
+
+The device answers one JSON line, `{"ok":false,"error":{code,message}}` and closes (`bad_params`, `busy`, `unsupported` when there is no Opus encoder, `internal` when playback can't be captured), or a header followed by the stream.
+
+`pcm`: raw signed 16-bit little-endian samples, channels interleaved, no framing, from the byte after the header line:
+
+```json
+{"ok":true,"format":"pcm","encoding":"s16le","sampleRate":48000,"channels":2}
+```
+
+`opus`: Opus packets from Android's encoder (`c2.android.opus.encoder`, MediaCodec), usually 20 ms each. The header carries the Opus identification header, base64, for decoders that want one (WebCodecs' `description`, an Ogg muxer), and its pre-skip:
+
+```json
+{"ok":true,"format":"opus","sampleRate":48000,"channels":2,"bitrate":128000,"framing":"length-pts","preSkip":312,"opusHead":"T3B1c0hlYWQBAjgBgLsAAAAAAA=="}
+```
+
+Each packet is a frame: a big-endian uint32 length (1 to 65536), a big-endian int64 `pts` in microseconds since the stream started (the first is 0), then that many bytes of one Opus packet. `pts` grows by each packet's duration; it doesn't count the pre-skip, which a decoder drops from the start of its output.
+
+Closing the connection stops the stream. A client that falls 2 seconds behind (it doesn't read) is disconnected; the others go on. `devicectl audio` records a stream into an Ogg Opus, WAV or raw file.
 
 ## Sensors
 

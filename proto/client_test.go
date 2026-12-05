@@ -320,3 +320,43 @@ func TestHostileServer(t *testing.T) {
 		b.Close()
 	}
 }
+
+func TestAudio(t *testing.T) {
+	st := prototest.Default()
+	st.AudioPCM = []byte{1, 0, 2, 0, 3, 0, 4, 0}
+	st.AudioPackets = [][]byte{{0xfc, 1}, {0xfc, 2, 3}}
+	_, c := dial(t, st)
+	x := ctx(t)
+	if !c.Hello().Has(proto.FeatureAudioOut) {
+		t.Fatal("no audioOut")
+	}
+	pcm, err := c.OpenAudio(x, proto.AudioRequest{Format: proto.AudioPCM, SampleRate: 16000, Channels: 1})
+	if err != nil || pcm.Header.Encoding != "s16le" || pcm.Header.SampleRate != 16000 || pcm.Header.Channels != 1 {
+		t.Fatalf("pcm %+v %v", pcm, err)
+	}
+	got := make([]byte, len(st.AudioPCM))
+	if _, err := io.ReadFull(pcm, got); err != nil || !bytes.Equal(got, st.AudioPCM) {
+		t.Fatalf("pcm %v %v", got, err)
+	}
+	if _, err := pcm.NextPacket(); !errors.Is(err, proto.ErrInvalid) {
+		t.Fatalf("packet from pcm: %v", err)
+	}
+	pcm.Close()
+	opus, err := c.OpenAudio(x, proto.AudioRequest{Format: proto.AudioOpus})
+	if err != nil || opus.Header.Channels != 2 || opus.Header.PreSkip != 312 || string(opus.Header.OpusHead[:8]) != "OpusHead" {
+		t.Fatalf("opus %+v %v", opus, err)
+	}
+	for i, want := range st.AudioPackets {
+		p, err := opus.NextPacket()
+		if err != nil || !bytes.Equal(p.Data, want) || p.PTS != time.Duration(i)*20*time.Millisecond {
+			t.Fatalf("packet %d %+v %v", i, p, err)
+		}
+	}
+	opus.Close()
+	if _, err := c.OpenAudio(x, proto.AudioRequest{Format: proto.AudioPCM, SampleRate: 44100}); !proto.IsCode(err, proto.CodeBadParams) {
+		t.Fatalf("44100: %v", err)
+	}
+	if _, err := c.OpenAudio(x, proto.AudioRequest{Format: "aac"}); !errors.Is(err, proto.ErrInvalid) {
+		t.Fatalf("aac: %v", err)
+	}
+}
