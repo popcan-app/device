@@ -1,13 +1,3 @@
 <resources>
-    <string name="app_name">Popcan</string>
-    <string name="keyboard_name">Popcan keyboard</string>
-    <string name="recents_empty">No recent apps</string>
-    <string name="recents_clear">Clear all</string>
-    <string name="passkeys_name">Popcan passkeys</string>
-    <string name="passkey">Passkey</string>
-    <string name="compose_email">Email</string>
-    <string name="compose_sms">Messages</string>
-    <string name="compose_dial">Phone</string>
-    <string name="fake_signature_label">report a different package signature</string>
-    <string name="fake_signature_description">Lets the app make other apps see a signing certificate it names in its fake-signature meta-data. Granted only from the portal.</string>
+    <string name="app_name" translatable="false">Popcan</string>
 </resources>
