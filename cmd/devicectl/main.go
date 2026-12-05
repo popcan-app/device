@@ -53,7 +53,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7100", "control socket: host:port, or @name for an abstract socket in this network namespace")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port|@abstract] [-timeout d] hello | call <method> [params JSON] | screenshot [-display n] [-format png|jpeg] [-quality q] [-max-side n] <file> | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] [-target user|system] <file>... | uninstall [-keep-data] <package> | screen [-display n] [-max-size n] [-bit-rate n] [-max-fps n] [-duration d] [-keyframe-every d] <out.h264> | pull <path> <file> | push <file> <path> | logs [-package p] [-level l] [-tag t] [-tail n] [-since ms] | appdata export|import [-parts p,...] [-cache] <package> <file.tar>")
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port|@abstract] [-timeout d] hello | call <method> [params JSON] | screenshot [-display n] [-format png|jpeg] [-quality q] [-max-side n] <file> | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] [-target user|system] <file>... | uninstall [-keep-data] <package> | screen [-display n] [-max-size n] [-bit-rate n] [-max-fps n] [-duration d] [-keyframe-every d] <out.h264> | pull <path> <file> | push <file> <path> | logs [-package p] [-level l] [-tag t] [-tail n] [-since ms] | appdata export|import [-parts p,...] [-cache] <package> <file.tar> | web pages [-display n] | web html-clean|markdown|text|links|images [-main=false] [-max-bytes n] <page>")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -223,6 +223,12 @@ func run(addr string, timeout time.Duration, args []string) error {
 	case "install":
 		timeout = max(timeout, installWait)
 		return installUploads(sender(conn), next, inst, uploads, os.Stdout, os.Stderr)
+	case "web":
+		method, params, err := parseWeb(args[1:])
+		if err != nil {
+			return err
+		}
+		return webCall(sender(conn), next, method, params, os.Stdout)
 	case "uninstall":
 		params, err := parseUninstall(args[1:])
 		if err != nil {

@@ -3,7 +3,7 @@
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
 biometric sensors, recents, the app list, the system contacts and
-calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone, sensors, location and device settings, per-app network routes, decryption windows and runtime CAs, app isolation, the clipboard, screen streams, shared storage, logs, app data, app control, installing and removing apps, and the UI tree of native screens and web pages alike. `cmd/devicectl` is a reference client.
+calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone, sensors, location and device settings, per-app network routes, decryption windows and runtime CAs, app isolation, the clipboard, screen streams, shared storage, logs, app data, app control, installing and removing apps, and the UI tree of native screens and web pages alike, and the content of web pages. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -27,7 +27,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36}}}
 ```
 
@@ -84,6 +84,7 @@ Features and what they bring, beyond the methods named after them:
 | `animations` | `device.animations`, `animations` in `DeviceState` |
 | `mitmWindows` | `net.mitm.window`, `decrypt` and `mitmUntil` in `net.apps.set`, the decryption fields of `NetState` and `net.owner` ([Decryption windows](#decryption-windows)) |
 | `caCerts` | `ca.*` ([Runtime CAs](#runtime-cas)) |
+| `web` | `web.*`, events `web.evaluated` and `web.evalPolicy` ([Web content](#web-content)) |
 
 ## Requests and replies
 
@@ -98,7 +99,7 @@ request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call), `timeout`, `nothing_pending`, `hal_unavailable`,
 `enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, contacts and
-calendar before the user is unlocked, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected), `unsupported` (the kernel can't steer), `internal`, and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`). Messages are for logs only and
+calendar before the user is unlocked, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`). Messages are for logs only and
 may change.
 
 ## Methods
@@ -285,6 +286,8 @@ as the current input method; otherwise they fail with `no_editor`.
 | `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}`; for `target:"system"` also `{target, systemId, rebootRequired}` |
 | `signatures.changed` | `SignatureState`, after any change, including a chosen package installed again and re-granted |
 | `packages.failed` | `{id, package?, code, message, installed?}`: `installed` is true when only the OBB files failed |
+| `web.evaluated` | `{page, caller, length, sha256, at, url?, origin?, ok, exception?, error?}`: one per `web.eval` call, see [Web content](#web-content) |
+| `web.evalPolicy` | `EvalState`: `web.eval` turned on or off |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 | `appdata.audit` | `{op:"databases"\|"query"\|"export"\|"import", package?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, peerUid?}`: after every app data operation, successful or not |
 
@@ -651,6 +654,92 @@ window counts against Chromium's own limit (20, or 5 under 6.5 GB of
 RAM); all windows share one profile (cookies, logins, history). Event
 `browser.opened {display, taskId, created, url, from?}` reports each
 routed link; `url` is the app's and untrusted.
+
+## Web content
+
+Feature `web`. The pages of Chromium and of WebViews that allow
+debugging, read through their DevTools sockets inside Android by the
+`popcan-web` helper ([cmd/popcan-web](../cmd/popcan-web/README.md)), with
+no script injected into the page: content comes from one
+`DOMSnapshot.captureSnapshot` (the DOM, which nodes are rendered, their
+boxes and the current values of form fields) and is rendered by the
+helper. Its socket `@popcan.web` is internal; clients use these methods.
+
+A page id is `<browser>/<target>`: `browser` is the DevTools socket
+(`chrome_devtools_remote` for Chromium, `webview_devtools_remote_<pid>`
+for an app's WebViews) and `target` the DevTools target id. Every method
+that reads one page takes `page` (`target` is accepted as an alias) and
+`timeoutMs?=10000` (at most 30000). Results that carry content are capped
+by `maxBytes?=1048576` (at most 8 MiB): text is cut at a UTF-8 boundary,
+lists lose their tail, and `truncated` says so.
+
+| Method | Params | Result |
+|---|---|---|
+| `web.pages` | `{display?}` | `{pages:[Page], unreachable:[browser], webviews:"all"\|"debuggable"}`: every page, or only those on `display` |
+| `web.snapshot` | `{page, format:"html-clean"\|"markdown"\|"text"\|"links"\|"images", maxBytes?, main?=true, max?}` | `{page, url, title, format, content, bytes, truncated}`; for `links` and `images` `{…, links:[Link]}` / `{…, images:[Image]}` instead of `content` |
+| `web.html` | `{page, clean?=true, maxBytes?}` | as `snapshot` `html-clean`; `clean:false` gives the serialized DOM (`DOM.getOuterHTML`, `format:"html"`) with scripts and all |
+| `web.markdown`, `web.text`, `web.links`, `web.images` | as `web.snapshot` without `format` | as `web.snapshot` in that format |
+| `web.dom` | `{page, maxNodes?=5000, hidden?=false, maxBytes?}` | `{page, url, title, root:DomNode, nodes, truncated}`: the body as a tree; `maxNodes` at most 50000 |
+| `web.forms` | `{page, max?=500}` | `{page, url, title, forms:[Form], truncated}` |
+| `web.navigate` | `{page, url, wait?=true}` | `{page, url, loaded}`: `http`, `https` or `about:blank`; `wait` waits for the load event |
+| `web.cookies` | `{page}` or `{site, browser?}`, `values?=true`, `name?` | `{origin, cookies:[Cookie], truncated}`: the cookies the page's URL would send, or every cookie of the site's host in that browser (`chrome_devtools_remote` by default) |
+| `web.cookies.clear` | as `web.cookies` | `{origin, deleted}` |
+| `web.storage` | `{page}` or `{site, browser?}`, `valueMax?=4096` | `{origin, localStorage:[{key, value, truncated?}], sessionStorage?, indexedDB:[{name, version, stores}], cacheStorage:[name], usage?:{bytes, quota, byType}, truncated}`; `sessionStorage` only for a page; IndexedDB without records |
+| `web.storage.clear` | as `web.storage`, `types?` | `{origin, cleared}`: `types` from `local_storage`, `session_storage` (page only), `indexeddb`, `cache_storage`, `service_workers`, `file_systems`, `websql`, `cookies`, `shader_cache` or `all`; by default all but `cookies` and `shader_cache` |
+| `web.eval` | `{page, expression, caller, maxBytes?=65536}` | `{page, url, type, subtype?, value?, description?, exception?:{text, line, column}, truncated?, valueBytes?}`: only while evaluation is on |
+| `web.eval.enable` | `{enabled, reason?, caller?}` | `EvalState`; `reason` (1–500 characters) is required to turn it on |
+| `web.eval.state` | | `EvalState` |
+
+- `Page`: `{page, kind:"chromium"|"webview", browser, title, url, package?, pid?, display?, displays?, windowId?, attached?, visible?}`.
+  `title` and `url` come from the page and are untrusted.
+- `Link`: `{url, text, title?, rel?, visible, frame?}`; `Image`:
+  `{url?, inline?, alt, title?, width?, height?, visible, frame?}`. URLs are
+  absolute, without `javascript:` links or tracking parameters (`utm_*`,
+  `fbclid`, `gclid`, …); `data:` URLs are cut to their header (`inline`).
+- `Form`: `{action?, method?, name?, id?, standalone?, frame?, fields:[Field]}`;
+  fields outside any form come as one `standalone` form. `Field`:
+  `{tag, type?, name?, id?, label?, placeholder?, value?, valueOmitted?, checked?, required?, disabled?, readOnly?, multiple?, autocomplete?, options?:[{value, text, selected?}], visible}`.
+  Passwords, one-time codes and card fields never carry a value
+  (`valueOmitted`); `html-clean` leaves out their values and hidden inputs.
+- `DomNode`: `{tag?, attrs?, text?, value?, checked?, box?:[x, y, w, h], hidden?, frame?, children?}`;
+  `box` is in CSS pixels of the page. Without `hidden`, nodes that are not
+  rendered are left out.
+- `Cookie`: `{name, value?, domain, path, expires?, session, httpOnly, secure, sameSite?, size, partitioned?}`.
+- `EvalState`: `{enabled, reason?, caller?, since?}`.
+
+A `site` is reached through any open page of that browser (Chromium
+answers storage calls only on a page target); with none open, storage
+calls fail with `not_found`. Cookies of a site come from the browser
+target and need no page.
+
+Content formats: `html-clean` keeps the document's structure and text
+with an allowlist of attributes (links, image sources, alt, form
+attributes, …), no scripts, styles, comments, event handlers or elements
+that aren't rendered; same-process iframes become `<div data-frame>`.
+`markdown` and `text` start at `main` (or a single `article`) and drop
+navigation, headers, footers and asides when `main` is true, as the
+reading view of the page; `main:false` keeps everything rendered.
+
+Displays: a Chromium page's window is matched to a display by its size in
+dp, then by the address bar each display's Chromium window shows, then in
+window order; a WebView's display is that of its app's tasks
+(`displays` when it has tasks on several). `webviews:"debuggable"` means
+only WebViews whose app called `setWebContentsDebuggingEnabled(true)` or
+is debuggable are listed; with `POPCAN_BUILD_TYPE=userdebug` WebView
+enables debugging for every app (`"all"`).
+
+`web.eval` is off by default and stays a last resort: turning it on
+needs a reason, kept with the switch in the system app's device-protected
+storage, and each call needs a `caller`. Every call made while it is on, successful or not,
+emits `web.evaluated {page, caller, length, sha256, at, url?, origin?, ok, exception?, error?}`
+(the expression's length and hash, never its text), and each switch
+emits `web.evalPolicy` (`EvalState`).
+
+Errors: `helper_unavailable` (popcan-web isn't running), `not_found`
+(no such page or browser), `unreachable` (the browser's socket refused or
+went away), `devtools` (the browser answered with an error), `timeout`,
+`too_large` (a page over 400 000 nodes, or a reply over 16 MiB),
+`disabled` (`web.eval` while it is off), `bad_params`.
 
 ## Network routes
 

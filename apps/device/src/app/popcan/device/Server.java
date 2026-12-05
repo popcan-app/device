@@ -128,6 +128,7 @@ final class Server {
                 hello.getJSONArray("features").put("clipboard").put("isolation").put("screenshots").put("launchUri").put("uiWatchDisplays");
                 hello.put("image", Version.describe());
                 Ops.features(hello.getJSONArray("features"));
+                hello.getJSONArray("features").put("web");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -197,6 +198,7 @@ final class Server {
     }
 
     private Handler handler(String method) {
+        if (method.startsWith("web.")) return Web.handler(app, method);
         switch (method) {
             case "ping":
                 return p -> new JSONObject().put("version", VERSION);
