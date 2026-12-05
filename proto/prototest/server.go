@@ -1039,6 +1039,15 @@ func (s *Server) builtin() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		created := 0
+		for _, r := range s.st.Visibility {
+			if r.Package == p.Package && r.Created != nil && !p.ForgetCreated {
+				created = *r.Created
+			}
+		}
+		if p.Mode != proto.VisibilityAll {
+			rule.Created = &created
+		}
 		s.st.Visibility = slices.DeleteFunc(s.st.Visibility, func(r proto.ContactsVisibilityRule) bool { return r.Package == p.Package })
 		if p.Mode != proto.VisibilityAll {
 			s.st.Visibility = append(s.st.Visibility, rule)

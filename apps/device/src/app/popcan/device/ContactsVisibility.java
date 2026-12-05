@@ -50,6 +50,7 @@ final class ContactsVisibility {
     private static final Object lock = new Object();
     private static final Map<String, JSONObject> rules = new TreeMap<>();
     private static final Map<String, Integer> visibleCounts = new TreeMap<>();
+    private static final Map<String, Integer> createdCounts = new TreeMap<>();
     private static volatile Bundle snapshot;
     private static volatile boolean computed;
 
@@ -63,7 +64,7 @@ final class ContactsVisibility {
         work = new Handler(t.getLooper());
         synchronized (lock) {
             load();
-            publish(null);
+            publish(null, null, null);
         }
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -73,6 +74,10 @@ final class ContactsVisibility {
         ctx.registerReceiver(new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
+                if (Intent.ACTION_PACKAGE_REMOVED.equals(i.getAction()) && !i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                    int uid = i.getIntExtra(Intent.EXTRA_UID, -1);
+                    if (uid >= 0 && uid / PER_USER == 0 && ctx.getPackageManager().getPackagesForUid(uid) == null) forget(uid);
+                }
                 later(0);
             }
         }, f, null, work, Context.RECEIVER_NOT_EXPORTED);
@@ -146,6 +151,7 @@ final class ContactsVisibility {
             throw new Server.Failure("bad_params", pkg + " shares the contacts provider's uid and always sees every contact");
         }
         String mode = p.optString("mode", "");
+        if (p.has("forgetCreated") && !(p.opt("forgetCreated") instanceof Boolean)) throw new Server.Failure("bad_params", "forgetCreated must be a boolean");
         JSONObject rule = new JSONObject().put("mode", mode);
         switch (mode) {
             case "all":
@@ -164,6 +170,7 @@ final class ContactsVisibility {
             else rules.put(pkg, rule);
             save();
         }
+        if (p.optBoolean("forgetCreated") && uid != null) forget(uid);
         compute();
         return describe(pkg, rule);
     }
@@ -201,6 +208,8 @@ final class ContactsVisibility {
         synchronized (lock) {
             Integer n = visibleCounts.get(pkg);
             if (n != null) o.put("visible", n);
+            Integer m = createdCounts.get(pkg);
+            if (m != null) o.put("created", m);
         }
         return o;
     }
@@ -222,13 +231,15 @@ final class ContactsVisibility {
         synchronized (lock) {
             copy = new TreeMap<>(rules);
         }
-        Map<String, long[]> raws = new TreeMap<>();
+        Map<String, long[]> raws = new TreeMap<>(), groups = new TreeMap<>();
+        Bundle made = created();
         for (Map.Entry<String, JSONObject> e : copy.entrySet()) {
             if (uid(e.getKey()) == null) continue;
             raws.put(e.getKey(), allowed(e.getKey(), e.getValue()));
+            groups.put(e.getKey(), ownGroups(e.getKey()));
         }
         synchronized (lock) {
-            publish(raws);
+            publish(raws, groups, made);
             computed = true;
         }
         try {
@@ -238,20 +249,28 @@ final class ContactsVisibility {
         }
     }
 
-    private static void publish(Map<String, long[]> raws) {
-        TreeMap<Integer, TreeSet<Long>> byApp = new TreeMap<>();
+    private static void publish(Map<String, long[]> raws, Map<String, long[]> groups, Bundle made) {
+        TreeMap<Integer, TreeSet<Long>> byApp = new TreeMap<>(), groupsByApp = new TreeMap<>();
         visibleCounts.clear();
+        createdCounts.clear();
         for (String pkg : rules.keySet()) {
             Integer uid = uid(pkg);
             if (uid == null) continue;
             int appId = uid % PER_USER;
             long[] mine = raws == null ? null : raws.get(pkg);
-            TreeSet<Long> set = new TreeSet<>();
-            if (mine != null) for (long r : mine) set.add(r);
-            if (mine != null) visibleCounts.put(pkg, set.size());
-            TreeSet<Long> prev = byApp.get(appId);
+            TreeSet<Long> set = longs(mine), groupSet = longs(groups == null ? null : groups.get(pkg));
+            if (mine != null) {
+                long[] own = made == null ? null : made.getLongArray("raw:" + appId);
+                TreeSet<Long> seen = new TreeSet<>(set);
+                if (own != null) for (long r : own) seen.add(r);
+                visibleCounts.put(pkg, seen.size());
+                createdCounts.put(pkg, own == null ? 0 : own.length);
+            }
+            TreeSet<Long> prev = byApp.get(appId), prevGroups = groupsByApp.get(appId);
             if (prev != null) set.retainAll(prev);
+            if (prevGroups != null) groupSet.retainAll(prevGroups);
             byApp.put(appId, set);
+            groupsByApp.put(appId, groupSet);
         }
         Bundle b = new Bundle();
         b.putInt("uid", Process.myUid());
@@ -260,13 +279,73 @@ final class ContactsVisibility {
         int i = 0;
         for (Map.Entry<Integer, TreeSet<Long>> e : byApp.entrySet()) {
             appIds[i++] = e.getKey();
-            long[] a = new long[e.getValue().size()];
-            int j = 0;
-            for (long r : e.getValue()) a[j++] = r;
-            b.putLongArray("raw:" + e.getKey(), a);
+            b.putLongArray("raw:" + e.getKey(), array(e.getValue()));
+            b.putLongArray("group:" + e.getKey(), array(groupsByApp.get(e.getKey())));
         }
         b.putIntArray("appIds", appIds);
         snapshot = b;
+    }
+
+    private static TreeSet<Long> longs(long[] a) {
+        TreeSet<Long> out = new TreeSet<>();
+        if (a != null) for (long x : a) out.add(x);
+        return out;
+    }
+
+    private static long[] array(TreeSet<Long> s) {
+        long[] a = new long[s.size()];
+        int j = 0;
+        for (long r : s) a[j++] = r;
+        return a;
+    }
+
+    static Bundle created() {
+        try {
+            return ctx.getContentResolver().call(ContactsContract.AUTHORITY_URI, "popcan_created_list", null, null);
+        } catch (RuntimeException e) {
+            Log.w(App.TAG, "created contacts: " + e);
+            return null;
+        }
+    }
+
+    static Map<Long, JSONArray> createdBy(Context c) {
+        Map<Long, JSONArray> out = new TreeMap<>();
+        Bundle b;
+        try {
+            b = c.getContentResolver().call(ContactsContract.AUTHORITY_URI, "popcan_created_list", null, null);
+        } catch (RuntimeException e) {
+            return out;
+        }
+        int[] apps = b == null ? null : b.getIntArray("appIds");
+        if (apps == null) return out;
+        for (int a : apps) {
+            long[] raws = b.getLongArray("raw:" + a);
+            String[] pkgs = c.getPackageManager().getPackagesForUid(a);
+            if (raws == null || pkgs == null) continue;
+            for (long r : raws) {
+                JSONArray list = out.computeIfAbsent(r, k -> new JSONArray());
+                for (String pkg : pkgs) list.put(pkg);
+            }
+        }
+        return out;
+    }
+
+    private static void forget(int uid) {
+        Bundle e = new Bundle();
+        e.putInt("appId", uid % PER_USER);
+        try {
+            ctx.getContentResolver().call(ContactsContract.AUTHORITY_URI, "popcan_created_forget", null, e);
+        } catch (RuntimeException ex) {
+            Log.w(App.TAG, "forget created contacts: " + ex);
+        }
+    }
+
+    private static long[] ownGroups(String pkg) {
+        TreeSet<Long> out = new TreeSet<>();
+        for (AuthenticatorDescription d : AccountManager.get(ctx).getAuthenticatorTypes()) {
+            if (pkg.equals(d.packageName)) rawIds(Groups.CONTENT_URI, Groups._ID, Groups.ACCOUNT_TYPE + "=?", new String[] {d.type}, out);
+        }
+        return array(out);
     }
 
     private static long[] allowed(String pkg, JSONObject rule) {

@@ -27,8 +27,10 @@ import org.json.JSONObject;
 
 final class ContactsSync {
     private final ContentResolver cr;
+    private final Context ctx;
 
     ContactsSync(Context c) {
+        ctx = c;
         cr = c.getContentResolver();
     }
 
@@ -314,6 +316,7 @@ final class ContactsSync {
         int limit = Limits.limit(p);
         JSONArray changes = new JSONArray();
         boolean more = false;
+        Map<Long, JSONArray> by = null;
         try (Cursor c = cr.query(sync(RawContacts.CONTENT_URI),
                 new String[] {RawContacts._ID, RawContacts.SOURCE_ID, RawContacts.SYNC1, RawContacts.VERSION, RawContacts.DELETED},
                 MINE + " AND (" + RawContacts.DIRTY + "=1 OR " + RawContacts.DELETED + "=1)", MINE_ARGS, RawContacts._ID)) {
@@ -328,6 +331,10 @@ final class ContactsSync {
                 if (!c.isNull(2) && !c.getString(2).isEmpty()) ch.put("version", c.getString(2));
                 boolean deleted = c.getInt(4) == 1;
                 ch.put("deleted", deleted);
+                if (c.isNull(1)) {
+                    if (by == null) by = ContactsVisibility.createdBy(ctx);
+                    if (by.containsKey(raw)) ch.put("createdBy", by.get(raw));
+                }
                 if (!deleted) ch.put("contact", read(raw));
                 changes.put(ch);
             }
