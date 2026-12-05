@@ -48,6 +48,7 @@ public class App extends Application {
         Sensors.start();
         DeviceControl.start(this);
         Ui.start(this);
+        Browser.start(this);
         HandlerThread t = new HandlerThread("popcan-sync");
         t.start();
         work = new Handler(t.getLooper());

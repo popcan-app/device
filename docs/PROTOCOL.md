@@ -95,8 +95,12 @@ may change.
 | `compose.respond` | `{requestId, result?="sent"\|"cancelled"}` | `{answered}`: returns the result to an app waiting for one and forgets the request |
 | `display.create` | `{width?=1080, height?=2400, dpi?=420, name?, decorations?=false}` | `Display`: a new virtual display; at most 8 |
 | `display.list` | | `{displays:[Display]}`: every display, Popcan's and Android's (0 is the main screen) |
-| `display.remove` | `{id}` | removes a Popcan display; its activities are destroyed |
-| `display.launch` | `{display, package, activity?, newTask?=false}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere |
+| `display.remove` | `{id}` | removes a Popcan display; its Chromium window is closed and its activities are destroyed |
+| `display.launch` | `{display, package, activity?, newTask?=false, url?}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere. For `org.chromium.chrome` it opens the display's Chromium window (see `browser.open`) at `url` |
+| `browser.open` | `{display?=0, url?="about:blank", newWindow?=false}` | `{display, taskId, created}`: the URL in that display's Chromium window, created if the display has none |
+| `browser.close` | `{display?=0}` | closes that display's Chromium window |
+| `browser.list` | | `{windows:[{display, taskId, routed}]}`: every Chromium window; `routed` for the one Popcan opened for its display |
+| `tasks.list` | `{display?}` | `{tasks:[{taskId, display, package?, component?, top?}]}`: running tasks and the display each is on |
 | `display.screenshot` | `{id, maxSize?}` | `{id, width, height, png}`: the last frame of a Popcan display, base64 |
 | `camera.image` | `{camera?="both"\|"back"\|"front", data}` | `{width, height}`: a still picture (JPEG, PNG, WebP; base64, up to 16 MiB) the camera shows while no stream feeds it |
 | `camera.clear` | `{camera?="both"}` | removes the still picture; without a stream the camera shows color bars |
@@ -492,6 +496,27 @@ true for an app that checks).
   and the clock is the host's.
 - `device.network` with `wifi: true` joins the simulated access point
   again.
+
+## Browser per display
+
+The system app is the default browser (`BrowserRouter`, the
+`android.app.role.BROWSER` holder). A link an app opens reaches it in the
+app's task, so on the app's display, and it hands the link to that
+display's own Chromium window: created on first use as a separate
+Chromium window (a document task with the URL, Chromium's `prefer_new`),
+reused for later links as a new tab. Chromium's window on display 0 and
+those of other displays stay where they are, and Back returns to the app
+underneath. A link opened without an activity (from a service or the
+application context) goes to the display where the calling app runs.
+Custom Tabs open inside the calling app's task, on its display.
+
+An app that names Chromium itself (`setPackage("org.chromium.chrome")`)
+skips the router: Android then reuses Chromium's plain window, the one a
+launcher icon opens, and moves it to the app's display. Each Chromium
+window counts against Chromium's own limit (20, or 5 under 6.5 GB of
+RAM); all windows share one profile (cookies, logins, history). Event
+`browser.opened {display, taskId, created, url, from?}` reports each
+routed link; `url` is the app's and untrusted.
 
 ## UI tree
 
