@@ -125,6 +125,7 @@ final class Server {
                 hello.getJSONArray("features").put("web").put("peerUid").put("isolationSubnets").put("browserClosed").put("ready").put("managementNetworks");
                 hello.getJSONArray("features").put("dnsSteering").put("contactsVisibility").put("contactsGuard");
                 hello.getJSONArray("features").put("audioOut");
+                AppSettings.features(hello.getJSONArray("features"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);

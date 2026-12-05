@@ -58,6 +58,13 @@ type State struct {
 	AudioPCM      []byte
 	AudioPackets  [][]byte
 	ReadyWait     time.Duration
+	Permissions   []proto.AppPermissions
+	Access        []proto.AppAccess
+	Sizes         []proto.AppSize
+	APKs          map[string][]APK
+	Core          []string
+	Storage       proto.DeviceStorage
+	ImeSuppressed bool
 }
 
 type Call struct {
@@ -176,6 +183,7 @@ func New(st State) *Server {
 		s.st.Files = map[string][]byte{}
 	}
 	s.builtin()
+	s.manage()
 	return s
 }
 
@@ -405,8 +413,15 @@ func (s *Server) serveUpload(nc net.Conn) {
 	if err != nil {
 		return
 	}
+	var op struct {
+		Op string `json:"op"`
+	}
+	if json.Unmarshal(line, &op) == nil && op.Op == "export" {
+		s.serveExport(nc, line)
+		return
+	}
 	var h proto.UploadHeader
-	if json.Unmarshal(line, &h) != nil || h.Validate() != nil {
+	if (op.Op != "" && op.Op != "upload") || json.Unmarshal(line, &h) != nil || h.Validate() != nil {
 		refuse(nc, proto.CodeBadParams)
 		return
 	}
