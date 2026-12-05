@@ -1,0 +1,8 @@
+on post-fs-data
+    start popcan-web
+
+service popcan-web /vendor/bin/popcan-web
+    user shell
+    group shell package_info
+    capabilities
+    disabled

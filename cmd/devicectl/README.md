@@ -78,3 +78,16 @@ devicectl -addr @popcan.device call appdata.query '{"package":"com.example.app",
 - `push` and `pull` copy one file and print `{size, sha256}`, the device's for `push` and their own for `pull`.
 - `logs` follows the log, one JSON entry per line, until interrupted.
 - `appdata export` writes the tar the device sends, `import` uploads one; `-parts` and `-cache` map to the header's fields.
+
+Reading web pages (PROTOCOL.md, Web content):
+
+```sh
+devicectl web pages -display 2
+devicectl web markdown chrome_devtools_remote/04225E53F9B5A878B8FAF19501468EF7
+devicectl web links -max-bytes 65536 webview_devtools_remote_2420/B1720AF3F50139ED89543627ECBB6B00
+devicectl call web.forms '{"page":"chrome_devtools_remote/04225E53F9B5A878B8FAF19501468EF7"}'
+```
+
+- `web pages` prints a table of `web.pages` (display, kind, package, page id, URL); `-display` keeps one display.
+- `web html-clean|markdown|text|links|images <page>` calls `web.snapshot` and prints the content as is, or the links and images as indented JSON; `-main=false` keeps navigation, headers and footers in Markdown and text, `-max-bytes` sets `maxBytes`.
+- Everything else (`web.dom`, `web.cookies`, `web.storage`, `web.eval.enable`, …) goes through `call`.
