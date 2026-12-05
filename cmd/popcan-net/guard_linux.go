@@ -4,14 +4,17 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/binaryutil"
 	"github.com/google/nftables/expr"
+	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 )
 
@@ -34,6 +37,101 @@ func (linuxGuard) guardPresent() (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+const (
+	fromRulePref = 9502
+	toRulePref   = 9503
+)
+
+func (linuxGuard) interfaces() ([]Iface, error) {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	var out []Iface
+	for _, i := range ifs {
+		if i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := i.Addrs()
+		if err != nil {
+			continue
+		}
+		rec := Iface{Name: i.Name}
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				if p, err := netip.ParsePrefix(n.String()); err == nil {
+					rec.Prefixes = append(rec.Prefixes, p.String())
+				}
+			}
+		}
+		out = append(out, rec)
+	}
+	return out, nil
+}
+
+func (linuxGuard) routeMain(from, to []netip.Prefix) error {
+	var errs []error
+	for _, fam := range []int{unix.AF_INET, unix.AF_INET6} {
+		for _, r := range []struct {
+			pref int
+			want []netip.Prefix
+			src  bool
+		}{{fromRulePref, from, true}, {toRulePref, to, false}} {
+			f := netlink.NewRule()
+			f.Priority = r.pref
+			have, err := netlink.RuleListFiltered(fam, f, netlink.RT_FILTER_PRIORITY)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			var seen []netip.Prefix
+			for i := range have {
+				n := have[i].Dst
+				if r.src {
+					n = have[i].Src
+				}
+				p, ok := ipnetPrefix(n)
+				if ok && have[i].Table == unix.RT_TABLE_MAIN && slices.Contains(r.want, p) && !slices.Contains(seen, p) {
+					seen = append(seen, p)
+					continue
+				}
+				if err := netlink.RuleDel(&have[i]); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			for _, p := range r.want {
+				if p.Addr().Is4() != (fam == unix.AF_INET) || slices.Contains(seen, p) {
+					continue
+				}
+				n := &net.IPNet{IP: p.Addr().AsSlice(), Mask: net.CIDRMask(p.Bits(), p.Addr().BitLen())}
+				rule := netlink.NewRule()
+				rule.Family, rule.Priority, rule.Table = fam, r.pref, unix.RT_TABLE_MAIN
+				if r.src {
+					rule.Src = n
+				} else {
+					rule.Dst = n
+				}
+				if err := netlink.RuleAdd(rule); err != nil {
+					errs = append(errs, err)
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func ipnetPrefix(n *net.IPNet) (netip.Prefix, bool) {
+	if n == nil {
+		return netip.Prefix{}, false
+	}
+	a, ok := netip.AddrFromSlice(n.IP)
+	if !ok {
+		return netip.Prefix{}, false
+	}
+	bits, _ := n.Mask.Size()
+	return netip.PrefixFrom(a.Unmap(), bits), true
 }
 
 func snapshotContainer(resolvConf string) (Container, error) {

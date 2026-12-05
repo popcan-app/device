@@ -5,12 +5,15 @@
 # the image's own boot arguments (popcan.model=..., androidboot.redroid_width=...).
 # adbd needs an authorized key (ro.adb.secure=1): ADB_KEY (default ~/.android/adbkey.pub,
 # created by adb if missing) is written to /data/misc/adb/adb_keys; ADB_KEY= skips it.
+# MGMT_NETWORK creates the container on that (internal) network and connects UPLINK_NETWORK
+# (default bridge) before the start, as Popcan's provider does with its sidecar network.
 set -euo pipefail
 
 image=${IMAGE:-popcan-device:16}
 name=${NAME:-popcan-device}
 port=${ADB_PORT:-5555}
 seccomp=${SECCOMP:-}
+mgmt=${MGMT_NETWORK:-}
 
 binder=$(awk '$2 == "binder" {print $1}' /proc/devices)
 if [ -z "$binder" ]; then
@@ -32,9 +35,12 @@ args+=(--cgroupns private -v "$name-data:/data" -p "127.0.0.1:$port:5555")
 while IFS= read -r e; do args+=(-e "$e"); done < <(compgen -e | grep '^POPCAN_' || true)
 
 docker rm -f "$name" >/dev/null 2>&1 || true
-docker run -d --name "$name" "${args[@]}" "$image" \
+[ -z "$mgmt" ] || args+=(--network "$mgmt")
+docker create --name "$name" "${args[@]}" "$image" \
   qemu=1 androidboot.hardware=redroid androidboot.redroid_gpu_mode=guest androidboot.use_memfd=true \
   androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420 androidboot.redroid_fps=60 "$@"
+[ -z "$mgmt" ] || docker network connect "${UPLINK_NETWORK:-bridge}" "$name"
+docker start "$name"
 
 key=${ADB_KEY-$HOME/.android/adbkey.pub}
 [ -z "$key" ] || [ -f "$key" ] || ! command -v adb >/dev/null || adb start-server >/dev/null 2>&1 || true

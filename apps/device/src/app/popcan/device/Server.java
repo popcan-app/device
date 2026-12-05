@@ -123,7 +123,7 @@ final class Server {
                 hello.put("image", Version.describe());
                 hello.put("uid", Process.myUid());
                 Ops.features(hello.getJSONArray("features"));
-                hello.getJSONArray("features").put("web").put("peerUid").put("isolationSubnets").put("browserClosed");
+                hello.getJSONArray("features").put("web").put("peerUid").put("isolationSubnets").put("browserClosed").put("managementNetworks");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);

@@ -130,6 +130,7 @@ func (d *daemon) reconcile() {
 
 func (d *daemon) syncGuard() {
 	if d.g != nil {
+		d.g.refresh()
 		d.g.sync(d.state, false)
 	}
 }

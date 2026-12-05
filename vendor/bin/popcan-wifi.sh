@@ -23,7 +23,7 @@ R="nsenter --net=/proc/$ns/ns/net --"
 until $R true; do sleep 0.1; done
 
 ip link add wifiup type veth peer name wifiup-peer netns $ns
-ip link add eth1 type veth peer name mobile0 netns $ns
+ip link add uplink0 type veth peer name mobile0 netns $ns
 ip addr add 10.254.0.1/30 dev wifiup
 ip link set wifiup up
 $R ip link set lo up
@@ -40,11 +40,13 @@ table ip popcan {
   }
 }
 EOF
+up=$(ip -4 route show table main default | awk '{print $5; exit}')
+up=${up:-eth0}
 $NFT -f - <<EOF
 table ip popcan {
   chain postrouting {
     type nat hook postrouting priority srcnat;
-    ip saddr 10.254.0.0/30 oifname "eth0" masquerade
+    ip saddr 10.254.0.0/30 oifname "$up" masquerade
   }
 }
 EOF
@@ -68,9 +70,9 @@ sleep 2147483647 | $R dnsmasq -k --no-resolv --no-ping --dhcp-authoritative --po
 
 until [ "$(getprop init.svc.netd)" = running ] && ndc ipfwd enable popcan >/dev/null 2>&1; do sleep 1; done
 ip rule add iif wifiup lookup main pref 9500
+iptables -w -A oem_fwd -i wifiup -o "$up" -j ACCEPT
+iptables -w -A oem_fwd -i "$up" -o wifiup -m state --state RELATED,ESTABLISHED -j ACCEPT
 ip rule add to 10.254.0.0/30 lookup main pref 9501
-for a in $(ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1); do ip rule add from "$a" lookup main pref 9502; done
-for n in $(ip -4 route show table main dev eth0 scope link | awk '{print $1}'); do ip rule add to "$n" lookup main pref 9503; done
 [ -z "$wifi" ] || setprop vendor.popcan.wifi 1
 
 until_ok() {
