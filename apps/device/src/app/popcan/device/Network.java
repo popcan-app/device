@@ -1,0 +1,620 @@
+package app.popcan.device;
+
+import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.InetAddresses;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Process;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.system.OsConstants;
+import android.util.Log;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+final class Network {
+    private static final String SOCKET = "popcan.net";
+    private static final String PREFS = "net";
+    private static final String DIRECT = "direct";
+    private static final String PRIVATE_DNS_MODE = "private_dns_mode";
+    private static final int FIRST_APP_UID = 10000;
+    private static final int LAST_APP_UID = 19999;
+    private static final int SDK_SANDBOX_OFFSET = 10000;
+    private static final int MAX_ROUTES = 16;
+    private static final int MAX_MITM_PORTS = 16;
+    private static final int MAX_PROXY = 256;
+    private static final Pattern ROUTE_ID = Pattern.compile("[a-z0-9-]{1,32}");
+
+    private static final class Uid {
+        final List<String> packages;
+        final String shared;
+
+        Uid(List<String> packages, String shared) {
+            this.packages = packages;
+            this.shared = shared;
+        }
+
+        String key() {
+            return shared != null ? "shared:" + shared : packages.get(0);
+        }
+    }
+
+    private static App app;
+    private static Handler work;
+    private static JSONArray routes = new JSONArray();
+    private static JSONObject mitm;
+    private static String defRoute = DIRECT;
+    private static boolean defMitm;
+    private static final Map<String, JSONObject> apps = new TreeMap<>();
+    private static boolean dnsForced;
+    private static String dnsSaved;
+    private static Map<Integer, Uid> uids = new TreeMap<>();
+    private static JSONObject helper = new JSONObject();
+
+    private static final Object io = new Object();
+    private static OutputStream out;
+    private static volatile boolean connected;
+    private static final AtomicInteger ids = new AtomicInteger();
+    private static final Map<Integer, CompletableFuture<JSONObject>> pending = new ConcurrentHashMap<>();
+
+    private Network() {}
+
+    static void start(App a) {
+        app = a;
+        HandlerThread t = new HandlerThread("popcan-net");
+        t.start();
+        work = new Handler(t.getLooper());
+        synchronized (Network.class) {
+            load();
+            uids = snapshot();
+        }
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_PACKAGE_ADDED);
+        f.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        f.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        f.addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED);
+        f.addDataScheme("package");
+        Runnable refresh = Network::packagesChanged;
+        a.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                work.removeCallbacks(refresh);
+                work.postDelayed(refresh, 300);
+            }
+        }, f, null, work, Context.RECEIVER_NOT_EXPORTED);
+        Thread h = new Thread(Network::loop, "popcan-net-helper");
+        h.setDaemon(true);
+        h.start();
+    }
+
+    private static SharedPreferences prefs() {
+        return app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    private static void load() {
+        try {
+            JSONObject c = new JSONObject(prefs().getString("config", "{}"));
+            routes = c.optJSONArray("routes") != null ? c.getJSONArray("routes") : new JSONArray();
+            mitm = c.optJSONObject("mitm");
+            JSONObject d = c.optJSONObject("default");
+            defRoute = d != null ? d.optString("route", DIRECT) : DIRECT;
+            defMitm = d != null && d.optBoolean("mitm", false);
+            apps.clear();
+            JSONObject a = c.optJSONObject("apps");
+            if (a != null) {
+                for (java.util.Iterator<String> it = a.keys(); it.hasNext(); ) {
+                    String k = it.next();
+                    apps.put(k, a.getJSONObject(k));
+                }
+            }
+            dnsForced = c.optBoolean("dnsForced", false);
+            dnsSaved = c.isNull("dnsSaved") ? null : c.optString("dnsSaved", null);
+        } catch (JSONException e) {
+            Log.w(App.TAG, "net config: " + e);
+        }
+    }
+
+    private static void save() throws JSONException {
+        JSONObject a = new JSONObject();
+        for (Map.Entry<String, JSONObject> e : apps.entrySet()) a.put(e.getKey(), e.getValue());
+        JSONObject c = new JSONObject().put("routes", routes).put("mitm", mitm == null ? JSONObject.NULL : mitm)
+                .put("default", new JSONObject().put("route", defRoute).put("mitm", defMitm)).put("apps", a)
+                .put("dnsForced", dnsForced).put("dnsSaved", dnsSaved == null ? JSONObject.NULL : dnsSaved);
+        prefs().edit().putString("config", c.toString()).commit();
+    }
+
+    private static Map<Integer, Uid> snapshot() {
+        PackageManager pm = app.getPackageManager();
+        Map<Integer, List<String>> pkgs = new TreeMap<>();
+        for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+            if (ai.uid < FIRST_APP_UID || ai.uid > LAST_APP_UID) continue;
+            pkgs.computeIfAbsent(ai.uid, k -> new ArrayList<>()).add(ai.packageName);
+        }
+        Map<Integer, Uid> m = new TreeMap<>();
+        for (Map.Entry<Integer, List<String>> e : pkgs.entrySet()) {
+            List<String> l = e.getValue();
+            l.sort(null);
+            String name = pm.getNameForUid(e.getKey());
+            String shared = name != null && name.indexOf(':') > 0 ? name.substring(0, name.indexOf(':')) : null;
+            m.put(e.getKey(), new Uid(l, shared));
+        }
+        return m;
+    }
+
+    private static JSONObject uidJson(int uid, Uid u) throws JSONException {
+        JSONObject o = new JSONObject().put("uid", uid).put("packages", new JSONArray(u.packages));
+        if (u.shared != null) o.put("sharedUserId", u.shared);
+        return o;
+    }
+
+    private static void packagesChanged() {
+        try {
+            JSONArray added = new JSONArray();
+            JSONArray removed = new JSONArray();
+            synchronized (Network.class) {
+                Map<Integer, Uid> now = snapshot();
+                for (Map.Entry<Integer, Uid> e : now.entrySet()) {
+                    Uid old = uids.get(e.getKey());
+                    if (old == null || !old.packages.equals(e.getValue().packages) || !Objects.equals(old.shared, e.getValue().shared)) {
+                        added.put(uidJson(e.getKey(), e.getValue()));
+                    }
+                }
+                for (Integer uid : uids.keySet()) if (!now.containsKey(uid)) removed.put(uid);
+                uids = now;
+                if (added.length() == 0 && removed.length() == 0) return;
+                try {
+                    push();
+                } catch (Server.Failure f) {
+                    Log.d(App.TAG, "net: " + f.getMessage());
+                }
+            }
+            Server.emit("net.uids", new JSONObject().put("added", added).put("removed", removed));
+        } catch (JSONException e) {
+            Log.w(App.TAG, "net packages: " + e);
+        }
+    }
+
+    private static String[] choice(int uid) {
+        int base = uid > LAST_APP_UID ? uid - SDK_SANDBOX_OFFSET : uid;
+        Uid u = uids.get(base);
+        JSONObject e = u == null ? null : apps.get(u.key());
+        String route = defRoute;
+        boolean m = defMitm;
+        if (e != null && e.has("route")) route = e.optString("route", DIRECT);
+        if (e != null && e.has("mitm")) m = e.optBoolean("mitm", false);
+        if (base < FIRST_APP_UID || base > LAST_APP_UID || base == Process.myUid()) return new String[] {DIRECT, "false"};
+        return new String[] {route, String.valueOf(m)};
+    }
+
+    private static JSONObject compiled() throws JSONException {
+        JSONObject u = new JSONObject();
+        for (Integer uid : uids.keySet()) {
+            String[] c = choice(uid);
+            boolean m = Boolean.parseBoolean(c[1]);
+            if (c[0].equals(DIRECT) && !m) continue;
+            JSONObject ch = new JSONObject().put("route", c[0]).put("mitm", m);
+            u.put(String.valueOf(uid), ch);
+            u.put(String.valueOf(uid + SDK_SANDBOX_OFFSET), ch);
+        }
+        JSONObject s = new JSONObject().put("routes", routes).put("uids", u);
+        if (mitm != null) s.put("mitm", mitm);
+        return s;
+    }
+
+    private static JSONObject request(String method, JSONObject params) throws Server.Failure {
+        int id = ids.incrementAndGet();
+        CompletableFuture<JSONObject> f = new CompletableFuture<>();
+        pending.put(id, f);
+        try {
+            synchronized (io) {
+                if (out == null) throw new Server.Failure("helper_unavailable", "popcan-net is not connected");
+                JSONObject req = new JSONObject().put("id", id).put("method", method).put("params", params);
+                out.write((req.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+            JSONObject rep = f.get(5, TimeUnit.SECONDS);
+            if (!rep.optBoolean("ok", false)) {
+                JSONObject err = rep.optJSONObject("error");
+                throw new Server.Failure(err != null && "bad_params".equals(err.optString("code")) ? "bad_params" : "internal",
+                        err != null ? err.optString("message") : "popcan-net failed");
+            }
+            return rep.optJSONObject("result") != null ? rep.optJSONObject("result") : new JSONObject();
+        } catch (IOException | ExecutionException e) {
+            throw new Server.Failure("helper_unavailable", e.toString());
+        } catch (TimeoutException e) {
+            throw new Server.Failure("timeout", "popcan-net did not answer");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Server.Failure("internal", "interrupted");
+        } catch (JSONException e) {
+            throw new Server.Failure("internal", e.toString());
+        } finally {
+            pending.remove(id);
+        }
+    }
+
+    private static void push() throws Server.Failure {
+        JSONObject s;
+        try {
+            s = compiled();
+        } catch (JSONException e) {
+            throw new Server.Failure("internal", e.toString());
+        }
+        boolean steering = s.optJSONObject("uids").length() > 0;
+        privateDns(steering);
+        helper = request("apply", s);
+        List<Integer> nets = new ArrayList<>();
+        ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
+        for (android.net.Network n : cm.getAllNetworks()) {
+            try {
+                nets.add(Integer.parseInt(n.toString()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        try {
+            request("flushDns", new JSONObject().put("netIds", new JSONArray(nets)));
+        } catch (Server.Failure | JSONException e) {
+            Log.d(App.TAG, "net flush: " + e);
+        }
+        try {
+            Server.emit("net.changed", stateLocked());
+        } catch (JSONException e) {
+            Log.w(App.TAG, "net state: " + e);
+        }
+    }
+
+    private static void privateDns(boolean steering) {
+        ContentResolver cr = app.getContentResolver();
+        try {
+            if (steering) {
+                if (!dnsForced) {
+                    dnsSaved = Settings.Global.getString(cr, PRIVATE_DNS_MODE);
+                    dnsForced = true;
+                    save();
+                }
+                if (!"off".equals(Settings.Global.getString(cr, PRIVATE_DNS_MODE))) Settings.Global.putString(cr, PRIVATE_DNS_MODE, "off");
+            } else if (dnsForced) {
+                Settings.Global.putString(cr, PRIVATE_DNS_MODE, dnsSaved);
+                dnsForced = false;
+                dnsSaved = null;
+                save();
+            }
+        } catch (SecurityException | JSONException e) {
+            Log.w(App.TAG, "private dns: " + e);
+        }
+    }
+
+    private static void loop() {
+        for (;;) {
+            try (LocalSocket s = new LocalSocket()) {
+                s.connect(new LocalSocketAddress(SOCKET));
+                synchronized (io) {
+                    out = s.getOutputStream();
+                }
+                connected = true;
+                Server.emit("net.helper", new JSONObject().put("connected", true));
+                work.post(() -> {
+                    synchronized (Network.class) {
+                        try {
+                            push();
+                        } catch (Server.Failure f) {
+                            Log.w(App.TAG, "net push: " + f.getMessage());
+                        }
+                    }
+                });
+                BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+                String line;
+                while ((line = in.readLine()) != null) {
+                    try {
+                        JSONObject rep = new JSONObject(line);
+                        CompletableFuture<JSONObject> f = pending.get(rep.optInt("id", -1));
+                        if (f != null) f.complete(rep);
+                    } catch (JSONException e) {
+                        Log.w(App.TAG, "popcan-net reply: " + e);
+                    }
+                }
+            } catch (IOException | JSONException e) {
+                Log.d(App.TAG, "popcan-net: " + e);
+            } finally {
+                synchronized (io) {
+                    out = null;
+                }
+                for (CompletableFuture<JSONObject> f : pending.values()) f.completeExceptionally(new IOException("popcan-net disconnected"));
+                if (connected) {
+                    connected = false;
+                    try {
+                        Server.emit("net.helper", new JSONObject().put("connected", false));
+                    } catch (JSONException ignored) {
+                    }
+                }
+            }
+            SystemClock.sleep(1000);
+        }
+    }
+
+    private static JSONObject available() throws JSONException {
+        JSONObject a = helper.optJSONObject("available");
+        return a != null ? a : new JSONObject().put("redirect", false).put("tproxy", false).put("ipv6", false);
+    }
+
+    private static boolean hasRoute(String id) {
+        for (int i = 0; i < routes.length(); i++) if (routes.optJSONObject(i).optString("id").equals(id)) return true;
+        return false;
+    }
+
+    private static JSONObject stateLocked() throws JSONException {
+        JSONObject h = new JSONObject().put("connected", connected).put("applied", helper.optBoolean("applied", false));
+        if (helper.has("error")) h.put("error", helper.optString("error"));
+        JSONArray degraded = new JSONArray();
+        boolean tproxy = available().optBoolean("tproxy", false);
+        for (int i = 0; i < routes.length(); i++) {
+            JSONObject r = routes.getJSONObject(i);
+            if (r.has("udp") && !tproxy) degraded.put(r.getString("id"));
+        }
+        JSONArray list = new JSONArray();
+        for (Map.Entry<String, JSONObject> e : apps.entrySet()) {
+            JSONObject o = new JSONObject();
+            String key = e.getKey();
+            if (key.startsWith("shared:")) o.put("sharedUserId", key.substring(7));
+            else o.put("package", key);
+            for (Map.Entry<Integer, Uid> u : uids.entrySet()) {
+                if (u.getValue().key().equals(key)) {
+                    o.put("uid", u.getKey()).put("packages", new JSONArray(u.getValue().packages));
+                    if (u.getValue().shared != null) o.put("sharedUserId", u.getValue().shared);
+                    String[] c = choice(u.getKey());
+                    o.put("route", c[0]).put("mitm", Boolean.parseBoolean(c[1]));
+                }
+            }
+            if (!o.has("uid")) {
+                o.put("route", e.getValue().optString("route", defRoute)).put("mitm", e.getValue().optBoolean("mitm", defMitm));
+            }
+            list.put(o);
+        }
+        String dns = Settings.Global.getString(app.getContentResolver(), PRIVATE_DNS_MODE);
+        return new JSONObject().put("available", available()).put("helper", h).put("routes", routes)
+                .put("mitm", mitm == null ? JSONObject.NULL : mitm)
+                .put("default", new JSONObject().put("route", defRoute).put("mitm", defMitm))
+                .put("apps", list).put("degraded", degraded).put("privateDns", dns == null ? JSONObject.NULL : dns);
+    }
+
+    static synchronized JSONObject state() throws JSONException {
+        return stateLocked();
+    }
+
+    private static int port(JSONObject o, String key, boolean optional) throws Server.Failure {
+        if (optional && !o.has(key)) return 0;
+        Object v = o.opt(key);
+        if (!(v instanceof Integer) || (Integer) v < 1 || (Integer) v > 65535) throw new Server.Failure("bad_params", key + " must be a port, 1 to 65535");
+        return (Integer) v;
+    }
+
+    private static JSONObject route(JSONObject r) throws Exception {
+        String id = r.optString("id", "");
+        if (!ROUTE_ID.matcher(id).matches() || id.equals(DIRECT)) throw new Server.Failure("bad_params", "route id must match [a-z0-9-]{1,32} and not be direct");
+        JSONObject o = new JSONObject().put("id", id).put("tcp", port(r, "tcp", false));
+        if (r.has("udp")) o.put("udp", port(r, "udp", true));
+        if (r.has("dns")) o.put("dns", port(r, "dns", true));
+        if (r.has("proxy")) {
+            String p = Limits.text(r, "proxy");
+            if (p.length() > MAX_PROXY || p.chars().anyMatch(c -> c < 0x20 || c == 0x7f)) throw new Server.Failure("bad_params", "proxy is too long or holds control characters");
+            o.put("proxy", p);
+        }
+        return o;
+    }
+
+    private static JSONObject mitmOf(JSONObject m) throws Exception {
+        JSONObject o = new JSONObject().put("tcp", port(m, "tcp", false));
+        if (m.has("ports")) {
+            JSONArray in = m.optJSONArray("ports");
+            if (in == null || in.length() == 0 || in.length() > MAX_MITM_PORTS) throw new Server.Failure("bad_params", "mitm.ports: 1 to " + MAX_MITM_PORTS + " ports");
+            JSONArray ports = new JSONArray();
+            for (int i = 0; i < in.length(); i++) ports.put(port(new JSONObject().put("p", in.opt(i)), "p", false));
+            o.put("ports", ports);
+        }
+        String quic = m.optString("quic", "reject");
+        if (!quic.equals("reject")) throw new Server.Failure("bad_params", "mitm.quic must be reject");
+        return o.put("quic", quic);
+    }
+
+    private static void checkSteerable(boolean steering) throws Server.Failure {
+        if (steering && connected && helper.has("available") && !helper.optJSONObject("available").optBoolean("redirect", false)) {
+            throw new Server.Failure("unsupported", "the kernel takes no REDIRECT rules");
+        }
+    }
+
+    private static boolean wouldSteer(String route, boolean m, Map<String, JSONObject> a) {
+        if (!route.equals(DIRECT) || m) return true;
+        for (JSONObject e : a.values()) {
+            if (!e.optString("route", DIRECT).equals(DIRECT) || e.optBoolean("mitm", false)) return true;
+        }
+        return false;
+    }
+
+    private static JSONObject commit() throws Exception {
+        save();
+        push();
+        return stateLocked();
+    }
+
+    static synchronized JSONObject setRoutes(JSONObject p) throws Exception {
+        JSONArray in = p.optJSONArray("routes");
+        if (in == null || in.length() > MAX_ROUTES) throw new Server.Failure("bad_params", "routes must be an array of at most " + MAX_ROUTES);
+        JSONArray next = new JSONArray();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < in.length(); i++) {
+            JSONObject r = in.optJSONObject(i);
+            if (r == null) throw new Server.Failure("bad_params", "routes must hold objects");
+            JSONObject o = route(r);
+            if (!seen.add(o.getString("id"))) throw new Server.Failure("bad_params", "route " + o.getString("id") + " is listed twice");
+            next.put(o);
+        }
+        JSONObject nextMitm = mitm;
+        if (p.has("mitm")) nextMitm = p.isNull("mitm") ? null : mitmOf(p.getJSONObject("mitm"));
+        List<String> used = new ArrayList<>(Arrays.asList(defRoute));
+        boolean mitmUsed = defMitm;
+        for (JSONObject e : apps.values()) {
+            if (e.has("route")) used.add(e.optString("route"));
+            mitmUsed |= e.optBoolean("mitm", false);
+        }
+        for (String id : used) {
+            if (!id.equals(DIRECT) && !seen.contains(id)) throw new Server.Failure("bad_params", "route " + id + " is still chosen; change those choices first");
+        }
+        if (nextMitm == null && mitmUsed) throw new Server.Failure("bad_params", "mitm is still chosen; change those choices first");
+        routes = next;
+        mitm = nextMitm;
+        return commit();
+    }
+
+    private static String routeParam(Object v) throws Server.Failure {
+        if (!(v instanceof String)) throw new Server.Failure("bad_params", "route must be direct or a route id");
+        String r = (String) v;
+        if (!r.equals(DIRECT) && !hasRoute(r)) throw new Server.Failure("bad_params", "no route " + r);
+        return r;
+    }
+
+    static synchronized JSONObject setDefault(JSONObject p) throws Exception {
+        String r = routeParam(p.opt("route"));
+        boolean m = p.optBoolean("mitm", false);
+        if (m && mitm == null) throw new Server.Failure("bad_params", "no mitm listener; set it with net.routes.set");
+        checkSteerable(wouldSteer(r, m, apps));
+        defRoute = r;
+        defMitm = m;
+        return commit();
+    }
+
+    static synchronized JSONObject setApps(JSONObject p) throws Exception {
+        JSONArray in = Limits.items(p, "apps");
+        PackageManager pm = app.getPackageManager();
+        Map<Integer, Uid> known = snapshot();
+        Map<String, JSONObject> next = new TreeMap<>();
+        for (Map.Entry<String, JSONObject> e : apps.entrySet()) next.put(e.getKey(), new JSONObject(e.getValue().toString()));
+        for (int i = 0; i < in.length(); i++) {
+            JSONObject a = in.optJSONObject(i);
+            if (a == null) throw new Server.Failure("bad_params", "apps must hold objects");
+            int uid;
+            if (a.has("package")) {
+                String pkg = Limits.id(a, "package");
+                try {
+                    uid = pm.getPackageUid(pkg, 0);
+                } catch (PackageManager.NameNotFoundException e) {
+                    throw new Server.Failure("not_found", "no package " + pkg);
+                }
+                if (a.has("uid") && a.optInt("uid", -1) != uid) throw new Server.Failure("bad_params", pkg + " has uid " + uid);
+            } else if (a.has("uid")) {
+                uid = a.optInt("uid", -1);
+            } else {
+                throw new Server.Failure("bad_params", "each app needs package or uid");
+            }
+            if (uid < FIRST_APP_UID || uid > LAST_APP_UID) throw new Server.Failure("bad_params", "uid " + uid + " is not an app uid");
+            Uid u = known.get(uid);
+            if (u == null) throw new Server.Failure("not_found", "no app with uid " + uid);
+            if (u.shared != null && !a.has("uid")) {
+                throw new Server.Failure("bad_params", "shares uid " + uid + " with " + u.packages + "; pass uid to set them together");
+            }
+            JSONObject e = next.containsKey(u.key()) ? next.get(u.key()) : new JSONObject();
+            if (a.has("route")) {
+                if (a.isNull("route")) e.remove("route");
+                else e.put("route", routeParam(a.get("route")));
+            }
+            if (a.has("mitm")) {
+                if (a.isNull("mitm")) e.remove("mitm");
+                else if (!(a.get("mitm") instanceof Boolean)) throw new Server.Failure("bad_params", "mitm must be true, false or null");
+                else if (a.getBoolean("mitm") && mitm == null) throw new Server.Failure("bad_params", "no mitm listener; set it with net.routes.set");
+                else e.put("mitm", a.getBoolean("mitm"));
+            }
+            if (e.length() == 0) next.remove(u.key());
+            else next.put(u.key(), e);
+        }
+        checkSteerable(wouldSteer(defRoute, defMitm, next));
+        apps.clear();
+        apps.putAll(next);
+        uids = known;
+        return commit();
+    }
+
+    static synchronized JSONObject clearApps() throws Exception {
+        apps.clear();
+        return commit();
+    }
+
+    static synchronized JSONObject reset() throws Exception {
+        apps.clear();
+        routes = new JSONArray();
+        mitm = null;
+        defRoute = DIRECT;
+        defMitm = false;
+        return commit();
+    }
+
+    static synchronized JSONObject uidList() throws JSONException {
+        uids = snapshot();
+        JSONArray a = new JSONArray();
+        for (Map.Entry<Integer, Uid> e : uids.entrySet()) a.put(uidJson(e.getKey(), e.getValue()));
+        return new JSONObject().put("uids", a);
+    }
+
+    private static InetSocketAddress endpoint(JSONObject p, String host, String port) throws Server.Failure {
+        String h = p.optString(host, "");
+        if (h.length() > 64 || !InetAddresses.isNumericAddress(h)) throw new Server.Failure("bad_params", host + " must be an IP address");
+        Object v = p.opt(port);
+        if (!(v instanceof Integer) || (Integer) v < 0 || (Integer) v > 65535) throw new Server.Failure("bad_params", port + " must be 0 to 65535");
+        return new InetSocketAddress(InetAddresses.parseNumericAddress(h), (Integer) v);
+    }
+
+    static JSONObject owner(JSONObject p) throws Exception {
+        String proto = p.optString("proto", "");
+        int protocol;
+        if (proto.equals("tcp")) protocol = OsConstants.IPPROTO_TCP;
+        else if (proto.equals("udp")) protocol = OsConstants.IPPROTO_UDP;
+        else throw new Server.Failure("bad_params", "proto must be tcp or udp");
+        InetSocketAddress src = endpoint(p, "src", "srcPort");
+        InetSocketAddress dst = endpoint(p, "dst", "dstPort");
+        ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
+        int uid = cm.getConnectionOwnerUid(protocol, src, dst);
+        if (uid == Process.INVALID_UID) throw new Server.Failure("not_found", "no socket with that address pair");
+        PackageManager pm = app.getPackageManager();
+        String[] pkgs = pm.getPackagesForUid(uid);
+        List<String> l = pkgs == null ? new ArrayList<>() : new ArrayList<>(Arrays.asList(pkgs));
+        l.sort(null);
+        JSONObject o = new JSONObject().put("uid", uid).put("packages", new JSONArray(l));
+        String name = pm.getNameForUid(uid);
+        if (name != null && name.indexOf(':') > 0) o.put("sharedUserId", name.substring(0, name.indexOf(':')));
+        String[] c;
+        synchronized (Network.class) {
+            c = choice(uid);
+        }
+        return o.put("route", c[0]).put("mitm", Boolean.parseBoolean(c[1]));
+    }
+}

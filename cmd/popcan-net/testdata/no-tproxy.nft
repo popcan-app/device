@@ -1,0 +1,122 @@
+table inet popcan_route {
+	map tcp_policy {
+		type uid : verdict
+		elements = {
+			10123 : jump r_pl_tcp,
+			10124 : jump r_de_tcp,
+			10125 : jump r_us_tcp,
+			10126 : jump m_direct_tcp,
+			10127 : jump m_pl_tcp,
+			10128 : jump m_de_tcp,
+			20123 : jump r_pl_tcp
+		}
+	}
+	map udp_policy {
+		type uid : verdict
+		elements = {
+			10123 : jump r_pl_udp,
+			10124 : jump r_de_udp,
+			10125 : jump r_us_udp,
+			10126 : jump m_direct_udp,
+			10127 : jump m_pl_udp,
+			10128 : jump m_de_udp,
+			20123 : jump r_pl_udp
+		}
+	}
+	map dns_policy {
+		type uid : verdict
+		elements = {
+			10123 : jump r_pl_dns,
+			10124 : jump r_de_dns,
+			10127 : jump r_pl_dns,
+			10128 : jump r_de_dns,
+			20123 : jump r_pl_dns
+		}
+	}
+	chain nat_out {
+		type nat hook output priority -100; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp meta skuid vmap @tcp_policy
+		meta l4proto udp th dport 53 meta skuid vmap @dns_policy
+	}
+	chain mangle_out {
+		type route hook output priority -150; policy accept;
+		oifname "lo" accept
+		meta l4proto udp meta skuid vmap @udp_policy
+	}
+	chain r_pl_tcp {
+		meta l4proto tcp th dport 53 meta nfproto ipv4 redirect to :7302
+		meta l4proto tcp th dport 53 meta nfproto ipv6 redirect to :7302
+		meta nfproto ipv4 redirect to :7102
+		meta nfproto ipv6 redirect to :7102
+	}
+	chain r_pl_dns {
+		meta nfproto ipv4 redirect to :7302
+		meta nfproto ipv6 redirect to :7302
+	}
+	chain r_pl_udp {
+		th dport != 53 reject
+	}
+	chain r_de_tcp {
+		meta l4proto tcp th dport 53 meta nfproto ipv4 redirect to :7303
+		meta l4proto tcp th dport 53 meta nfproto ipv6 redirect to :7303
+		meta nfproto ipv4 redirect to :7103
+		meta nfproto ipv6 redirect to :7103
+	}
+	chain r_de_dns {
+		meta nfproto ipv4 redirect to :7303
+		meta nfproto ipv6 redirect to :7303
+	}
+	chain r_de_udp {
+		th dport != 53 reject
+	}
+	chain r_us_tcp {
+		meta nfproto ipv4 redirect to :7104
+		meta nfproto ipv6 redirect to :7104
+	}
+	chain r_us_udp {
+		reject
+	}
+	chain m_direct_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+	}
+	chain m_direct_udp {
+		th dport 443 reject
+	}
+	chain m_pl_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+		jump r_pl_tcp
+	}
+	chain m_pl_udp {
+		th dport 443 reject
+		jump r_pl_udp
+	}
+	chain m_de_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+		jump r_de_tcp
+	}
+	chain m_de_udp {
+		th dport 443 reject
+		jump r_de_udp
+	}
+	chain m_us_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+		jump r_us_tcp
+	}
+	chain m_us_udp {
+		th dport 443 reject
+		jump r_us_udp
+	}
+}

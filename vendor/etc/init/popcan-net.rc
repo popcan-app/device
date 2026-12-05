@@ -1,0 +1,9 @@
+on post-fs-data
+    mkdir /data/vendor/popcan-net 0700 root root
+    start popcan-net
+
+service popcan-net /vendor/bin/popcan-net
+    user root
+    group root inet net_admin net_raw package_info
+    capabilities NET_ADMIN NET_RAW
+    disabled

@@ -11,6 +11,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `Dockerfile`: every change to redroid as a build stage; what the image embeds is pinned in `versions/16.yaml` (checked and turned into build arguments by `cmd/pins`)
 - `cmd/popcan-init`: the entrypoint (cgroup isolation, sysctl guard, device identity, then `/init`)
 - `cmd/devicectl`: reference client of the control protocol
+- `cmd/popcan-net`: root helper that steers apps' traffic by uid into route and MITM listeners (nf_tables, policy routing), driven by the system app over `@popcan.net`
 - `apps/device`: the Popcan system app `app.popcan.device` (Java, built with the SDK's `javac`, `d8` and `aapt2` by `apps/build.sh`)
 - `apps/probe`: a test app with a text field and a `BiometricPrompt`, built as the `probe` target, never shipped
 - `build/biometrics`: fake AIDL fingerprint and face HALs (C++, NDK)

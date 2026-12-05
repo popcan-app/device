@@ -1,0 +1,201 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+const (
+	maxLine   = maxStateSize + 4096
+	maxNetIDs = 64
+)
+
+type kernel interface {
+	apply(Ruleset) error
+	repair(Ruleset) (bool, error)
+	flushDNS(netIDs []int) error
+}
+
+type daemon struct {
+	mu    sync.Mutex
+	k     kernel
+	caps  Caps
+	path  string
+	state State
+	err   error
+	logf  func(format string, a ...any)
+}
+
+type request struct {
+	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+type failure struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type reply struct {
+	ID     json.RawMessage `json:"id,omitempty"`
+	OK     bool            `json:"ok"`
+	Result any             `json:"result,omitempty"`
+	Error  *failure        `json:"error,omitempty"`
+}
+
+type status struct {
+	Available Caps     `json:"available"`
+	Applied   bool     `json:"applied"`
+	Error     string   `json:"error,omitempty"`
+	Routes    []string `json:"routes"`
+	UIDs      int      `json:"uids"`
+}
+
+func (d *daemon) load() {
+	b, err := os.ReadFile(d.path)
+	if errors.Is(err, os.ErrNotExist) {
+		d.state = State{}
+	} else if err != nil {
+		d.logf("read %s: %v", d.path, err)
+	} else if s, err := decodeState(b); err != nil {
+		d.logf("ignoring %s: %v", d.path, err)
+	} else {
+		d.state = s
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.err = d.k.apply(compile(d.state, d.caps))
+	if d.err != nil {
+		d.logf("apply: %v", d.err)
+	}
+}
+
+func (d *daemon) save(s State) error {
+	b, err := s.encode()
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(d.path), ".state-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), d.path)
+}
+
+func (d *daemon) status() status {
+	st := status{Available: d.caps, Applied: d.err == nil, Routes: []string{}, UIDs: len(d.state.UIDs)}
+	if d.err != nil {
+		st.Error = d.err.Error()
+	}
+	for _, r := range d.state.Routes {
+		st.Routes = append(st.Routes, r.ID)
+	}
+	return st
+}
+
+func (d *daemon) reconcile() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	fixed, err := d.k.repair(compile(d.state, d.caps))
+	if err != nil {
+		d.logf("reconcile: %v", err)
+	} else if fixed {
+		d.logf("reconcile: restored rules")
+	}
+}
+
+func (d *daemon) call(req request) (any, *failure) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch req.Method {
+	case "ping":
+		return struct{}{}, nil
+	case "state":
+		return d.status(), nil
+	case "rules":
+		return map[string]string{"text": compile(d.state, d.caps).Text()}, nil
+	case "apply":
+		s, err := decodeState(req.Params)
+		if err != nil {
+			return nil, &failure{"bad_params", err.Error()}
+		}
+		if err := d.save(s); err != nil {
+			return nil, &failure{"internal", "persist: " + err.Error()}
+		}
+		d.state = s
+		d.err = d.k.apply(compile(s, d.caps))
+		return d.status(), nil
+	case "flushDns":
+		var p struct {
+			NetIDs []int `json:"netIds"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil || len(p.NetIDs) > maxNetIDs {
+			return nil, &failure{"bad_params", "netIds: at most 64 numbers"}
+		}
+		for _, n := range p.NetIDs {
+			if n < 0 || n > 65535 {
+				return nil, &failure{"bad_params", "netIds: 0 to 65535"}
+			}
+		}
+		if err := d.k.flushDNS(p.NetIDs); err != nil {
+			return nil, &failure{"internal", err.Error()}
+		}
+		return struct{}{}, nil
+	}
+	return nil, &failure{"unknown_method", "unknown method"}
+}
+
+func (d *daemon) handle(line []byte) []byte {
+	var req request
+	var rep reply
+	if err := json.Unmarshal(line, &req); err != nil {
+		rep.Error = &failure{"bad_request", "not a JSON object"}
+	} else {
+		rep.ID = req.ID
+		if len(req.Params) == 0 || string(req.Params) == "null" {
+			req.Params = json.RawMessage("{}")
+		}
+		rep.Result, rep.Error = d.call(req)
+		rep.OK = rep.Error == nil
+	}
+	b, err := json.Marshal(rep)
+	if err != nil {
+		b = []byte(`{"ok":false,"error":{"code":"internal","message":"encode"}}`)
+	}
+	return append(b, '\n')
+}
+
+func (d *daemon) serve(rw io.ReadWriter) {
+	sc := bufio.NewScanner(rw)
+	sc.Buffer(make([]byte, 64*1024), maxLine)
+	for sc.Scan() {
+		if len(sc.Bytes()) == 0 {
+			continue
+		}
+		if _, err := rw.Write(d.handle(sc.Bytes())); err != nil {
+			return
+		}
+	}
+}

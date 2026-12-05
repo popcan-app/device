@@ -123,7 +123,7 @@ final class Server {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
-                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser"));
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser").put("net"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -353,6 +353,22 @@ final class Server {
                 return Input::touch;
             case "input.key":
                 return Input::key;
+            case "net.state":
+                return p -> Network.state();
+            case "net.routes.set":
+                return Network::setRoutes;
+            case "net.default.set":
+                return Network::setDefault;
+            case "net.apps.set":
+                return Network::setApps;
+            case "net.apps.clear":
+                return p -> Network.clearApps();
+            case "net.reset":
+                return p -> Network.reset();
+            case "net.owner":
+                return Network::owner;
+            case "net.uids":
+                return p -> Network.uidList();
             case "passkeys.sync":
                 return p -> Passkeys.sync(app, p);
             case "passkeys.list":

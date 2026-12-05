@@ -360,7 +360,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd ./cmd
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-init ./cmd/popcan-init; \
-    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/pcinstrd ./cmd/frida-relay
+    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/pcinstrd ./cmd/frida-relay; \
+    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-net ./cmd/popcan-net
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS vendor
 ARG TARGETARCH
@@ -404,7 +405,7 @@ COPY --from=vendor --chown=0:0 --chmod=600 /out/vendor/build.prop /vendor/build.
 COPY --from=vendor --chown=0:0 --chmod=600 /out/odm/etc/build.prop /odm/etc/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/system/build.prop /system/build.prop
 COPY --chown=0:2000 --chmod=755 vendor/bin/redroid.c2.sh vendor/bin/popcan-cacerts.sh /vendor/bin/
-COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-bars.rc vendor/etc/init/popcan-device.rc vendor/etc/init/popcan-cacerts.rc vendor/etc/init/popcan-instrument.rc /vendor/etc/init/
+COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-bars.rc vendor/etc/init/popcan-device.rc vendor/etc/init/popcan-cacerts.rc vendor/etc/init/popcan-instrument.rc vendor/etc/init/popcan-net.rc /vendor/etc/init/
 COPY --from=chromium --chown=0:0 --chmod=644 /out/webview.apk /system/product/app/webview/webview.apk
 COPY --from=chromium --chown=0:0 --chmod=644 /out/chromium.apk /system/product/app/Chromium/Chromium.apk
 COPY --from=apps-build --chown=0:0 --chmod=644 /out/device.apk /system/priv-app/PopcanDevice/PopcanDevice.apk
@@ -428,6 +429,7 @@ COPY --from=net --chown=0:0 /out/ /vendor/popcan-net/
 COPY --from=rro --chown=0:0 /out/system/ /system/
 COPY --from=init /out/popcan-init /popcan-init
 COPY --from=init --chown=0:0 --chmod=700 /out/pcinstrd /vendor/bin/pcinstrd
+COPY --from=init --chown=0:0 --chmod=700 /out/popcan-net /vendor/bin/popcan-net
 COPY --from=frida --chown=0:0 --chmod=700 /out/pcinstr /system/bin/pcinstr
 COPY --chown=0:0 --chmod=644 NOTICE LICENSE /system/etc/popcan/
 
