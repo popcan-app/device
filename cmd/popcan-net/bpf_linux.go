@@ -41,7 +41,12 @@ func bpfExit() insn                 { return ins(0x95, 0, 0, 0, 0) }
 func jeqImm(dst byte, v int32, off int16) insn {
 	return ins(0x15, dst, 0, off, v)
 }
-func ja(off int16) insn { return ins(0x05, 0, 0, off, 0) }
+func jneImm(dst byte, v int32, off int16) insn {
+	return ins(0x55, dst, 0, off, v)
+}
+func jgeImm(dst byte, v int32, off int16) insn {
+	return ins(0x35, dst, 0, off, v)
+}
 func stxDW(dst, src byte, off int16) insn {
 	return ins(0x7b, dst, src, off, 0)
 }
@@ -51,18 +56,60 @@ func ldMap(dst byte, fd int) []insn {
 	return []insn{ins(0x18, dst, bpfPseudoMapFD, 0, int32(fd)), {}}
 }
 
-func dnsProgram(uidMap, tagMap int) []insn {
-	p := []insn{movReg(6, 1)}
-	if tagMap >= 0 {
-		p = append(p, bpfHelper(bpfFuncSocketCookie), stxDW(10, 0, -8))
-		p = append(p, ldMap(1, tagMap)...)
-		p = append(p, movReg(2, 10), addImm(2, -8), bpfHelper(bpfFuncMapLookup),
-			jeqImm(0, 0, 2), ldxW(0, 0, 0), ja(2))
+type asm struct {
+	p      []insn
+	jumps  map[int]string
+	labels map[string]int
+}
+
+func (a *asm) add(in ...insn) { a.p = append(a.p, in...) }
+
+func (a *asm) jump(in insn, label string) {
+	if a.jumps == nil {
+		a.jumps = map[int]string{}
 	}
-	p = append(p, movReg(1, 6), bpfHelper(bpfFuncSocketUID), stxW(10, 0, -12))
-	p = append(p, ldMap(1, uidMap)...)
-	return append(p, movReg(2, 10), addImm(2, -12), bpfHelper(bpfFuncMapLookup),
-		jeqImm(0, 0, 2), movImm(0, 1), bpfExit(), movImm(0, 0), bpfExit())
+	a.jumps[len(a.p)] = label
+	a.p = append(a.p, in)
+}
+
+func (a *asm) label(name string) {
+	if a.labels == nil {
+		a.labels = map[string]int{}
+	}
+	a.labels[name] = len(a.p)
+}
+
+func (a *asm) done() []insn {
+	for i, l := range a.jumps {
+		a.p[i].off = int16(a.labels[l] - i - 1)
+	}
+	return a.p
+}
+
+func lookupUID(a *asm, uidMap int) {
+	a.add(ldMap(1, uidMap)...)
+	a.add(movReg(2, 10), addImm(2, -4), bpfHelper(bpfFuncMapLookup))
+	a.jump(jneImm(0, 0, 0), "match")
+}
+
+func uidProgram(uidMap, tagMap int) []insn {
+	var a asm
+	a.add(movReg(6, 1), bpfHelper(bpfFuncSocketUID), movReg(7, 0), stxW(10, 0, -4))
+	lookupUID(&a, uidMap)
+	if tagMap >= 0 {
+		a.jump(jgeImm(7, firstAppUID, 0), "miss")
+		a.add(movReg(1, 6), bpfHelper(bpfFuncSocketCookie), stxDW(10, 0, -16))
+		a.add(ldMap(1, tagMap)...)
+		a.add(movReg(2, 10), addImm(2, -16), bpfHelper(bpfFuncMapLookup))
+		a.jump(jeqImm(0, 0, 0), "miss")
+		a.add(ldxW(0, 0, 0), stxW(10, 0, -4))
+		lookupUID(&a, uidMap)
+	}
+	a.label("miss")
+	a.add(movImm(0, 0), bpfExit())
+	a.label("match")
+	a.add(movImm(0, 1), bpfExit())
+	return a.done()
 }
 
 func bpfObjGet(path string, flags uint32) (int, error) {
@@ -147,17 +194,20 @@ func loadSocketFilter(p []insn) (int, error) {
 	return fd, nil
 }
 
-func loadDNSProgram(uids []uint32) (int, error) {
+func loadUIDProgram(uids []uint32, tagged bool) (int, error) {
 	m, err := uidMap(uids)
 	if err != nil {
 		return -1, err
 	}
 	defer unix.Close(m)
-	tags, err := bpfObjGet(cookieTagMap, bpfFRdonly)
-	if err == nil {
-		defer unix.Close(tags)
+	tags := -1
+	if tagged {
+		if t, err := bpfObjGet(cookieTagMap, bpfFRdonly); err == nil {
+			tags = t
+			defer unix.Close(tags)
+		}
 	}
-	return loadSocketFilter(dnsProgram(m, tags))
+	return loadSocketFilter(uidProgram(m, tags))
 }
 
 func xtBPFInfo(fd int) []byte {

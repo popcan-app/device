@@ -43,6 +43,8 @@ final class Net {
                     return udp(host(rest), port(rest));
                 case "unix":
                     return unix(rest);
+                case "dns":
+                    return dns(rest);
                 default:
                     return "error:kind";
             }
@@ -89,6 +91,19 @@ final class Net {
             return "refused";
         } catch (SocketTimeoutException e) {
             return "timeout";
+        }
+    }
+
+    private static String dns(String name) {
+        try {
+            StringBuilder b = new StringBuilder();
+            for (InetAddress a : InetAddress.getAllByName(name)) {
+                if (b.length() > 0) b.append('+');
+                b.append(a.getHostAddress());
+            }
+            return "ok:" + clean(b.toString());
+        } catch (java.net.UnknownHostException e) {
+            return "unresolved";
         }
     }
 
