@@ -91,6 +91,8 @@ type ops struct {
 	dt *devtools
 }
 
+type rootPeer struct{}
+
 func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any, error) {
 	var p params
 	if len(raw) > 0 {
@@ -124,6 +126,9 @@ func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any
 	case "storage.clear":
 		return o.storageClear(ctx, &p)
 	case "eval":
+		if root, _ := ctx.Value(rootPeer{}).(bool); root {
+			return nil, &failure{"disabled", "eval is accepted only from the system app, which owns its switch and audit"}
+		}
 		return o.eval(ctx, &p)
 	}
 	return nil, &failure{"unknown_method", "unknown method"}

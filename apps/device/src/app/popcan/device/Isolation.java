@@ -5,6 +5,7 @@ import org.json.JSONObject;
 
 final class Isolation {
     static final int MAX_PORTS = 64;
+    static final int MAX_SUBNETS = 32;
 
     private Isolation() {}
 
@@ -21,6 +22,18 @@ final class Isolation {
             if (!(v instanceof Integer) || (Integer) v < 1 || (Integer) v > 65535) throw new Server.Failure("bad_params", "ports are 1 to 65535");
             ports.put(v);
         }
-        return Network.request("guard.set", new JSONObject().put("ports", ports));
+        JSONObject req = new JSONObject().put("ports", ports);
+        if (p.has("subnets")) {
+            JSONArray n = p.optJSONArray("subnets");
+            if (n == null || n.length() > MAX_SUBNETS) throw new Server.Failure("bad_params", "subnets must be an array of at most " + MAX_SUBNETS);
+            JSONArray subnets = new JSONArray();
+            for (int i = 0; i < n.length(); i++) {
+                Object v = n.get(i);
+                if (!(v instanceof String) || ((String) v).length() > 64) throw new Server.Failure("bad_params", "subnets are CIDR prefixes");
+                subnets.put(v);
+            }
+            req.put("subnets", subnets);
+        }
+        return Network.request("guard.set", req);
     }
 }

@@ -70,6 +70,7 @@ until [ "$(getprop init.svc.netd)" = running ] && ndc ipfwd enable popcan >/dev/
 ip rule add iif wifiup lookup main pref 9500
 ip rule add to 10.254.0.0/30 lookup main pref 9501
 for a in $(ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1); do ip rule add from "$a" lookup main pref 9502; done
+for n in $(ip -4 route show table main dev eth0 scope link | awk '{print $1}'); do ip rule add to "$n" lookup main pref 9503; done
 [ -z "$wifi" ] || setprop vendor.popcan.wifi 1
 
 until_ok() {

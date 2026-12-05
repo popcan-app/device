@@ -95,7 +95,7 @@ func guardOnce(containerPath, resolvConf, configPath, statePath string) error {
 	if err != nil {
 		cfg = GuardConfig{Ports: []int{}}
 	}
-	g, err := buildGuard(c, cfg, loadState(statePath))
+	g, err := buildGuard(c, cfg, listenerPorts(loadState(statePath)))
 	if err != nil {
 		return err
 	}

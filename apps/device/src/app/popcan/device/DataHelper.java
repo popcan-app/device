@@ -1,7 +1,6 @@
 package app.popcan.device;
 
 import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
@@ -33,7 +32,7 @@ final class DataHelper implements Closeable {
     static DataHelper open(JSONObject req, int timeoutMs) throws Server.Failure {
         LocalSocket s = new LocalSocket();
         try {
-            s.connect(new LocalSocketAddress(SOCKET));
+            Sockets.connect(s, SOCKET, 0);
             s.setSoTimeout(timeoutMs);
             InputStream in = new BufferedInputStream(s.getInputStream(), 1 << 16);
             OutputStream out = s.getOutputStream();

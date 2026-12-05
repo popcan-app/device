@@ -6,7 +6,6 @@ import android.hardware.fingerprint.Fingerprint;
 import android.hardware.fingerprint.FingerprintEnrollOptions;
 import android.hardware.fingerprint.FingerprintManager;
 import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
 import android.os.CancellationSignal;
 import android.os.SystemClock;
 import android.util.Log;
@@ -225,7 +224,7 @@ final class Biometrics {
         private void loop() {
             for (;;) {
                 try (LocalSocket s = new LocalSocket()) {
-                    s.connect(new LocalSocketAddress("popcan.biometrics." + modality));
+                    Sockets.connect(s, "popcan.biometrics." + modality, Sockets.ANY_SYSTEM_UID);
                     synchronized (this) {
                         out = s.getOutputStream();
                     }

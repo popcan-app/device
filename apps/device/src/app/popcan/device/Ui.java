@@ -206,6 +206,7 @@ final class Ui {
         synchronized (Ui.class) {
             d = pendingChanges.remove(display);
             changeTimers.remove(display);
+            if (!watching || (watched != null && !watched.contains(display))) d = null;
         }
         if (d != null) Server.emit("ui.changed", d);
     }

@@ -220,7 +220,7 @@ func (s *session) work(j job, a app, in *os.File, out *net.UnixConn) (json.RawMe
 		Credential: &syscall.Credential{
 			Uid:    uint32(a.UID),
 			Gid:    uint32(a.UID),
-			Groups: []uint32{uint32(a.cacheGID()), extDataRW, extObbRW, everybody},
+			Groups: workerGroups(a, j.Req.Op, j.Req.Parts),
 		},
 		Pdeathsig: syscall.SIGKILL,
 	}
@@ -248,6 +248,9 @@ func (s *session) work(j job, a app, in *os.File, out *net.UnixConn) (json.RawMe
 }
 
 func worker() {
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		os.Exit(1)
+	}
 	jf := os.NewFile(3, "job")
 	rf := os.NewFile(4, "result")
 	var j job

@@ -18,6 +18,6 @@ What it guarantees:
 - Calls without a deadline get `Options.CallTimeout` (30 s), and long device-side waits (`wait`, `timeoutMs`) extend it. Device errors are `*Error` with the protocol's code (`IsCode`, `errors.Is`).
 - Lines over `ConnOptions.MaxLine` and malformed messages close the connection with `ErrProtocol`/`ErrTooLarge`; `FuzzDecode` covers the decoder.
 - Side sockets are plain `io.Reader`/`io.Writer`: `Upload` (`@popcan.packages`), `OpenScreen`, `ReadFile`/`WriteFile`, `FollowLogs`, `ExportAppData`/`ImportAppData`, `OpenCameraFeed`, `OpenMicrophone`. Uploads and writes check the device's size and SHA-256.
-- A `Dialer` maps a socket name to a connection: `AbstractDialer` dials `@name` in the caller's network namespace, `TCPDialer` maps names to forwarded ports, `DialerFunc` anything else.
+- A `Dialer` maps a socket name to a connection: `AbstractDialer` dials `@name` in the caller's network namespace, `TCPDialer` maps names to forwarded ports, `DialerFunc` anything else. `PeerDialer` wraps one and refuses a unix socket whose server isn't the given uid (SO_PEERCRED, Linux only; `ErrPeer`); pin `Hello.UID`, the system app's uid, on a fresh device and dial every socket through it afterwards.
 
 [prototest](prototest) is an in-process fake device for tests, [identity](identity) the `POPCAN_*` settings and their validators.

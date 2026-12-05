@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -52,11 +53,13 @@ func (o *ops) handle(ctx context.Context, line []byte) (out []byte) {
 }
 
 func encode(rep reply) []byte {
-	b, err := json.Marshal(rep)
-	if err != nil {
-		b = []byte(`{"ok":false,"error":{"code":"internal","message":"encode"}}`)
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(rep); err != nil {
+		return []byte(`{"ok":false,"error":{"code":"internal","message":"encode"}}` + "\n")
 	}
-	return append(b, '\n')
+	return b.Bytes()
 }
 
 func (o *ops) serve(ctx context.Context, rw io.ReadWriter) {

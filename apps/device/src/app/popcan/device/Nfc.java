@@ -9,7 +9,6 @@ import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.res.XmlResourceParser;
 import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
 import android.net.Uri;
 import android.nfc.NdefMessage;
 import android.nfc.NdefRecord;
@@ -562,7 +561,7 @@ final class Nfc {
     private static void loop() {
         for (;;) {
             try (LocalSocket s = new LocalSocket()) {
-                s.connect(new LocalSocketAddress(SOCKET));
+                Sockets.connect(s, SOCKET, Sockets.ANY_SYSTEM_UID);
                 synchronized (lock) {
                     out = s.getOutputStream();
                 }

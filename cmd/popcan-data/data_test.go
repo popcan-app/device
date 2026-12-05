@@ -301,3 +301,29 @@ func TestImmutableURI(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestSQLNeverAnOption(t *testing.T) {
+	args := sqliteArgs("/data/user/0/a/databases/x.db", "-cmd .shell id")
+	if last := args[len(args)-1]; strings.HasPrefix(last, "-") || strings.HasPrefix(last, ".") {
+		t.Fatalf("SQL argument %q would be read as an option or a dot command", last)
+	}
+}
+
+func TestWorkerGroups(t *testing.T) {
+	a := app{Package: "com.example", UID: 10075}
+	for _, tt := range []struct {
+		op    string
+		parts []string
+		want  []uint32
+	}{
+		{"query", nil, []uint32{20075}},
+		{"databases", nil, []uint32{20075}},
+		{"export", []string{"data", "user_de"}, []uint32{20075}},
+		{"import", []string{"data", "external"}, []uint32{20075, extDataRW, extObbRW, everybody}},
+		{"export", []string{"obb"}, []uint32{20075, extDataRW, extObbRW, everybody}},
+	} {
+		if got := workerGroups(a, tt.op, tt.parts); !slices.Equal(got, tt.want) {
+			t.Errorf("%s %v: %v, want %v", tt.op, tt.parts, got, tt.want)
+		}
+	}
+}

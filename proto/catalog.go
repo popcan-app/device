@@ -72,6 +72,7 @@ const (
 	EventNfcTagWritten       = "nfc.tag.written"
 	EventUIChanged           = "ui.changed"
 	EventBrowserOpened       = "browser.opened"
+	EventBrowserClosed       = "browser.closed"
 	EventClipboardChanged    = "clipboard.changed"
 	EventPackagesProgress    = "packages.progress"
 	EventPackagesInstalled   = "packages.installed"
@@ -292,6 +293,7 @@ var eventTypes = map[string]func() any{
 	EventNfcTagWritten:       func() any { return new(NfcTagWritten) },
 	EventUIChanged:           func() any { return new(UIChanged) },
 	EventBrowserOpened:       func() any { return new(BrowserOpened) },
+	EventBrowserClosed:       func() any { return new(BrowserClosed) },
 	EventClipboardChanged:    func() any { return new(Clip) },
 	EventPackagesProgress:    func() any { return new(PackagesProgress) },
 	EventPackagesInstalled:   func() any { return new(PackagesInstalled) },

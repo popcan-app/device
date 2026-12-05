@@ -34,7 +34,7 @@ func TestGuardKernel(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "eth9").Run() })
 	c := Container{Interfaces: []Iface{{Name: "eth9", Prefixes: []string{"10.99.0.1/24"}}}}
-	g, err := buildGuard(c, GuardConfig{Ports: []int{9000}}, State{})
+	g, err := buildGuard(c, GuardConfig{Ports: []int{9000}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

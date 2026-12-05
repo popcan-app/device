@@ -19,6 +19,7 @@ type guardian struct {
 	container Container
 	cfg       GuardConfig
 	guard     Guard
+	kept      []int
 	applied   bool
 	err       error
 	logf      func(format string, a ...any)
@@ -71,8 +72,26 @@ func writeFileAtomic(path string, b []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
+func keepPorts(kept, now []int) []int {
+	for _, p := range now {
+		if i := slices.Index(kept, p); i >= 0 {
+			kept = slices.Delete(kept, i, i+1)
+		}
+		kept = append(kept, p)
+	}
+	for len(kept) > maxGuardPorts {
+		i := slices.IndexFunc(kept, func(p int) bool { return !slices.Contains(now, p) })
+		if i < 0 {
+			break
+		}
+		kept = slices.Delete(kept, i, i+1)
+	}
+	return kept
+}
+
 func (g *guardian) sync(s State, force bool) {
-	next, err := buildGuard(g.container, g.cfg, s)
+	g.kept = keepPorts(g.kept, listenerPorts(s))
+	next, err := buildGuard(g.container, g.cfg, g.kept)
 	if err != nil {
 		g.err = err
 		g.logf("guard: %v", err)

@@ -75,7 +75,7 @@ func dbPath(l layout, pkg, db string) (string, error) {
 }
 
 func sqliteArgs(file, sql string) []string {
-	return []string{"-safe", "-readonly", "-bail", "-batch", "-json", "-cmd", ".timeout 2000", "-cmd", "PRAGMA query_only=1;", file, sql}
+	return []string{"-safe", "-readonly", "-bail", "-batch", "-json", "-cmd", ".timeout 2000", "-cmd", "PRAGMA query_only=1;", file, " " + sql}
 }
 
 func parseRows(r io.Reader, maxRows, maxBytes int) (queryResult, error) {

@@ -11,7 +11,7 @@ table inet popcan_guard {
 	set nets4 {
 		type ipv4_addr
 		flags interval
-		elements = { 10.10.0.0/24, 172.18.0.0/16 }
+		elements = { 10.10.0.0/24, 169.254.0.0/16, 172.18.0.0/16 }
 	}
 	set nets6 {
 		type ipv6_addr

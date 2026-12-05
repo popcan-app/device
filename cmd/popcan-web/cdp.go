@@ -21,13 +21,20 @@ import (
 )
 
 const (
-	maxMessage   = 64 << 20
-	maxListBody  = 4 << 20
-	maxProcUnix  = 8 << 20
-	maxTargets   = 200
-	listTimeout  = 3 * time.Second
-	chromeSocket = "chrome_devtools_remote"
+	maxMessage      = 64 << 20
+	maxBrowserMsg   = 4 << 20
+	maxListBody     = 1 << 20
+	maxProcUnix     = 8 << 20
+	maxTargets      = 200
+	maxSockets      = 32
+	maxDials        = 8
+	listTimeout     = 3 * time.Second
+	chromeSocket    = "chrome_devtools_remote"
+	webviewPrefix   = "webview_devtools_remote_"
+	ChromiumPackage = "org.chromium.chrome"
 )
+
+var errUntrusted = errors.New("the socket is not served by its browser")
 
 var (
 	socketName = regexp.MustCompile(`^(chrome_devtools_remote(_[0-9]{1,10})?|webview_devtools_remote_[0-9]{1,10})$`)
@@ -79,6 +86,13 @@ func socketPID(socket string) int {
 	return n
 }
 
+func trustedServer(socket string, uid uint32, pid int32, chromiumUID uint32, haveChromium bool) bool {
+	if strings.HasPrefix(socket, webviewPrefix) {
+		return pid > 0 && int(pid) == socketPID(socket)
+	}
+	return haveChromium && uid == chromiumUID
+}
+
 func devtoolsSockets(procNetUnix []byte) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -93,6 +107,9 @@ func devtoolsSockets(procNetUnix []byte) []string {
 		if socketName.MatchString(name) && !seen[name] {
 			seen[name] = true
 			out = append(out, name)
+			if len(out) == maxSockets {
+				break
+			}
 		}
 	}
 	return out
@@ -201,7 +218,7 @@ func (d *devtools) list(ctx context.Context, socket string) ([]Target, error) {
 }
 
 func (d *devtools) browserTargets(ctx context.Context, socket string) ([]Target, error) {
-	s, err := d.browser(ctx, socket)
+	s, err := d.browserLimit(ctx, socket, maxBrowserMsg)
 	if err != nil {
 		return nil, err
 	}
@@ -261,10 +278,16 @@ func (d *devtools) targets(ctx context.Context) ([]Target, []string, error) {
 		t   []Target
 		err error
 	}
+	if len(sockets) > maxSockets {
+		sockets = sockets[:maxSockets]
+	}
 	results := make([]res, len(sockets))
+	slots := make(chan struct{}, maxDials)
 	var wg sync.WaitGroup
 	for i, s := range sockets {
 		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
 			t, err := d.list(ctx, s)
 			results[i] = res{t, err}
 		})
@@ -327,12 +350,12 @@ type message struct {
 	Error  *cdpError       `json:"error,omitempty"`
 }
 
-func (d *devtools) open(ctx context.Context, socket, path string) (*session, error) {
+func (d *devtools) open(ctx context.Context, socket, path string, limit int64) (*session, error) {
 	c, _, err := websocket.Dial(ctx, "ws://localhost"+path, &websocket.DialOptions{HTTPClient: d.httpClient(socket)})
 	if err != nil {
 		return nil, err
 	}
-	c.SetReadLimit(maxMessage)
+	c.SetReadLimit(limit)
 	s := &session{c: c, wait: map[int]chan message{}, events: make(chan message, 64), done: make(chan struct{})}
 	go s.read()
 	return s, nil
@@ -343,7 +366,7 @@ func (d *devtools) page(ctx context.Context, page string) (*session, Target, err
 	if err != nil {
 		return nil, t, err
 	}
-	s, err := d.open(ctx, t.Browser, "/devtools/page/"+t.ID)
+	s, err := d.open(ctx, t.Browser, "/devtools/page/"+t.ID, maxMessage)
 	if err != nil {
 		return nil, t, &failure{"unavailable", "connect to the page: " + err.Error()}
 	}
@@ -351,6 +374,10 @@ func (d *devtools) page(ctx context.Context, page string) (*session, Target, err
 }
 
 func (d *devtools) browser(ctx context.Context, socket string) (*session, error) {
+	return d.browserLimit(ctx, socket, maxMessage)
+}
+
+func (d *devtools) browserLimit(ctx context.Context, socket string, limit int64) (*session, error) {
 	if !socketName.MatchString(socket) {
 		return nil, &failure{"bad_params", "browser: not a browser from web.pages"}
 	}
@@ -364,7 +391,7 @@ func (d *devtools) browser(ctx context.Context, socket string) (*session, error)
 	if i < 0 {
 		return nil, &failure{"unavailable", "the browser has no browser target"}
 	}
-	s, err := d.open(ctx, socket, v.URL[i:])
+	s, err := d.open(ctx, socket, v.URL[i:], limit)
 	if err != nil {
 		return nil, &failure{"unavailable", "connect to the browser: " + err.Error()}
 	}

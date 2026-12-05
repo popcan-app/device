@@ -18,6 +18,15 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
   accepted; any other app's connection is closed at once. adbd's forward
   connects as shell. This is the channel's authentication (RULES SEC-7):
   whoever can reach adb already controls the device.
+- Abstract names have no owner: an app could bind one while the system app
+  restarts. A client that wants to be sure checks the server's uid with
+  SO_PEERCRED before sending anything: `hello`'s `uid` is the system app's,
+  stable for the life of the data volume, so Popcan reads it once on a
+  fresh device and refuses any other server of `@popcan.device` and the
+  side sockets afterwards (`proto.PeerDialer`, `devicectl -peer-uid`).
+- The sidecar reaches the container network directly (other containers,
+  the Popcan server): traffic to `eth0`'s subnets uses the main routing
+  table, not Android's Wi-Fi, so no source address has to be bound.
 - UTF-8 JSON, one object per line (`\n`). Several clients may be connected;
   events go to all of them.
 
@@ -28,7 +37,7 @@ The first line the server sends on every connection:
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
  "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web"],
- "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36}}}
+ "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026}}
 ```
 
 - `protocol` is always `popcan.device`; `version` is the protocol version, an
@@ -41,6 +50,8 @@ The first line the server sends on every connection:
   argument). `image.android` and `image.sdk` are Android's release and API
   level. They are for display and bug reports; a client never decides what
   to call from them.
+- `uid` is the system app's uid, which serves `@popcan.device` and every
+  side socket; pin it on a fresh device (see [Transport](#transport)).
 
 A client checks `protocol` and `version` before sending anything (see
 [Versioning](#versioning)).
@@ -220,7 +231,7 @@ may change.
 | `clipboard.set` | `{text, html?, label?="Popcan", sensitive?=false}` | `Clip`: replaces the primary clip; `text` and `html` at most 131072 characters each |
 | `clipboard.clear` | | `{empty:true}` |
 | `net.isolation.state` | | `Isolation`; `helper_unavailable` while popcan-net is down |
-| `net.isolation.set` | `{ports:[port]}` | `Isolation`: replaces the extra ports app uids may not reach on the device's own addresses (at most 64), kept across boots |
+| `net.isolation.set` | `{ports:[port], subnets?:[cidr]}` | `Isolation`: replaces the extra ports app uids may not reach on the device's own addresses (at most 64) and the extra subnets they may not reach at all (at most 32, none wider than /8 or /16 for IPv6, not loopback; omitted means none), kept across boots |
 | `apps.launch` | `{package, display?=0, activity?, newTask?=false, url?}` | `{component, package, display}`: `display.launch` with the main screen as default |
 | `apps.stop` | `{package}` | `{package}`: force-stops the app (all its processes, alarms and jobs, as `am force-stop`) |
 | `apps.clearData` | `{package}` | `{package}`: deletes its data, as Settings' "Clear storage" (the app is stopped) |
@@ -281,6 +292,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `nfc.tag.written` | `{id, ndef, records}`: an app wrote the tag's NDEF message |
 | `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: per display at most one per 300 ms, sent 300 ms after the first change it covers (a `window` change wins over `content` ones), while `ui.watch` covers that display |
 | `browser.opened` | `{display, taskId, created, url, from?}`: a link was routed to a display's Chromium window ([Browser per display](#browser-per-display)); `url` and `from` come from the app and are untrusted |
+| `browser.closed` | `{display, taskId, reason:"closed"\|"gone"}`: a display's routed Chromium window went away, closed by `browser.close` or `display.remove` (`closed`) or by anything else (`gone`), such as Chromium restarting itself after `device.locale`; checked once a second |
 | `clipboard.changed` | `Clip`: the primary clip changed, from an app or from `clipboard.set` |
 | `packages.progress` | `{id, stage:"inspecting"\|"writing"\|"committing"\|"obb", bytes?, total?}`: at most two a second while writing |
 | `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}`; for `target:"system"` also `{target, systemId, rebootRequired}` |
@@ -632,6 +644,11 @@ true for an app that checks).
   and the clock is the host's.
 - `device.network` with `wifi: true` joins the simulated access point
   again.
+- `device.locale` restarts Chromium: it kills its own process when the
+  system locale changes, so every Chromium window on every display closes
+  (and its pages leave `web.pages`); other apps keep their tasks. Each
+  routed window that goes reports `browser.closed` with `reason:"gone"`;
+  reopen them with `browser.open`.
 - `device.animations` sets the window, transition and animator duration scales (Developer options' three settings, 0 turns them off, 1 is normal); `all` sets the three at once and a named one wins over it. They stay across restarts. `DeviceState` has them as `animations: {window, transition, animator}`.
 
 ## Browser per display
@@ -653,7 +670,11 @@ launcher icon opens, and moves it to the app's display. Each Chromium
 window counts against Chromium's own limit (20, or 5 under 6.5 GB of
 RAM); all windows share one profile (cookies, logins, history). Event
 `browser.opened {display, taskId, created, url, from?}` reports each
-routed link; `url` is the app's and untrusted.
+routed link; `url` is the app's and untrusted. `browser.closed {display,
+taskId, reason}` reports a routed window that went away, within a second:
+`closed` after `browser.close` or `display.remove`, `gone` otherwise
+(closed by the user, Chromium restarted or crashed, as after
+`device.locale`).
 
 ## Web content
 
@@ -733,7 +754,14 @@ needs a reason, kept with the switch in the system app's device-protected
 storage, and each call needs a `caller`. Every call made while it is on, successful or not,
 emits `web.evaluated {page, caller, length, sha256, at, url?, origin?, ok, exception?, error?}`
 (the expression's length and hash, never its text), and each switch
-emits `web.evalPolicy` (`EvalState`).
+emits `web.evalPolicy` (`EvalState`). The expression is at most 64 KiB of
+UTF-8. popcan-web runs an expression only for the system app, so the
+switch and the audit can't be skipped by a client of `@popcan.web`.
+
+Pages come only from sockets their browser serves: a socket named like
+Chromium's or a WebView's but bound by another app is left out and listed
+in `unreachable`, so an app can neither pose as a browser nor receive
+navigations, expressions or clears meant for one.
 
 Errors: `helper_unavailable` (popcan-web isn't running), `not_found`
 (no such page or browser), `unreachable` (the browser's socket refused or
@@ -772,7 +800,7 @@ A choice is `{route, mitm}` per uid, not per package: apps sharing a uid (`share
 
 - `available` is what the kernel takes, probed when popcan-net starts. Without `tproxy`, routes with `udp` are listed in `degraded` and behave as if they had only `dns`. Without `redirect`, a call that would steer an app fails with `unsupported` and changes nothing.
 - Fail-closed: a steered app never falls back to direct. A listener that is down refuses its connections; IPv6 is refused for steered apps when the kernel lacks IPv6 NAT or TPROXY.
-- While any app is steered, Private DNS is `off` (Android's DNS-over-TLS connections belong to the network, not the app, so they would bypass the route); the previous mode comes back when everything is direct again.
+- While any app is steered, Private DNS is `off` (Android's DNS-over-TLS connections belong to the network, not the app, so they would bypass the route); the previous mode comes back when everything is direct again. `privateDns` is Settings' `private_dns_mode` as stored: `off`, `opportunistic`, `hostname`, or `null` when it was never set, which Android treats as `opportunistic`.
 - Choices are kept in the system app and in popcan-net's state, so they hold from the next boot's first app on. A set call made while popcan-net is down saves the change and fails with `helper_unavailable`; the change is applied when popcan-net connects. After every change the resolver's cache is flushed.
 - Android's DNS cache is per network, not per app: a direct app may get an answer an app on a route resolved, and its cache hits produce no packet at all.
 
@@ -801,11 +829,15 @@ Apps must not reach what only the portal should: root adbd, the sidecars' listen
 
 - port 5555 (adbd) and every listener port popcan-net knows (each route's `tcp`, `udp` and `dns`, the MITM port) on any of the device's own addresses, loopback included;
 - the extra ports set with `net.isolation.set`, such as a sidecar's API port, on the same addresses;
-- anything through the interfaces the container runtime created (`eth0`) and anything in their subnets, except DNS (port 53) to the runtime's resolvers there.
+- anything through the interfaces the container runtime created (`eth0`) and anything in their subnets, except DNS (port 53) to the runtime's resolvers there;
+- `169.254.0.0/16` (cloud metadata services such as `169.254.169.254`), always;
+- the extra subnets set with `net.isolation.set`: the Docker host's other addresses and the host's LAN, where the Popcan panel or other devices' published ports listen.
 
-Root, system, shell and the sidecars are not app uids and reach everything. Apps keep the internet through Wi-Fi (or `eth1`) and any loopback port not in the list. adbd also wants an authorized key (`ro.adb.secure=1`), so even a process that got past the table would need the key.
+A route's or the MITM's listener port stays guarded for the rest of the boot after the route goes away, and a new one is guarded before any app is steered to it. A sidecar port that serves no route, such as its API, belongs in `ports` before it starts listening.
 
-`Isolation`: `{applied, error?, ports, extraPorts, interfaces, subnets, dns}`. `ports` is every port protected now, `extraPorts` those from `net.isolation.set`, `interfaces`, `subnets` and `dns` the container network as recorded at boot. `applied:false` with `error` means the kernel refused the last rebuild; the previous table stays in place, and popcan-init stops the container if the first one fails, so the device never runs apps without it.
+Root, system, shell and the sidecars are not app uids and reach everything. The system app is an app uid and is guarded too; it talks to the helpers and the sidecar over unix sockets only. Apps keep the internet through Wi-Fi (or `eth1`) and any loopback port not in the list. adbd also wants an authorized key (`ro.adb.secure=1`), so even a process that got past the table would need the key.
+
+`Isolation`: `{applied, error?, ports, extraPorts, extraSubnets, interfaces, subnets, dns}`. `ports` is every port protected now, `extraPorts` and `extraSubnets` those from `net.isolation.set`, `interfaces` and `dns` the container network as recorded at boot, `subnets` every guarded subnet (the container's, `169.254.0.0/16` and the extra ones). `applied:false` with `error` means the kernel refused the last rebuild; the previous table stays in place, and popcan-init stops the container if the first one fails, so the device never runs apps without it.
 
 ## UI tree
 
@@ -1017,7 +1049,7 @@ Same peer rule as `@popcan.device` (root, shell, system). The client sends one J
 | `display` | 0 | a display id from `display.list` |
 | `maxSize` | 0 | the longest side in pixels (0 to 4096); 0 keeps the display's size |
 | `bitRate` | 8000000 | bits per second, 100000 to 100000000 |
-| `maxFps` | 60 | 1 to 120; a still screen repeats its last frame every 100 ms |
+| `maxFps` | 60 | 1 to 120; frames come only when the display changes (see below) |
 | `iFrameInterval` | 10 | seconds between keyframes, 1 to 3600 |
 | `codec` | `h264` | the only codec |
 
@@ -1028,6 +1060,8 @@ The device answers with one JSON line, `{"ok":false,"error":{code,message}}` and
 ```
 
 followed by raw H.264 in Annex B byte-stream form (start codes, no length prefixes, no other framing): SPS and PPS first, then a keyframe, then frames as the encoder produces them. Width and height are multiples of 8 that keep the display's aspect ratio within the encoder's limits (the software encoder may scale a large display down further). The profile is Constrained Baseline.
+
+Frames follow what the display draws. Android's software encoder ignores the request to repeat the last frame, so a still screen sends almost nothing (about two frames a second on an idle home screen) and the last frame stays valid; a virtual display nothing has drawn on yet sends no bytes at all after the JSON line, not even SPS and PPS, until something appears on it. A client must not treat silence as a stalled stream.
 
 When the display changes size (the main screen rotates, a display is resized), the device restarts the encoder and the stream goes on with a new SPS, PPS and keyframe of the new size; no JSON line is sent again, so clients take sizes from the SPS (WebCodecs and ffmpeg do). When the display is removed the stream ends.
 

@@ -106,7 +106,7 @@ func (o *ops) scope(ctx context.Context, p *params, needPage bool) (*scope, erro
 		if err == nil {
 			for _, t := range list {
 				if t.Type == "page" {
-					if ps, err := o.dt.open(ctx, t.Browser, "/devtools/page/"+t.ID); err == nil {
+					if ps, err := o.dt.open(ctx, t.Browser, "/devtools/page/"+t.ID, maxMessage); err == nil {
 						sc.page, sc.target = ps, t
 						break
 					}

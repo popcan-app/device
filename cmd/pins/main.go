@@ -29,10 +29,6 @@ type pins struct {
 		SHA256        perArch `yaml:"sha256"`
 		WebViewSHA256 perArch `yaml:"webview-sha256"`
 	} `yaml:"chromium"`
-	Frida struct {
-		Version string  `yaml:"version"`
-		SHA256  perArch `yaml:"sha256"`
-	} `yaml:"frida"`
 	Mesa struct {
 		Version string `yaml:"version"`
 		SHA256  string `yaml:"sha256"`
@@ -71,9 +67,6 @@ func (p *pins) args() ([][2]string, error) {
 		{"CHROMIUM_SHA256_ARM64", p.Chromium.SHA256.ARM64},
 		{"WEBVIEW_SHA256_AMD64", p.Chromium.WebViewSHA256.AMD64},
 		{"WEBVIEW_SHA256_ARM64", p.Chromium.WebViewSHA256.ARM64},
-		{"FRIDA_VERSION", p.Frida.Version},
-		{"FRIDA_SHA256_AMD64", p.Frida.SHA256.AMD64},
-		{"FRIDA_SHA256_ARM64", p.Frida.SHA256.ARM64},
 		{"MESA_VERSION", p.Mesa.Version},
 		{"MESA_SHA256", p.Mesa.SHA256},
 	}
@@ -90,9 +83,6 @@ func (p *pins) args() ([][2]string, error) {
 		{"chromium.sha256.arm64", p.Chromium.SHA256.ARM64, sha256Re},
 		{"chromium.webview-sha256.amd64", p.Chromium.WebViewSHA256.AMD64, sha256Re},
 		{"chromium.webview-sha256.arm64", p.Chromium.WebViewSHA256.ARM64, sha256Re},
-		{"frida.version", p.Frida.Version, versionRe},
-		{"frida.sha256.amd64", p.Frida.SHA256.AMD64, sha256Re},
-		{"frida.sha256.arm64", p.Frida.SHA256.ARM64, sha256Re},
 		{"mesa.version", p.Mesa.Version, versionRe},
 		{"mesa.sha256", p.Mesa.SHA256, sha256Re},
 	}

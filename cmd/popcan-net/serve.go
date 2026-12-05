@@ -152,6 +152,9 @@ func (d *daemon) call(req request) (any, *failure) {
 		if err := d.save(s); err != nil {
 			return nil, &failure{"internal", "persist: " + err.Error()}
 		}
+		if d.g != nil {
+			d.g.sync(s, false)
+		}
 		d.state = s
 		d.err = d.k.apply(compile(s, d.caps))
 		d.syncGuard()
