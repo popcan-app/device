@@ -1,0 +1,196 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+const (
+	maxRoutes    = 16
+	maxUIDs      = 8192
+	maxMitmPorts = 16
+	maxProxyLen  = 256
+	maxStateSize = 1 << 20
+	firstAppUID  = 10000
+	lastAppUID   = 29999
+	direct       = "direct"
+)
+
+type Route struct {
+	ID    string `json:"id"`
+	TCP   int    `json:"tcp"`
+	UDP   int    `json:"udp,omitempty"`
+	DNS   int    `json:"dns,omitempty"`
+	Proxy string `json:"proxy,omitempty"`
+}
+
+type Mitm struct {
+	TCP   int    `json:"tcp"`
+	Ports []int  `json:"ports,omitempty"`
+	QUIC  string `json:"quic,omitempty"`
+}
+
+type Choice struct {
+	Route string `json:"route"`
+	Mitm  bool   `json:"mitm,omitempty"`
+}
+
+type State struct {
+	Routes []Route           `json:"routes"`
+	Mitm   *Mitm             `json:"mitm,omitempty"`
+	UIDs   map[uint32]Choice `json:"uids"`
+}
+
+var errState = errors.New("invalid state")
+
+func badState(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", errState, fmt.Sprintf(format, a...))
+}
+
+func decodeState(b []byte) (State, error) {
+	if len(b) > maxStateSize {
+		return State{}, badState("larger than %d bytes", maxStateSize)
+	}
+	var raw struct {
+		Routes []Route           `json:"routes"`
+		Mitm   *Mitm             `json:"mitm"`
+		UIDs   map[string]Choice `json:"uids"`
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&raw); err != nil {
+		return State{}, badState("not a state object")
+	}
+	if len(raw.UIDs) > maxUIDs {
+		return State{}, badState("more than %d uids", maxUIDs)
+	}
+	s := State{Routes: raw.Routes, Mitm: raw.Mitm, UIDs: make(map[uint32]Choice, len(raw.UIDs))}
+	for k, c := range raw.UIDs {
+		u, err := strconv.ParseUint(k, 10, 32)
+		if err != nil || strconv.FormatUint(u, 10) != k {
+			return State{}, badState("uid %q is not a number", k)
+		}
+		s.UIDs[uint32(u)] = c
+	}
+	if err := s.normalize(); err != nil {
+		return State{}, err
+	}
+	return s, nil
+}
+
+func validID(id string) bool {
+	if id == "" || len(id) > 32 || id == direct {
+		return false
+	}
+	for _, r := range id {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func validPort(p int, optional bool) bool {
+	return (optional && p == 0) || (p >= 1 && p <= 65535)
+}
+
+func (s *State) normalize() error {
+	if len(s.Routes) > maxRoutes {
+		return badState("more than %d routes", maxRoutes)
+	}
+	seen := map[string]bool{}
+	for _, r := range s.Routes {
+		if !validID(r.ID) {
+			return badState("route id must match [a-z0-9-]{1,32} and not be %q", direct)
+		}
+		if seen[r.ID] {
+			return badState("route %s is listed twice", r.ID)
+		}
+		seen[r.ID] = true
+		if !validPort(r.TCP, false) || !validPort(r.UDP, true) || !validPort(r.DNS, true) {
+			return badState("route %s: ports must be 1 to 65535", r.ID)
+		}
+		if len(r.Proxy) > maxProxyLen || strings.ContainsFunc(r.Proxy, func(c rune) bool { return c < 0x20 || c == 0x7f }) {
+			return badState("route %s: proxy is too long or holds control characters", r.ID)
+		}
+	}
+	if m := s.Mitm; m != nil {
+		if !validPort(m.TCP, false) {
+			return badState("mitm: tcp must be 1 to 65535")
+		}
+		if m.Ports == nil {
+			m.Ports = []int{80, 443}
+		}
+		if len(m.Ports) == 0 || len(m.Ports) > maxMitmPorts {
+			return badState("mitm: 1 to %d ports", maxMitmPorts)
+		}
+		for _, p := range m.Ports {
+			if !validPort(p, false) {
+				return badState("mitm: ports must be 1 to 65535")
+			}
+		}
+		m.Ports = slices.Clone(m.Ports)
+		slices.Sort(m.Ports)
+		m.Ports = slices.Compact(m.Ports)
+		if m.QUIC == "" {
+			m.QUIC = "reject"
+		}
+		if m.QUIC != "reject" {
+			return badState("mitm: quic must be reject")
+		}
+	}
+	for u, c := range s.UIDs {
+		if u < firstAppUID || u > lastAppUID {
+			return badState("uid %d is not an app uid", u)
+		}
+		if c.Route == "" {
+			c.Route = direct
+		}
+		if c.Route != direct && !seen[c.Route] {
+			return badState("uid %d: no route %s", u, c.Route)
+		}
+		if c.Mitm && s.Mitm == nil {
+			return badState("uid %d: mitm without a mitm listener", u)
+		}
+		if c.Route == direct && !c.Mitm {
+			delete(s.UIDs, u)
+			continue
+		}
+		s.UIDs[u] = c
+	}
+	return nil
+}
+
+func (s State) route(id string) (Route, bool) {
+	for _, r := range s.Routes {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return Route{}, false
+}
+
+func (s State) sortedUIDs() []uint32 {
+	out := make([]uint32, 0, len(s.UIDs))
+	for u := range s.UIDs {
+		out = append(out, u)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+func (s State) encode() ([]byte, error) {
+	if s.UIDs == nil {
+		s.UIDs = map[uint32]Choice{}
+	}
+	if s.Routes == nil {
+		s.Routes = []Route{}
+	}
+	return json.MarshalIndent(s, "", "  ")
+}

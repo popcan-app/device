@@ -3,7 +3,7 @@
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
 biometric sensors, recents, the app list, the system contacts and
-calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone, sensors, location and device settings, and the UI tree of native screens and web pages alike. `cmd/devicectl` is a reference client.
+calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone, sensors, location and device settings, per-app network routes and the owner of a connection, and the UI tree of native screens and web pages alike. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -22,7 +22,7 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -42,7 +42,7 @@ request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call), `timeout`, `nothing_pending`, `hal_unavailable`,
 `enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, contacts and
-calendar before the user is unlocked), `internal`. Messages are for logs only and
+calendar before the user is unlocked), `helper_unavailable` (popcan-net is not connected), `unsupported` (the kernel can't steer), `internal`. Messages are for logs only and
 may change.
 
 ## Methods
@@ -130,6 +130,14 @@ may change.
 | `input.swipe` | `{display?=0, x1, y1, x2, y2, ms?=300, wait?=true}` | |
 | `input.touch` | `{display?=0, events:[{type:"down"\|"move"\|"up"\|"cancel", pointers:[{id, x, y}], pointer?, delayMs?}], wait?=true}` | any gesture, up to 10 pointers |
 | `input.key` | `{display?=0, code, meta?=0, action?="press"\|"down"\|"up", wait?=true}` | a key event to the display's focused window |
+| `net.state` | | `NetState` |
+| `net.routes.set` | `{routes:[Route], mitm?:Mitm\|null}` | `NetState`: replaces every route; `mitm` absent keeps the listener, `null` removes it |
+| `net.default.set` | `{route:"direct"\|id, mitm?=false}` | `NetState`: the choice of every app without its own |
+| `net.apps.set` | `{apps:[{package?, uid?, route?:"direct"\|id\|null, mitm?:bool\|null}]}` | `NetState`: upserts per-app choices; `null` falls back to the default |
+| `net.apps.clear` | | `NetState`: every app follows the default |
+| `net.reset` | | `NetState`: no routes, no MITM, everything direct |
+| `net.owner` | `{proto:"tcp"\|"udp", src, srcPort, dst, dstPort}` | `{uid, packages, sharedUserId?, route, mitm}`: the app owning that socket |
+| `net.uids` | | `{uids:[{uid, packages, sharedUserId?}]}`: every app uid |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -159,6 +167,9 @@ as the current input method; otherwise they fail with `no_editor`.
 | `microphone.started` | `{packages}`: something records (again with the new list when it changes) |
 | `microphone.stopped` | `{}`: nothing records any more |
 | `sensors.active` | `{sensor, active, periodUs}`: an app started or stopped listening, or changed its rate |
+| `net.changed` | `NetState`: after any change, including package installs |
+| `net.uids` | `{added:[{uid, packages, sharedUserId?}], removed:[uid]}`: apps installed, replaced or removed |
+| `net.helper` | `{connected}`: popcan-net (dis)connected |
 | `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: at most one per 300 ms, while `ui.watch` is on |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 
@@ -517,6 +528,45 @@ window counts against Chromium's own limit (20, or 5 under 6.5 GB of
 RAM); all windows share one profile (cookies, logins, history). Event
 `browser.opened {display, taskId, created, url, from?}` reports each
 routed link; `url` is the app's and untrusted.
+
+## Network routes
+
+Any app can be sent through a route, a set of listener ports on the device's loopback that a sidecar sharing the container's network namespace provides (holtdroid's sing-box, a VPN client), or through a MITM listener, while every other app stays direct. Nothing changes in Android's view of the network: no VPN, no new interface. The root helper `popcan-net` ([cmd/popcan-net](../cmd/popcan-net/README.md)) keys kernel rules on the socket's uid; the system app turns packages into uids and tells it.
+
+`Route`: `{id, tcp, udp?, dns?, proxy?}`
+
+- `id` matches `[a-z0-9-]{1,32}` and isn't `direct`; at most 16 routes.
+- `tcp`: every TCP connection of the app is REDIRECTed to `127.0.0.1:<tcp>` (`[::1]` for IPv6). The listener reads the original destination with `SO_ORIGINAL_DST` (`IP6T_SO_ORIGINAL_DST`).
+- `udp`: every UDP datagram, DNS and QUIC included, is TPROXYed to `127.0.0.1:<udp>`; the listener needs `IP_TRANSPARENT` and reads the destination with `IP_RECVORIGDSTADDR`. Apps' DNS goes this way too: Android's resolver sends an app's queries from a socket owned by the app's uid.
+- `dns`: used only when there is no `udp` or the kernel has no TPROXY. Then DNS (UDP and TCP port 53) is REDIRECTed to `127.0.0.1:<dns>` and every other UDP datagram is rejected, so QUIC falls back to TCP. A route with neither rejects all UDP.
+- `proxy`: opaque to the device (at most 256 characters), echoed back so a MITM knows which upstream serves the apps on that route.
+
+`Mitm`: `{tcp, ports?=[80,443], quic?="reject"}`. For an app with `mitm`, TCP to `ports` is REDIRECTed to `tcp`, UDP 443 is rejected (browsers fall back to TCP), and the rest follows its route.
+
+A choice is `{route, mitm}` per uid, not per package: apps sharing a uid (`sharedUserId`) are chosen together, so `net.apps.set` refuses a `package` of such an app unless the call also gives `uid`, and the reply lists every package of each uid. Choices are stored by package (by shared user id for shared uids) and follow reinstalls, which give a new uid. Only uids PackageManager lists for user 0 (10000 to 19999) are steered, each with its SDK sandbox (uid + 10000); root, system, the network stack, shell, the system app itself and every sidecar stay direct, so no listener loops into itself. Uninstalled packages keep their choice and are listed without `uid`.
+
+`NetState`:
+
+```json
+{"available":{"redirect":true,"tproxy":true,"ipv6":true},
+ "helper":{"connected":true,"applied":true},
+ "routes":[{"id":"pl","tcp":7102,"udp":7202,"proxy":"socks5://127.0.0.1:7301"}],
+ "mitm":{"tcp":8181,"quic":"reject"},
+ "default":{"route":"direct","mitm":false},
+ "apps":[{"package":"org.chromium.chrome","uid":10112,"packages":["org.chromium.chrome"],"route":"pl","mitm":true}],
+ "degraded":[],
+ "privateDns":"off"}
+```
+
+- `available` is what the kernel takes, probed when popcan-net starts. Without `tproxy`, routes with `udp` are listed in `degraded` and behave as if they had only `dns`. Without `redirect`, a call that would steer an app fails with `unsupported` and changes nothing.
+- Fail-closed: a steered app never falls back to direct. A listener that is down refuses its connections; IPv6 is refused for steered apps when the kernel lacks IPv6 NAT or TPROXY.
+- While any app is steered, Private DNS is `off` (Android's DNS-over-TLS connections belong to the network, not the app, so they would bypass the route); the previous mode comes back when everything is direct again.
+- Choices are kept in the system app and in popcan-net's state, so they hold from the next boot's first app on. A set call made while popcan-net is down saves the change and fails with `helper_unavailable`; the change is applied when popcan-net connects. After every change the resolver's cache is flushed.
+- Android's DNS cache is per network, not per app: a direct app may get an answer an app on a route resolved, and its cache hits produce no packet at all.
+
+`net.owner` answers which app owns a connection a listener accepted: `src`/`srcPort` is the peer the listener sees (the app's socket), `dst`/`dstPort` the original destination, all IP literals. It calls `ConnectivityManager.getConnectionOwnerUid` (a netlink sock_diag lookup; the app holds `NETWORK_STACK`) and returns `not_found` when the socket is gone or in TIME_WAIT, so look it up right after accept. `route` and `mitm` are the uid's current choice; a uid below 10000 is `direct`. A listener in the same network namespace can do the sock_diag lookup itself and map uids to packages from `net.uids` and its events, without a call per connection.
+
+`popcan-net`'s own socket, `@popcan.net`, is internal: only root and the system app may connect.
 
 ## UI tree
 

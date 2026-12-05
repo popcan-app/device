@@ -1,0 +1,46 @@
+table inet popcan_route {
+	map tcp_policy {
+		type uid : verdict
+		elements = {
+			10123 : jump r_pl_tcp
+		}
+	}
+	map udp_policy {
+		type uid : verdict
+		elements = {
+			10123 : jump r_pl_udp
+		}
+	}
+	map dns_policy {
+		type uid : verdict
+	}
+	chain nat_out {
+		type nat hook output priority -100; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp meta skuid vmap @tcp_policy
+		meta l4proto udp th dport 53 meta skuid vmap @dns_policy
+	}
+	chain mangle_out {
+		type route hook output priority -150; policy accept;
+		oifname "lo" accept
+		meta l4proto udp meta skuid vmap @udp_policy
+	}
+	chain pre {
+		type filter hook prerouting priority -150; policy accept;
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv4 meta l4proto udp tproxy ip to 127.0.0.1:7202 accept
+	}
+	chain post {
+		type filter hook postrouting priority 0; policy accept;
+		meta mark & 0x20000000 == 0x20000000 oifname != "lo" drop
+	}
+	chain r_pl_tcp {
+		meta nfproto ipv4 redirect to :7102
+		meta nfproto ipv6 reject
+	}
+	chain r_pl_udp {
+		meta nfproto ipv6 reject
+		ct mark set ct mark & 0xe0ffffff | 0x01000000 meta mark set meta mark | 0x20000000
+	}
+}
+ip rule fwmark 0x20000000/0x20000000 lookup 9600 pref 9600
+ip route local 0.0.0.0/0 dev lo table 9600
