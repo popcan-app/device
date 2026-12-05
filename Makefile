@@ -8,7 +8,7 @@ ARGS ?=
 check: lint test formula
 
 lint:
-	test -z "$$(gofmt -l cmd)"
+	test -z "$$(gofmt -l cmd proto)"
 	python3 -m py_compile build/lpunpack.py
 	@for f in $$(find . -name '*.sh' -not -path './.git/*'); do bash -n "$$f" || exit 1; done
 

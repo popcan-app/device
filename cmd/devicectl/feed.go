@@ -1,47 +1,19 @@
 package main
 
 import (
-	"bufio"
+	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"math"
-	"net"
 	"os"
 	"strings"
 	"time"
-)
 
-func dialFeed(addr string, header map[string]any) (net.Conn, error) {
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	h, _ := json.Marshal(header)
-	if _, err := conn.Write(append(h, '\n')); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	line, err := bufio.NewReader(conn).ReadString('\n')
-	if err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("feed reply: %w", err)
-	}
-	var r struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal([]byte(line), &r); err != nil || !r.OK {
-		conn.Close()
-		return nil, fmt.Errorf("feed refused: %s", strings.TrimSpace(line))
-	}
-	_ = conn.SetReadDeadline(time.Time{})
-	return conn, nil
-}
+	"github.com/popcan-app/device/proto"
+)
 
 func feedCamera(addr string, args []string) error {
 	fs := flag.NewFlagSet("camera", flag.ContinueOnError)
@@ -62,21 +34,18 @@ func feedCamera(addr string, args []string) error {
 		}
 		frames = append(frames, b)
 	}
-	conn, err := dialFeed(addr, map[string]any{"camera": *camera, "format": "jpeg"})
+	w, err := proto.OpenCameraFeed(context.Background(), dialer(addr), proto.CameraFeed{Camera: *camera, Format: "jpeg"})
 	if err != nil {
-		return err
+		return fmt.Errorf("feed refused: %w", deviceErr(err))
 	}
-	defer conn.Close()
-	return writeFrames(conn, frames, time.Duration(float64(time.Second) / *fps), *duration)
+	defer w.Close()
+	return writeFrames(w, frames, time.Duration(float64(time.Second) / *fps), *duration)
 }
 
-func writeFrames(w io.Writer, frames [][]byte, every, duration time.Duration) error {
+func writeFrames(w *proto.CameraFeedWriter, frames [][]byte, every, duration time.Duration) error {
 	start := time.Now()
 	for i := 0; duration == 0 || time.Since(start) < duration; i++ {
-		f := frames[i%len(frames)]
-		var n [4]byte
-		binary.BigEndian.PutUint32(n[:], uint32(len(f)))
-		if _, err := w.Write(append(n[:], f...)); err != nil {
+		if err := w.WriteFrame(frames[i%len(frames)]); err != nil {
 			return err
 		}
 		time.Sleep(time.Until(start.Add(time.Duration(i+1) * every)))
@@ -104,9 +73,9 @@ func feedMicrophone(addr string, args []string) error {
 		*channels = 1
 		src = sine(*tone, *duration)
 	}
-	conn, err := dialFeed(addr, map[string]any{"format": "s16le", "rate": 48000, "channels": *channels})
+	conn, err := proto.OpenMicrophone(context.Background(), dialer(addr), proto.MicrophoneFormat{Format: "s16le", Rate: 48000, Channels: *channels})
 	if err != nil {
-		return err
+		return fmt.Errorf("feed refused: %w", deviceErr(err))
 	}
 	defer conn.Close()
 	return pace(conn, src, 48000*2**channels)

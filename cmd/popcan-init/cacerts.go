@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	popid "github.com/popcan-app/device/proto/identity"
 )
 
 const (
-	caCertsVar = "POPCAN_CA_CERTS"
+	caCertsVar = popid.CACertsVar
 	caDir      = "/dev/.popcan-ca"
 	maxCACerts = 32
 )

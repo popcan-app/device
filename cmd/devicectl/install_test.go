@@ -108,26 +108,6 @@ func TestUploadID(t *testing.T) {
 	}
 }
 
-func TestDecodeUploadReply(t *testing.T) {
-	tests := []struct {
-		line    string
-		wantErr string
-	}{
-		{`{"ok":true}`, ""},
-		{`{"ok":true,"id":"a","size":3,"sha256":"00"}`, ""},
-		{`{"ok":false,"error":{"code":"storage","message":"not enough free space"}}`, "storage"},
-		{`{"ok":false}`, "refused"},
-		{`not json`, "not JSON"},
-		{`{"ok":true,"pad":"` + strings.Repeat("x", maxReplyLine) + `"}`, "too long"},
-	}
-	for _, tt := range tests {
-		_, err := decodeUploadReply([]byte(tt.line))
-		if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
-			t.Errorf("%.40s: err = %v, want %q", tt.line, err, tt.wantErr)
-		}
-	}
-}
-
 type fakeUpload struct {
 	header map[string]any
 	body   []byte
@@ -236,10 +216,7 @@ func TestInstallUploads(t *testing.T) {
 			event("packages.failed", `{"id":"a","package":"com.example.app","code":"signature","message":"another certificate"}`),
 		}, "signature", ""},
 		{"refused", []message{
-			{ID: ptr(int64(1)), OK: ptr(false), Error: &struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			}{"not_found", "no finished upload a"}},
+			{ID: ptr(int64(1)), OK: ptr(false), Error: &wireError{"not_found", "no finished upload a"}},
 		}, "not_found", ""},
 		{"no id", []message{reply(1, true, `{}`)}, "no id", ""},
 	}
@@ -341,18 +318,6 @@ func FuzzSniff(f *testing.F) {
 		kind, err := sniff(bytes.NewReader(b), int64(len(b)))
 		if err == nil && kind != "apk" && kind != "xapk" && kind != "apkm" && kind != "apks" {
 			t.Fatalf("kind %q", kind)
-		}
-	})
-}
-
-func FuzzDecodeUploadReply(f *testing.F) {
-	f.Add([]byte(`{"ok":true,"id":"a","size":3,"sha256":"00"}`))
-	f.Add([]byte(`{"ok":false,"error":{"code":"busy","message":"x"}}`))
-	f.Add([]byte(`{"ok":"yes"}`))
-	f.Fuzz(func(t *testing.T, b []byte) {
-		r, err := decodeUploadReply(b)
-		if err == nil && !r.OK {
-			t.Fatalf("accepted a refusal %q", b)
 		}
 	})
 }

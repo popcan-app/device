@@ -37,7 +37,7 @@ func fakeDevice(t *testing.T, lines ...string) string {
 	return ln.Addr().String()
 }
 
-const hello = `{"event":"hello","data":{"protocol":1}}`
+const hello = `{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":[]}}`
 
 func TestRun(t *testing.T) {
 	tests := []struct {
@@ -50,7 +50,7 @@ func TestRun(t *testing.T) {
 		{"call fails", []string{hello, "<read>", `{"id":1,"ok":false,"error":{"code":"bad_params","message":"x"}}`}, []string{"call", "ime.commit"}, "call failed"},
 		{"bad params", []string{hello}, []string{"call", "ime.commit", "{"}, "not valid JSON"},
 		{"wait", []string{hello, `{"event":"other"}`, `{"event":"biometric.prompt","data":{}}`}, []string{"wait", "biometric.prompt"}, ""},
-		{"no hello", []string{`{"id":1}`}, []string{"wait", "x"}, "expected hello"},
+		{"no hello", []string{`{"id":1}`}, []string{"wait", "x"}, "hello"},
 		{"garbage", []string{"not json"}, []string{"wait", "x"}, "hello"},
 		{"closed", []string{hello}, []string{"wait", "x"}, "connection closed"},
 		{"unknown", []string{hello}, []string{"dance"}, "unknown command"},

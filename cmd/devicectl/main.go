@@ -27,12 +27,10 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"net"
 	"os"
 	"time"
 )
@@ -41,12 +39,14 @@ type message struct {
 	ID     *int64          `json:"id,omitempty"`
 	OK     *bool           `json:"ok,omitempty"`
 	Result json.RawMessage `json:"result,omitempty"`
-	Error  *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error,omitempty"`
-	Event string          `json:"event,omitempty"`
-	Data  json.RawMessage `json:"data,omitempty"`
+	Error  *wireError      `json:"error,omitempty"`
+	Event  string          `json:"event,omitempty"`
+	Data   json.RawMessage `json:"data,omitempty"`
+}
+
+type wireError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 func main() {
@@ -95,44 +95,26 @@ func run(addr string, timeout time.Duration, args []string) error {
 			return err
 		}
 	}
-	conn, err := dial(addr)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	in := bufio.NewScanner(conn)
-	in.Buffer(make([]byte, 1<<20), 1<<24)
-	next := func() (message, error) {
-		if timeout > 0 {
-			_ = conn.SetReadDeadline(time.Now().Add(timeout))
-		}
-		if !in.Scan() {
-			if in.Err() != nil {
-				return message{}, in.Err()
-			}
-			return message{}, errors.New("connection closed")
-		}
-		var m message
-		err := json.Unmarshal(in.Bytes(), &m)
-		return m, err
-	}
-	hello, err := next()
+	sess, err := connect(addr, timeout)
 	if err != nil {
 		return fmt.Errorf("hello: %w", err)
 	}
-	if hello.Event != "hello" {
-		return fmt.Errorf("expected hello, got %s", in.Text())
-	}
+	defer sess.Close()
+	send, next := sess.send, sess.next
 	switch args[0] {
 	case "hello":
-		fmt.Println(in.Text())
+		b, err := json.Marshal(sess.conn.Hello())
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(b))
 		return nil
 	case "screenshot":
 		o, err := parseScreenshot(args[1:])
 		if err != nil {
 			return err
 		}
-		return screenshot(sender(conn), next, o, os.Stderr)
+		return screenshot(send, next, o, os.Stderr)
 	case "call":
 		if len(args) < 2 {
 			return errors.New("call needs a method")
@@ -144,8 +126,7 @@ func run(addr string, timeout time.Duration, args []string) error {
 				return errors.New("params are not valid JSON")
 			}
 		}
-		req, _ := json.Marshal(map[string]any{"id": 1, "method": args[1], "params": params})
-		if _, err := conn.Write(append(req, '\n')); err != nil {
+		if err := send(args[1], params); err != nil {
 			return err
 		}
 		for {
@@ -156,7 +137,7 @@ func run(addr string, timeout time.Duration, args []string) error {
 			if m.ID == nil {
 				continue
 			}
-			fmt.Println(in.Text())
+			fmt.Println(m.line())
 			if m.OK == nil || !*m.OK {
 				return errors.New("call failed")
 			}
@@ -172,22 +153,21 @@ func run(addr string, timeout time.Duration, args []string) error {
 				return err
 			}
 			if m.Event == args[1] {
-				fmt.Println(in.Text())
+				fmt.Println(m.line())
 				return nil
 			}
 		}
 	case "events":
-		timeout = 0
-		_ = conn.SetReadDeadline(time.Time{})
+		sess.timeout = 0
 		for {
-			if _, err := next(); err != nil {
+			m, err := next()
+			if err != nil {
 				return err
 			}
-			fmt.Println(in.Text())
+			fmt.Println(m.line())
 		}
 	case "authenticator":
-		_ = conn.SetReadDeadline(time.Time{})
-		timeout = 0
+		sess.timeout = 0
 		deny := len(args) > 1 && args[1] == "-deny"
 		if deny {
 			args = args[1:]
@@ -195,10 +175,9 @@ func run(addr string, timeout time.Duration, args []string) error {
 		if len(args) < 2 {
 			return errors.New("authenticator needs a key file")
 		}
-		return authenticate(sender(conn), next, args[1], deny)
+		return authenticate(send, next, args[1], deny)
 	case "card":
-		_ = conn.SetReadDeadline(time.Time{})
-		timeout = 0
+		sess.timeout = 0
 		fs := flag.NewFlagSet("card", flag.ContinueOnError)
 		uid := fs.String("uid", "", "UID in hex: 4, 7 or 10 bytes")
 		historical := fs.String("historical", "", "ATS historical bytes in hex")
@@ -219,36 +198,23 @@ func run(addr string, timeout time.Duration, args []string) error {
 		if *historical != "" {
 			params["historical"] = *historical
 		}
-		return emulateCard(sender(conn), next, script, params)
+		return emulateCard(send, next, script, params)
 	case "install":
-		timeout = max(timeout, installWait)
-		return installUploads(sender(conn), next, inst, uploads, os.Stdout, os.Stderr)
+		sess.timeout = max(timeout, installWait)
+		return installUploads(send, next, inst, uploads, os.Stdout, os.Stderr)
 	case "web":
 		method, params, err := parseWeb(args[1:])
 		if err != nil {
 			return err
 		}
-		return webCall(sender(conn), next, method, params, os.Stdout)
+		return webCall(send, next, method, params, os.Stdout)
 	case "uninstall":
 		params, err := parseUninstall(args[1:])
 		if err != nil {
 			return err
 		}
-		return call(sender(conn), next, "packages.uninstall", params, os.Stdout)
+		return call(send, next, "packages.uninstall", params, os.Stdout)
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
-	}
-}
-
-func sender(conn net.Conn) func(method string, params any) error {
-	id := int64(0)
-	return func(method string, params any) error {
-		id++
-		req, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
-		if err != nil {
-			return err
-		}
-		_, err = conn.Write(append(req, '\n'))
-		return err
 	}
 }

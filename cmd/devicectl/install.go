@@ -2,19 +2,18 @@ package main
 
 import (
 	"archive/zip"
-	"bufio"
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/popcan-app/device/proto"
 )
 
 const (
@@ -114,42 +113,6 @@ func uploadID(i int, path string) string {
 	return id
 }
 
-type uploadReply struct {
-	OK     bool   `json:"ok"`
-	ID     string `json:"id"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
-	Error  *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-func decodeUploadReply(line []byte) (uploadReply, error) {
-	var r uploadReply
-	if len(line) > maxReplyLine {
-		return r, errors.New("upload reply too long")
-	}
-	if err := json.Unmarshal(line, &r); err != nil {
-		return r, errors.New("upload reply is not JSON")
-	}
-	if !r.OK {
-		if r.Error == nil || r.Error.Code == "" {
-			return r, errors.New("upload refused")
-		}
-		return r, fmt.Errorf("upload refused: %s: %s", r.Error.Code, r.Error.Message)
-	}
-	return r, nil
-}
-
-func readReply(in *bufio.Reader) (uploadReply, error) {
-	line, err := in.ReadSlice('\n')
-	if err != nil {
-		return uploadReply{}, fmt.Errorf("upload reply: %w", err)
-	}
-	return decodeUploadReply(line)
-}
-
 func upload(addr, id, path string, progress io.Writer) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -163,32 +126,12 @@ func upload(addr, id, path string, progress io.Writer) error {
 	if st.Size() <= 0 || st.Size() > maxUpload {
 		return fmt.Errorf("%s: size must be 1 byte to 4 GiB", path)
 	}
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	h, _ := json.Marshal(map[string]any{"id": id, "name": filepath.Base(path), "size": st.Size()})
-	if _, err := conn.Write(append(h, '\n')); err != nil {
-		return err
-	}
-	in := bufio.NewReaderSize(conn, maxReplyLine+1)
-	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if _, err := readReply(in); err != nil {
-		return err
-	}
-	_ = conn.SetReadDeadline(time.Time{})
-	sum := sha256.New()
-	if _, err := io.Copy(conn, io.TeeReader(f, sum)); err != nil {
-		return err
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Minute))
-	r, err := readReply(in)
-	if err != nil {
-		return err
-	}
-	if want := hex.EncodeToString(sum.Sum(nil)); r.ID != id || r.Size != st.Size() || r.SHA256 != want {
+	r, err := proto.Upload(context.Background(), dialer(addr), proto.UploadHeader{ID: id, Name: filepath.Base(path), Size: st.Size()}, f)
+	if errors.Is(err, proto.ErrProtocol) {
 		return fmt.Errorf("%s: the device stored something else (id %q, %d bytes, sha256 %s)", path, r.ID, r.Size, r.SHA256)
+	}
+	if err != nil {
+		return fmt.Errorf("upload refused: %w", deviceErr(err))
 	}
 	fmt.Fprintf(progress, "uploaded %s as %s (%d bytes)\n", path, id, r.Size)
 	return nil
