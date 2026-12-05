@@ -61,7 +61,7 @@ RUN set -eux; \
     git clone -q --depth 1 --filter=blob:none --sparse --branch "$AOSP16_TAG" https://android.googlesource.com/platform/hardware/interfaces hardware-interfaces-16; \
     test "$(git -C hardware-interfaces-16 rev-parse HEAD)" = "$INTERFACES16_COMMIT"; \
     git -C hardware-interfaces-16 sparse-checkout set biometrics/fingerprint/aidl biometrics/face/aidl biometrics/common/aidl \
-      keymaster/aidl common/aidl; \
+      keymaster/aidl common/aidl sensors/aidl common/fmq/aidl; \
     git clone -q --depth 1 --filter=blob:none --sparse --branch "$AOSP_TAG" https://android.googlesource.com/platform/system/media media; \
     test "$(git -C media rev-parse HEAD)" = "$MEDIA_COMMIT"; \
     git -C media sparse-checkout set camera private/camera; \
@@ -153,6 +153,15 @@ COPY --from=redroid /system/lib64/libbinder_ndk.so /system/lib64/liblog.so /w/li
 COPY build/camera/include/ /w/src/include/
 COPY build/biometrics/bridge.h build/biometrics/fingerprint.cpp build/biometrics/face.cpp /w/src/
 COPY build/biometrics/build.sh /w/
+RUN sh /w/build.sh
+
+FROM aosp AS sensors-build
+ARG TARGETARCH
+RUN rm -rf hardware-interfaces && mv hardware-interfaces-16 hardware-interfaces
+COPY --from=redroid /system/lib64/libbinder_ndk.so /system/lib64/liblog.so /w/lib/
+COPY build/camera/include/ /w/src/include/
+COPY build/sensors/sensors.cpp /w/src/
+COPY build/sensors/build.sh /w/
 RUN sh /w/build.sh
 
 FROM sdk AS apps-build
@@ -406,6 +415,10 @@ COPY --from=biometrics-build --chown=0:2000 --chmod=755 /out/bin/hw/ /vendor/bin
 COPY --chown=0:0 --chmod=644 build/biometrics/android.hardware.biometrics-popcan.rc /vendor/etc/init/
 COPY --chown=0:0 --chmod=644 build/biometrics/android.hardware.biometrics-popcan.xml /vendor/etc/vintf/manifest/
 COPY --chown=0:0 --chmod=644 build/biometrics/android.hardware.biometrics.xml /vendor/etc/permissions/
+COPY --from=sensors-build --chown=0:2000 --chmod=755 /out/bin/hw/ /vendor/bin/hw/
+COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors-popcan.rc /vendor/etc/init/
+COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors-popcan.xml /vendor/etc/vintf/manifest/
+COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors.xml /vendor/etc/permissions/
 COPY --from=vulkan --chown=0:0 --chmod=644 / /vendor/lib64/hw/
 COPY --from=bluetooth --chown=0:0 --chmod=644 / /vendor/etc/permissions/
 COPY --from=camera --chown=0:0 / /vendor/

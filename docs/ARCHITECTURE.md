@@ -8,6 +8,7 @@ The `Dockerfile` is a chain of stages; what the image embeds (redroid, the emula
 redroid 16.0.0_64only ─┐
 sdk (NDK, build-tools, android.jar, aapt2) ─┬─ camera-build ── camera HAL
                                             ├─ biometrics-build ── fingerprint and face HALs
+                                            ├─ sensors-build ── sensors HAL
                                             ├─ apps-build ── app.popcan.device (platform test key)
                                             ├─ chromium ── Chromium + WebView APKs, guarded
                                             ├─ frida ── frida-server, socket name patched
@@ -33,8 +34,9 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 | Component | Where | Talks to |
 |---|---|---|
 | popcan-init | `/popcan-init` | Linux only, before Android |
-| Popcan system app | `/system/priv-app/PopcanDevice` | framework APIs, `@popcan.device`, `@popcan.camera.feed`, `@popcan.microphone` (clients), `@popcan.biometrics.*`, `@popcan.camera` (HALs) |
+| Popcan system app | `/system/priv-app/PopcanDevice` | framework APIs, `@popcan.device`, `@popcan.camera.feed`, `@popcan.microphone` (clients), `@popcan.biometrics.*`, `@popcan.sensors`, `@popcan.camera` (HALs) |
 | Fingerprint and face HALs | `/vendor/bin/hw/android.hardware.biometrics.*-service.popcan` | framework over binder, the system app over their sockets |
+| Sensors HAL | `/vendor/bin/hw/android.hardware.sensors-service.popcan` | the framework's event FMQ, the system app over `@popcan.sensors` |
 | Camera HAL | `/vendor/bin/hw/android.hardware.camera.provider-popcan` (back and front) | frames from the system app over `@popcan.camera` |
 | Frida | `/vendor/bin/pcinstrd` (relay), `/system/bin/pcinstr` (frida-server; in `/system` so the linker gives it the system namespace its Java bridge needs) in its own network namespace | clients over `/dev/socket/pcinstr/control`, zygote's children over `@/pcinstr-zygote-*` |
 | Wi-Fi | `/vendor/bin/popcan-wifi.sh`, hostapd, dnsmasq, nft in `/vendor/popcan-net` | the kernel's `mac80211_hwsim` |
@@ -44,7 +46,7 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 
 - The control socket accepts root, shell and system peers only; anything else is closed before a byte is read. Whoever reaches adb already controls the device, so the socket adds no capability.
 - The camera feed and microphone sockets follow the same rule; `@popcan.camera` accepts only cameraserver (the HAL) and root. Frames and audio from the portal are decoded by the system app, so a malformed stream can at worst fail its decoder or drop the feed.
-- Everything an app supplies (editor hints, labels, package names in `ime.start`, prompts, email, SMS and dial requests with their attachments) is untrusted display text for the portal (RULES SEC-2).
+- Everything an app supplies (editor hints, labels, package names in `ime.start`, prompts, email, SMS and dial requests with their attachments, UI tree text) is untrusted display text for the portal (RULES SEC-2).
 - Identity values come from the operator and are validated before they reach a build.prop: no line breaks, restricted codenames, well-formed MACs.
 - CA certificates come from the operator like the identity: only CA certificates pass popcan-init, and they are trusted for that boot only. Whoever sets them can intercept the device's TLS, which is their purpose.
 - Frida runs as root and can instrument any process. Its control socket is a filesystem socket owned by root, mode 0600, in a 0700 directory, reached with `adb forward`; frida-server itself listens only inside a network namespace of its own, so apps can neither list nor connect to it. The one socket left in the device's namespace is the zygote report socket, which carries a pid and a process name and gives no control.

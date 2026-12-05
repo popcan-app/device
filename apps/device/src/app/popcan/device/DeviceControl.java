@@ -1,0 +1,334 @@
+package app.popcan.device;
+
+import android.app.AlarmManager;
+import android.app.UiModeManager;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.location.Location;
+import android.location.LocationManager;
+import android.location.provider.ProviderProperties;
+import android.net.ConnectivityManager;
+import android.net.wifi.WifiManager;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.LocaleList;
+import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
+import android.os.Process;
+import android.os.ResultReceiver;
+import android.os.SystemClock;
+import android.os.UserHandle;
+import android.provider.Settings;
+import android.util.Log;
+import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.TimeZone;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.json.JSONObject;
+
+final class DeviceControl {
+    private static final String[] PROVIDERS = {LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.FUSED_PROVIDER};
+    private static final String THEME = "theme_customization_overlay_packages";
+    private static final String[] STYLES = {"TONAL_SPOT", "VIBRANT", "EXPRESSIVE", "SPRITZ", "RAINBOW", "FRUIT_SALAD", "CONTENT", "MONOCHROMATIC", "NEUTRAL"};
+
+    private static Handler handler;
+    private static JSONObject location;
+    private static JSONObject battery = new JSONObject();
+    private static final Runnable repeat = DeviceControl::repeatLocation;
+
+    private DeviceControl() {}
+
+    static void start(Context c) {
+        HandlerThread t = new HandlerThread("popcan-control");
+        t.start();
+        handler = new Handler(t.getLooper());
+    }
+
+    static JSONObject state(Context c) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        JSONObject s = new JSONObject();
+        synchronized (DeviceControl.class) {
+            s.put("location", location == null ? JSONObject.NULL : new JSONObject(location.toString()));
+            s.put("battery", new JSONObject(battery.toString()));
+        }
+        boolean auto = Settings.System.getInt(cr, Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
+        s.put("rotation", auto ? "auto" : Settings.System.getInt(cr, Settings.System.USER_ROTATION, 0));
+        s.put("locales", c.getResources().getConfiguration().getLocales().toLanguageTags());
+        s.put("timezone", TimeZone.getDefault().getID());
+        s.put("hour24", "24".equals(Settings.System.getString(cr, Settings.System.TIME_12_24)));
+        s.put("dark", c.getSystemService(UiModeManager.class).getNightMode() == UiModeManager.MODE_NIGHT_YES);
+        String theme = Settings.Secure.getString(cr, THEME);
+        JSONObject t = theme == null || theme.isEmpty() ? new JSONObject() : new JSONObject(theme);
+        s.put("accent", t.has("android.theme.customization.system_palette") ? "#" + t.optString("android.theme.customization.system_palette") : JSONObject.NULL);
+        s.put("style", t.optString("android.theme.customization.theme_style", "TONAL_SPOT"));
+        s.put("airplane", Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) == 1);
+        s.put("wifi", c.getSystemService(WifiManager.class).isWifiEnabled());
+        return s;
+    }
+
+    static JSONObject setLocation(Context c, JSONObject p) throws Exception {
+        double lat = p.optDouble("latitude", Double.NaN), lon = p.optDouble("longitude", Double.NaN);
+        if (!(lat >= -90 && lat <= 90) || !(lon >= -180 && lon <= 180)) {
+            throw new Server.Failure("bad_params", "latitude -90 to 90 and longitude -180 to 180");
+        }
+        JSONObject l = new JSONObject().put("latitude", lat).put("longitude", lon).put("accuracy", p.optDouble("accuracy", 5));
+        for (String k : new String[] {"altitude", "speed", "bearing"}) if (p.has(k)) l.put(k, p.getDouble(k));
+        LocationManager lm = c.getSystemService(LocationManager.class);
+        synchronized (DeviceControl.class) {
+            if (location == null) {
+                allowMock(c);
+                for (String name : PROVIDERS) {
+                    try {
+                        lm.removeTestProvider(name);
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                    lm.addTestProvider(name, new ProviderProperties.Builder().setAccuracy(ProviderProperties.ACCURACY_FINE)
+                            .setPowerUsage(ProviderProperties.POWER_USAGE_LOW).build());
+                    lm.setTestProviderEnabled(name, true);
+                }
+            }
+            location = l;
+            push(lm);
+        }
+        handler.removeCallbacks(repeat);
+        handler.postDelayed(repeat, 1000);
+        return l;
+    }
+
+    static JSONObject clearLocation(Context c) {
+        handler.removeCallbacks(repeat);
+        LocationManager lm = c.getSystemService(LocationManager.class);
+        synchronized (DeviceControl.class) {
+            location = null;
+            for (String name : PROVIDERS) {
+                try {
+                    lm.removeTestProvider(name);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        return new JSONObject();
+    }
+
+    private static void repeatLocation() {
+        App a = App.instance;
+        if (a == null) return;
+        synchronized (DeviceControl.class) {
+            if (location == null) return;
+            try {
+                push(a.getSystemService(LocationManager.class));
+            } catch (Exception e) {
+                Log.w(App.TAG, "location: " + e);
+            }
+        }
+        handler.postDelayed(repeat, 1000);
+    }
+
+    private static void push(LocationManager lm) throws Exception {
+        for (String name : PROVIDERS) {
+            Location l = new Location(name);
+            l.setLatitude(location.getDouble("latitude"));
+            l.setLongitude(location.getDouble("longitude"));
+            l.setAccuracy((float) location.getDouble("accuracy"));
+            if (location.has("altitude")) l.setAltitude(location.getDouble("altitude"));
+            if (location.has("speed")) l.setSpeed((float) location.getDouble("speed"));
+            if (location.has("bearing")) l.setBearing((float) location.getDouble("bearing"));
+            l.setTime(System.currentTimeMillis());
+            l.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+            lm.setTestProviderLocation(name, l);
+        }
+    }
+
+    private static void allowMock(Context c) throws Exception {
+        Object ops = c.getSystemService(Context.APP_OPS_SERVICE);
+        ops.getClass().getMethod("setMode", String.class, int.class, String.class, int.class)
+                .invoke(ops, "android:mock_location", Process.myUid(), c.getPackageName(), 0);
+        LocationManager lm = c.getSystemService(LocationManager.class);
+        if (!lm.isLocationEnabled()) {
+            LocationManager.class.getMethod("setLocationEnabledForUser", boolean.class, UserHandle.class)
+                    .invoke(lm, true, Process.myUserHandle());
+        }
+    }
+
+    static JSONObject setRotation(Context c, JSONObject p) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        Object r = p.opt("rotation");
+        if ("auto".equals(r)) {
+            Settings.System.putInt(cr, Settings.System.ACCELEROMETER_ROTATION, 1);
+        } else if (r instanceof Number && ((Number) r).intValue() >= 0 && ((Number) r).intValue() <= 3) {
+            Settings.System.putInt(cr, Settings.System.ACCELEROMETER_ROTATION, 0);
+            Settings.System.putInt(cr, Settings.System.USER_ROTATION, ((Number) r).intValue());
+        } else {
+            throw new Server.Failure("bad_params", "rotation: 0, 1, 2, 3 (quarter turns) or \"auto\"");
+        }
+        return new JSONObject();
+    }
+
+    static JSONObject setBattery(Context c, JSONObject p) throws Exception {
+        if (p.has("level")) {
+            int level = p.getInt("level");
+            if (level < 0 || level > 100) throw new Server.Failure("bad_params", "level 0 to 100");
+            shell("battery", "set", "level", String.valueOf(level));
+        }
+        if (p.has("plugged")) {
+            String plugged = p.getString("plugged");
+            switch (plugged) {
+                case "none":
+                    shell("battery", "unplug");
+                    break;
+                case "ac":
+                case "usb":
+                case "wireless":
+                    for (String k : new String[] {"ac", "usb", "wireless"}) shell("battery", "set", k, k.equals(plugged) ? "1" : "0");
+                    break;
+                default:
+                    throw new Server.Failure("bad_params", "plugged: none, ac, usb or wireless");
+            }
+        }
+        if (p.has("charging") || p.has("plugged")) {
+            boolean charging = p.has("charging") ? p.getBoolean("charging") : !"none".equals(p.getString("plugged"));
+            shell("battery", "set", "status", charging ? "2" : "3");
+        }
+        if (p.has("powerSave")) {
+            PowerManager pm = c.getSystemService(PowerManager.class);
+            boolean ok = (boolean) PowerManager.class.getMethod("setPowerSaveModeEnabled", boolean.class).invoke(pm, p.getBoolean("powerSave"));
+            if (!ok) throw new Server.Failure("rejected", "battery saver refused the change (it stays off while plugged in)");
+        }
+        synchronized (DeviceControl.class) {
+            for (String k : new String[] {"level", "plugged", "charging", "powerSave"}) if (p.has(k)) battery.put(k, p.get(k));
+        }
+        return new JSONObject();
+    }
+
+    static JSONObject resetBattery(Context c) throws Exception {
+        shell("battery", "reset");
+        PowerManager.class.getMethod("setPowerSaveModeEnabled", boolean.class).invoke(c.getSystemService(PowerManager.class), false);
+        synchronized (DeviceControl.class) {
+            battery = new JSONObject();
+        }
+        return new JSONObject();
+    }
+
+    static JSONObject setLocale(JSONObject p) throws Exception {
+        String tags = Limits.text(p, "locales");
+        LocaleList l = LocaleList.forLanguageTags(tags);
+        if (l.isEmpty() || l.get(0).getLanguage().isEmpty()) throw new Server.Failure("bad_params", "locales: BCP 47 tags, comma-separated");
+        Class.forName("com.android.internal.app.LocalePicker").getMethod("updateLocales", LocaleList.class).invoke(null, l);
+        return new JSONObject().put("locales", l.toLanguageTags());
+    }
+
+    static JSONObject setTime(Context c, JSONObject p) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        if (p.has("timezone")) {
+            String id = Limits.text(p, "timezone");
+            if (!java.util.Arrays.asList(TimeZone.getAvailableIDs()).contains(id)) throw new Server.Failure("bad_params", "unknown time zone " + id);
+            Settings.Global.putInt(cr, Settings.Global.AUTO_TIME_ZONE, 0);
+            c.getSystemService(AlarmManager.class).setTimeZone(id);
+        }
+        if (p.has("hour24")) {
+            Settings.System.putString(cr, Settings.System.TIME_12_24, p.getBoolean("hour24") ? "24" : "12");
+        }
+        return new JSONObject();
+    }
+
+    static JSONObject setTheme(Context c, JSONObject p) throws Exception {
+        if (p.has("dark")) {
+            c.getSystemService(UiModeManager.class).setNightMode(p.getBoolean("dark") ? UiModeManager.MODE_NIGHT_YES : UiModeManager.MODE_NIGHT_NO);
+        }
+        if (p.has("accent") || p.has("style")) {
+            ContentResolver cr = c.getContentResolver();
+            String old = Settings.Secure.getString(cr, THEME);
+            JSONObject t = old == null || old.isEmpty() ? new JSONObject() : new JSONObject(old);
+            if (p.has("accent")) {
+                if (p.isNull("accent")) {
+                    t.remove("android.theme.customization.system_palette");
+                    t.remove("android.theme.customization.accent_color");
+                    t.put("android.theme.customization.color_source", "home_wallpaper");
+                } else {
+                    String a = p.getString("accent");
+                    if (!a.matches("#[0-9A-Fa-f]{6}")) throw new Server.Failure("bad_params", "accent: #RRGGBB or null");
+                    t.put("android.theme.customization.system_palette", a.substring(1).toUpperCase());
+                    t.put("android.theme.customization.accent_color", a.substring(1).toUpperCase());
+                    t.put("android.theme.customization.color_source", "preset");
+                }
+            }
+            if (p.has("style")) {
+                String s = p.getString("style");
+                if (!java.util.Arrays.asList(STYLES).contains(s)) throw new Server.Failure("bad_params", "style: " + String.join(", ", STYLES));
+                t.put("android.theme.customization.theme_style", s);
+            }
+            t.put("_applied_timestamp", System.currentTimeMillis());
+            Settings.Secure.putString(cr, THEME, t.toString());
+        }
+        return new JSONObject();
+    }
+
+    static JSONObject setNetwork(Context c, JSONObject p) throws Exception {
+        if (p.has("airplane")) {
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            ConnectivityManager.class.getMethod("setAirplaneMode", boolean.class).invoke(cm, p.getBoolean("airplane"));
+        }
+        if (p.has("wifi")) {
+            WifiManager wm = c.getSystemService(WifiManager.class);
+            boolean on = p.getBoolean("wifi");
+            if (!wm.setWifiEnabled(on)) throw new Server.Failure("rejected", "Wi-Fi refused the change");
+            if (on) handler.post(() -> join(wm, 20));
+        }
+        return new JSONObject();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void join(WifiManager wm, int tries) {
+        if (wm.getConnectionInfo() != null && wm.getConnectionInfo().getNetworkId() >= 0) return;
+        if (!wm.isWifiEnabled()) {
+            if (tries > 0) handler.postDelayed(() -> join(wm, tries - 1), 500);
+            return;
+        }
+        try {
+            for (android.net.wifi.WifiConfiguration n : wm.getConfiguredNetworks()) {
+                Class<?> listener = Class.forName("android.net.wifi.WifiManager$ActionListener");
+                WifiManager.class.getMethod("connect", int.class, listener).invoke(wm, n.networkId, null);
+                return;
+            }
+        } catch (Exception e) {
+            Log.w(App.TAG, "wifi join: " + e);
+        }
+    }
+
+    static String shell(String service, String... args) throws Exception {
+        IBinder b = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, service);
+        if (b == null) throw new Server.Failure("unavailable", "no " + service + " service");
+        ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+        ParcelFileDescriptor in = ParcelFileDescriptor.open(new File("/dev/null"), ParcelFileDescriptor.MODE_READ_ONLY);
+        CountDownLatch done = new CountDownLatch(1);
+        int[] code = {-1};
+        ResultReceiver rr = new ResultReceiver(null) {
+            @Override
+            protected void onReceiveResult(int result, android.os.Bundle data) {
+                code[0] = result;
+                done.countDown();
+            }
+        };
+        try {
+            IBinder.class.getMethod("shellCommand", FileDescriptor.class, FileDescriptor.class, FileDescriptor.class, String[].class,
+                    Class.forName("android.os.ShellCallback"), ResultReceiver.class)
+                    .invoke(b, in.getFileDescriptor(), pipe[1].getFileDescriptor(), pipe[1].getFileDescriptor(), args, null, rr);
+        } finally {
+            pipe[1].close();
+            in.close();
+        }
+        String out;
+        try (FileInputStream f = new FileInputStream(pipe[0].getFileDescriptor())) {
+            out = new String(f.readAllBytes(), StandardCharsets.UTF_8).trim();
+        } finally {
+            pipe[0].close();
+        }
+        done.await(5, TimeUnit.SECONDS);
+        if (code[0] != 0) throw new Server.Failure("rejected", service + " " + String.join(" ", args) + ": " + out);
+        return out;
+    }
+}

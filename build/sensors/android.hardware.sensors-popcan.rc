@@ -1,0 +1,5 @@
+service vendor.sensors-popcan /vendor/bin/hw/android.hardware.sensors-service.popcan
+    interface aidl android.hardware.sensors.ISensors/default
+    class hal
+    user system
+    group system

@@ -10,6 +10,8 @@ What it adds to redroid:
 - **Notifications in the portal**: every notification is forwarded with its texts, icons and actions; the portal opens, answers (inline reply), dismisses or snoozes it, and the device's shade and heads-up stay off.
 - **Email, SMS and calls handed to the portal**: `mailto:`, `sms:` and `tel:` requests from apps and links arrive in the portal with recipients, subject, body and attachments, and the portal's answer goes back to an app that waits for one; the device has no mail, messaging or dialer app of its own.
 - **Camera and microphone from the portal**: a back and a front camera show the portal's stream (JPEG frames, raw I420 or H.264) or a still picture, and every recording hears the portal's audio; events say when an app opens a camera or starts recording, so the portal streams only then.
+- **Sensors, location and settings from the portal**: an accelerometer, magnetometer, gyroscope, light, barometer, proximity and step counter whose readings the portal sets (Android fuses rotation and orientation from them), a location reported by every provider, and the screen rotation, battery, languages, time zone, 12/24-hour clock, dark theme, Material You accent, airplane mode and Wi-Fi, all over the control socket.
+- **One UI tree for native screens and the web**: the accessibility tree of every window and display, with WebView and Chromium pages in it, found by role and name and acted on by element (click, text, scroll into view) with waiting for a settled element on the device, plus `ui.changed` events; no adb or uiautomator process.
 - **Virtual displays with parallel input**: the portal creates extra screens, launches an app on each and drives them at once with taps, swipes, multi-touch gestures and keys, each display with its own focus and input queue.
 - **Root certificates from the operator**: CAs in `POPCAN_CA_CERTS` are trusted by apps and Chromium for that boot, with no "network may be monitored" notification (see [Certificates](#certificates)).
 - **Frida from boot, for root only**: frida-server runs from the first boot under another name, behind a socket only adb reaches (see [Frida](#frida)).
@@ -114,6 +116,10 @@ On 2026-12-04 the arm64 image was built and booted in a Lima VM (Ubuntu, kernel 
 
 - Always on: on a fresh volume `screen_off_timeout` is 2147483647, `stay_on_while_plugged_in` 7, `screensaver_enabled` 0 and `locksettings get-disabled` true; after power off and on the device is `Awake` with no keyguard. Every volume stream sits at its maximum (music 15/15, ring 7/7, …); volume down, mute and `cmd media_session volume --set 2` are undone within a second, and setting a 15 s timeout is put back to the maximum.
 
+- Sensors: `dumpsys sensorservice` lists accelerometer, magnetic field, gyroscope, light, pressure, proximity and step counter plus the rotation, gravity and linear-acceleration sensors Android fuses from them; the probe app reads values set with `sensors.set` (a wrong value count is refused), and `sensors.active` reports each registration and its period. With `device.rotation` on `auto`, an accelerometer turned on its side rotates the display to 90° and back.
+- Device settings: `dumpsys battery` shows level 15 unplugged after `device.battery`; `device.locale` and `device.time` set `ru-RU,en-US`, Europe/Berlin and 12-hour time; `device.theme` turns on night mode and SystemUI applies a VIBRANT `#FF5722` palette through fabricated overlays.
+- UI tree: in the probe app `ui.find {role:"textbox", name:"Message"}` finds the field and `ui.act … setText` fills it in about 120 ms; in Chromium, on a local test page, the same calls find the email field and the "Войти" button by role and name (HTML ids as `id`), fill and click them, `ui.wait` sees the button's new text, and `ui.scrollTo` reaches item 150 of 200 in two scrolls. The marker service is in the enabled list only while that happens and is gone 15 seconds later; `ui.changed` arrives for window and content changes.
+
 Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, same stages with x86_64 artifacts), Bluetooth (off on arm64, DECISIONS 11), GPU rendering, camera frames reaching an app (see Known limits).
 
 ## Known limits
@@ -122,6 +128,7 @@ Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, sam
 - Keys bound to biometric authentication (`CryptoObject`) don't work: the fake HALs' tokens are not signed for KeyMint.
 - Platform and system app are signed with AOSP's public test keys.
 - No hardware video encoders.
+- In the UI tree, a web checkbox named only by a wrapping `<label>` has no name (Chromium exposes no label for it); select it by `id` or by its label's text node.
 - Camera frames need a gralloc that allocates YUV 4:2:0 and BLOB buffers. With software rendering (`androidboot.redroid_gpu_mode=guest`) redroid's `gralloc.redroid` allocates only RGBA and YV12, so an app opens a camera (and `camera.opened` is raised) but gets no frames and can't take a JPEG. Host GPU mode uses minigbm, which allocates both. Pointing guest mode's gralloc at a `vgem` render node instead broke SurfaceFlinger's EGL setup.
 
 ## Versions

@@ -3,7 +3,7 @@
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
 biometric sensors, recents, the app list, the system contacts and
-calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone. `cmd/devicectl` is a reference client.
+calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone, sensors, location and device settings, and the UI tree of native screens and web pages alike. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -22,7 +22,7 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -102,6 +102,25 @@ may change.
 | `camera.clear` | `{camera?="both"}` | removes the still picture; without a stream the camera shows color bars |
 | `camera.status` | | `{cameras:[{camera, open, width?, height?, fps?, source:"stream"\|"image"\|"none"}]}` |
 | `microphone.status` | | `{available, streaming, recording, packages}` |
+| `sensors.list` | | `{sensors:[{sensor, active, periodUs, values}]}` |
+| `sensors.set` | `{sensor, values}` | the sensor's current reading |
+| `location.set` | `{latitude, longitude, accuracy?=5, altitude?, speed?, bearing?}` | the location every provider reports, once a second |
+| `location.clear` | | removes the test providers |
+| `device.state` | | `DeviceState` |
+| `device.rotation` | `{rotation: 0\|1\|2\|3\|"auto"}` | quarter turns from portrait, locked; `auto` follows the accelerometer |
+| `device.battery` | `{level?, plugged?="none"\|"ac"\|"usb"\|"wireless", charging?, powerSave?}` | |
+| `device.batteryReset` | | the real battery state again, battery saver off |
+| `device.locale` | `{locales}` | BCP 47 tags in order, comma-separated (`ru-RU,en-US`) |
+| `device.time` | `{timezone?, hour24?}` | an IANA zone; automatic time zone goes off |
+| `device.theme` | `{dark?, accent?="#RRGGBB"\|null, style?}` | |
+| `device.network` | `{airplane?, wifi?}` | |
+| `ui.tree` | `{display?, compact?=false}` | `{windows:[Window], truncated}`: every window of every display (or one) with its nodes |
+| `ui.find` | `Selector & {limit?=20}` | `{matches:[Node]}` |
+| `ui.act` | `(Selector \| {ref}) & {action?="click", value?, timeoutMs?=5000}` | `{ref, via:"accessibility"\|"tap"}` |
+| `ui.wait` | `Selector & {gone?=false, timeoutMs?=5000}` | `{match?}` |
+| `ui.scrollTo` | `Selector & {container?, maxScrolls?=20}` | `{match, scrolls}` |
+| `ui.watch` | `{on?=true}` | `{watching}`: `ui.changed` events while on |
+| `ui.views` | | `{text}`: the focused activity's View hierarchy (`dumpsys activity top`) |
 | `input.tap` | `{display?=0, x, y, ms?=50, wait?=true}` | |
 | `input.swipe` | `{display?=0, x1, y1, x2, y2, ms?=300, wait?=true}` | |
 | `input.touch` | `{display?=0, events:[{type:"down"\|"move"\|"up"\|"cancel", pointers:[{id, x, y}], pointer?, delayMs?}], wait?=true}` | any gesture, up to 10 pointers |
@@ -134,6 +153,8 @@ as the current input method; otherwise they fail with `no_editor`.
 | `camera.closed` | `{camera}` |
 | `microphone.started` | `{packages}`: something records (again with the new list when it changes) |
 | `microphone.stopped` | `{}`: nothing records any more |
+| `sensors.active` | `{sensor, active, periodUs}`: an app started or stopped listening, or changed its rate |
+| `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: at most one per 300 ms, while `ui.watch` is on |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
@@ -412,3 +433,127 @@ Every recording is captured, whatever its source (`MIC`, `CAMCORDER`,
 `VOICE_RECOGNITION`, `VOICE_COMMUNICATION`, `UNPROCESSED`, …), from Java,
 native code and WebView alike. `microphone.started` carries the packages
 that record, so the portal can start sending only then.
+
+## Sensors
+
+The image's sensors HAL (`android.hardware.sensors` V3) has an accelerometer,
+magnetometer, gyroscope, light, barometer, proximity and step counter, all
+reading what the portal last set. Android fuses the first three into
+gravity, linear acceleration, rotation vector, game rotation vector and
+orientation, so compasses, tilt games and auto-rotation work from them.
+
+| `sensor` | `values` | Unit | At boot |
+|---|---|---|---|
+| `accelerometer` | x, y, z | m/s², gravity included | 0, 9.81, 0 (upright, portrait) |
+| `magnetic_field` | x, y, z | µT | 0, 22, -40 |
+| `gyroscope` | x, y, z | rad/s | 0, 0, 0 |
+| `light` | lux | lx | 300 |
+| `pressure` | hPa | hPa | 1013.25 |
+| `proximity` | distance | cm, 0 near, 5 far | 5 |
+| `step_counter` | steps since boot | | 0 |
+
+Axes are Android's: x to the right of the screen, y up, z out of it. The
+accelerometer, magnetometer, gyroscope and barometer report continuously at
+the rate the app asked for (100 Hz at most) and the others on change. A
+gesture is a series of `sensors.set` calls: a shake is a few accelerometer
+readings alternating ±15 m/s² on x, face down is `0, 0, -9.81`, a hand near
+the screen is proximity `0`. `sensors.active` says which sensors an app
+listens to, so the portal can stream a phone's motion only then.
+
+## Location
+
+`location.set` adds test providers for `gps`, `network` and `fused`,
+enables location if it is off, and reports the point on all three once a
+second until `location.clear`; call it again to move (a route is a series of
+calls with `speed` and `bearing`). Apps see ordinary fixes (`isMock()` is
+true for an app that checks).
+
+## Device settings
+
+`DeviceState`:
+
+```json
+{"location":{"latitude":52.52,"longitude":13.405,"accuracy":5},"battery":{"level":15,"plugged":"none"},"rotation":"auto",
+ "locales":"ru-RU,en-US","timezone":"Europe/Berlin","hour24":true,"dark":false,"accent":"#6750A4","style":"TONAL_SPOT",
+ "airplane":false,"wifi":true}
+```
+
+- `device.battery` overrides what the battery service reports, the way
+  `cmd battery set` does: `level`, which charger is `plugged`, whether it is
+  `charging`; `powerSave` turns battery saver on or off. It stays until
+  `device.batteryReset` or a restart.
+- `device.theme`: `dark` is the system dark theme. `accent` is the seed of
+  the Material You palette that SystemUI builds and gives to the system and
+  to apps with dynamic colors; `null` takes it from the wallpaper again.
+  `style` is one of `TONAL_SPOT`, `VIBRANT`, `EXPRESSIVE`, `SPRITZ`,
+  `RAINBOW`, `FRUIT_SALAD`, `CONTENT`, `MONOCHROMATIC`, `NEUTRAL`.
+- `device.time` can't move the clock: the container has no `CAP_SYS_TIME`,
+  and the clock is the host's.
+- `device.network` with `wifi: true` joins the simulated access point
+  again.
+
+## UI tree
+
+The system app reads screens through Android's accessibility tree, the
+one UiAutomator, Appium and Maestro read, connected the way `uiautomator`
+connects (a `UiAutomation` client, not an accessibility service in the
+enabled list). It connects on the first `ui.*` call and disconnects after
+15 seconds without one, unless `ui.watch` is on. Chromium and WebView
+build the page's tree only while an accessibility service is enabled, so
+when a call meets an empty web view the app also enables its own empty
+service (`app.popcan.device/.WebAccessibility`) and waits for the page;
+it is removed from the enabled list when the client disconnects. From
+then on the page is in the same tree, so one selector finds a native
+button and a web button alike.
+
+`Node`:
+
+```json
+{"ref":"w42:0.1.3","role":"button","class":"android.widget.Button","name":"Войти","text":"Войти","id":"go",
+ "package":"org.chromium.chrome","bounds":[96,640,984,768],"clickable":true}
+```
+
+- `ref` is the window id and the child path from its root. It stays valid
+  while the window's structure does; when it doesn't, calls fail with
+  `not_found` and the element has to be found again.
+- `role` is `button`, `textbox`, `checkbox`, `radio`, `switch`, `combobox`,
+  `option`, `slider`, `progressbar`, `image`, `text`, `heading`, `link`,
+  `list`, `document`, `group`, …: from Chromium's role for web content,
+  from the class for native views.
+- `name` is the accessible name: content description, else (for an editable field) the hint, else the text of the label that names it, else text, else hint; a field keeps its name when its value changes.
+  `id` is the view's resource id (`app:id/login`) or the HTML `id`.
+- Optional fields appear when they say something: `desc`, `hint`,
+  `checked` (checkable nodes), `enabled:false`, `focused`, `selected`,
+  `scrollable`, `editable`, `password`, `longClickable`, `visible:false`.
+- `compact` drops nodes with no text, description, id or action and lifts
+  their children; `children` nest. A tree stops at 5000 nodes
+  (`truncated`).
+
+`Window`: `{windowId, display, type, layer, bounds, title?, package?,
+focused?, active?, nodes}`, `type` is `application`, `input_method`,
+`system`, `accessibility_overlay`, `divider` or `magnification_overlay`.
+
+`Selector`: any of `role`, `name`, `text`, `desc`, `id` (full or the part
+after `:id/`), `class`, `package`, plus `clickable`, `checked`, `editable`,
+`display`, `index` (the n-th match, from 0), `exact` (whole and
+case-sensitive text instead of a case-insensitive substring) and
+`visibleOnly` (default true). Prefer `role` and `name`: they survive
+layout, id and class changes, the way Playwright's `getByRole` does.
+
+`ui.act` with a selector waits up to `timeoutMs` for a match that is
+visible, enabled and whose bounds stayed the same for 100 ms, then acts:
+
+| `action` | |
+|---|---|
+| `click`, `longClick` | the accessibility action on the node or its nearest clickable ancestor; a tap at the node's center when none takes it (`via:"tap"`) |
+| `tap` | a tap at the node's center |
+| `setText`, `clear` | replaces the field's text with `value` |
+| `focus`, `showOnScreen`, `scrollForward`, `scrollBackward` | |
+
+`ui.scrollTo` scrolls `container` (a `ref`), or the largest visible
+scrollable node of the application windows, forward until a match is on
+screen; lists and pages only hold the rows near the visible ones.
+
+Where the tree says nothing (canvas, games, Flutter without semantics),
+`display.screenshot` and coordinates remain. Screen text is the app's and
+untrusted.
