@@ -43,6 +43,9 @@ const (
 	FeatureMitmWindows     = "mitmWindows"
 	FeatureCACerts         = "caCerts"
 	FeatureWeb             = "web"
+	FeaturePeerUID         = "peerUid"
+	FeatureIsolationNets   = "isolationSubnets"
+	FeatureBrowserClosed   = "browserClosed"
 )
 
 var Features = []string{
@@ -52,6 +55,7 @@ var Features = []string{
 	FeatureSystemPackages, FeatureSignatures, FeatureNFC, FeatureClipboard, FeatureIsolation, FeatureScreenshots,
 	FeatureLaunchURI, FeatureUIWatchDisplays, FeatureScreen, FeatureFiles, FeatureLogs, FeatureAppData,
 	FeatureAppsControl, FeatureAnimations, FeatureMitmWindows, FeatureCACerts, FeatureWeb,
+	FeaturePeerUID, FeatureIsolationNets, FeatureBrowserClosed,
 }
 
 type Image struct {
