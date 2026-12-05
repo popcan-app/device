@@ -42,7 +42,7 @@ request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call), `timeout`, `nothing_pending`, `hal_unavailable`,
 `enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, contacts and
-calendar before the user is unlocked), `helper_unavailable` (popcan-net is not connected), `unsupported` (the kernel can't steer), `internal`. Messages are for logs only and
+calendar before the user is unlocked, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected), `unsupported` (the kernel can't steer), `internal`. Messages are for logs only and
 may change.
 
 ## Methods
@@ -118,6 +118,14 @@ may change.
 | `device.time` | `{timezone?, hour24?}` | an IANA zone; automatic time zone goes off |
 | `device.theme` | `{dark?, accent?="#RRGGBB"\|null, style?}` | |
 | `device.network` | `{airplane?, wifi?}` | |
+| `nfc.state` | | `{available, enabled, rf, polling, listening, remote, hce}`: see [NFC](#nfc) |
+| `nfc.enable` | `{on}` | `{enabled}`: turns Android's NFC on or off |
+| `nfc.tag` | `{type: 2\|4, chip?="ntag216"\|"ntag215"\|"ntag213", uid?, records?\|ndef?\|memory?, readOnly?=false}` | `{id}`: an NDEF tag held to the phone |
+| `nfc.card` | `{uid?, atqa?, sak?="20", ats?\|historical?, timeoutMs?=5000}` | `{id}`: an ISO-DEP card whose APDUs the portal answers |
+| `nfc.respond` | `{id, seq, data}` | answers `nfc.apdu` `seq` with a response APDU (base64, status word included) |
+| `nfc.reader` | | `{id, listening}`: a reader held to the phone, for apps' host card emulation |
+| `nfc.transceive` | `{id?, data, timeoutMs?=5000}` | `{seq, data}`: sends a command APDU to the phone and returns its response |
+| `nfc.remove` | `{id?}` | takes the tag, card or reader away |
 | `ui.tree` | `{display?, compact?=false}` | `{windows:[Window], truncated}`: every window of every display (or one) with its nodes |
 | `ui.find` | `Selector & {limit?=20}` | `{matches:[Node]}` |
 | `ui.act` | `(Selector \| {ref}) & {action?="click", value?, timeoutMs?=5000}` | `{ref, via:"accessibility"\|"tap"}` |
@@ -170,6 +178,12 @@ as the current input method; otherwise they fail with `no_editor`.
 | `net.changed` | `NetState`: after any change, including package installs |
 | `net.uids` | `{added:[{uid, packages, sharedUserId?}], removed:[uid]}`: apps installed, replaced or removed |
 | `net.helper` | `{connected}`: popcan-net (dis)connected |
+| `nfc.state` | `{enabled, polling, listening}`: NFC turned on or off, or Android changed what it polls for and listens as |
+| `nfc.activated` | `{id, kind:"tag"\|"card"\|"reader"}`: Android selected it |
+| `nfc.deactivated` | `{id, kind, type, reason}`: Android let it go; it stays in the field and is selected again |
+| `nfc.removed` | `{id, kind, reason:"portal"\|"replaced"\|"timeout"\|"hal"}` |
+| `nfc.apdu` | `{id, seq, data}`: a command APDU for the card; answer with `nfc.respond` |
+| `nfc.tag.written` | `{id, ndef, records}`: an app wrote the tag's NDEF message |
 | `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: at most one per 300 ms, while `ui.watch` is on |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 

@@ -34,9 +34,10 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 | Component | Where | Talks to |
 |---|---|---|
 | popcan-init | `/popcan-init` | Linux only, before Android |
-| Popcan system app | `/system/priv-app/PopcanDevice` | framework APIs, `@popcan.device`, `@popcan.camera.feed`, `@popcan.microphone` (clients), `@popcan.biometrics.*`, `@popcan.sensors`, `@popcan.camera` (HALs), `@popcan.net` (popcan-net) |
+| Popcan system app | `/system/priv-app/PopcanDevice` | framework APIs, `@popcan.device`, `@popcan.camera.feed`, `@popcan.microphone` (clients), `@popcan.biometrics.*`, `@popcan.sensors`, `@popcan.camera`, `@popcan.nfc` (HALs), `@popcan.net` (popcan-net) |
 | Fingerprint and face HALs | `/vendor/bin/hw/android.hardware.biometrics.*-service.popcan` | framework over binder, the system app over their sockets |
 | Sensors HAL | `/vendor/bin/hw/android.hardware.sensors-service.popcan` | the framework's event FMQ, the system app over `@popcan.sensors` |
+| NFC HAL | `/vendor/bin/hw/android.hardware.nfc-service.popcan` (an NCI 2 controller simulator; `NFC=on`) | Android's NFC stack (`com.android.nfcservices`) over binder, the system app over `@popcan.nfc` |
 | Camera HAL | `/vendor/bin/hw/android.hardware.camera.provider-popcan` (back and front) | frames from the system app over `@popcan.camera` |
 | Frida | `/vendor/bin/pcinstrd` (relay), `/system/bin/pcinstr` (frida-server; in `/system` so the linker gives it the system namespace its Java bridge needs) in its own network namespace | clients over `/dev/socket/pcinstr/control`, zygote's children over `@/pcinstr-zygote-*` |
 | popcan-net | `/vendor/bin/popcan-net` (root, NET_ADMIN and NET_RAW), state in `/data/vendor/popcan-net/state.json` | the system app over `@popcan.net`; the kernel's nf_tables (table `inet popcan_route`) and rtnetlink (ip rule pref 9600, table 9600) |
@@ -46,6 +47,7 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 ## Trust
 
 - The control socket accepts root, shell and system peers only; anything else is closed before a byte is read. Whoever reaches adb already controls the device, so the socket adds no capability.
+- `@popcan.nfc` accepts root and the system app's uid only. The HAL runs as `nfc`, parses every NCI packet from the NFC stack and every line from the system app with length checks, and answers an unknown or malformed command with an NCI status instead of failing; tags, cards and APDUs from the portal reach apps only as NFC data, as a real tag's would.
 - The camera feed and microphone sockets follow the same rule; `@popcan.camera` accepts only cameraserver (the HAL) and root. Frames and audio from the portal are decoded by the system app, so a malformed stream can at worst fail its decoder or drop the feed.
 - Everything an app supplies (editor hints, labels, package names in `ime.start`, prompts, email, SMS and dial requests with their attachments, UI tree text) is untrusted display text for the portal (RULES SEC-2).
 - Identity values come from the operator and are validated before they reach a build.prop: no line breaks, restricted codenames, well-formed MACs.

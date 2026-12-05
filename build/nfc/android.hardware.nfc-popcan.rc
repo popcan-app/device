@@ -1,0 +1,5 @@
+service vendor.nfc-popcan /vendor/bin/hw/android.hardware.nfc-service.popcan
+    interface aidl android.hardware.nfc.INfc/default
+    class hal
+    user nfc
+    group nfc
