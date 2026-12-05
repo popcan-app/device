@@ -207,6 +207,10 @@ RUN set -eux; \
     apksigner verify --print-certs /in/framework-res.apk | grep -q "Signer #1 certificate SHA-256 digest: $PLATFORM_CERT_DIGEST"
 COPY apps/device/ /w/app/
 COPY apps/build.sh /w/
+RUN set -eux; mkdir /w/test-classes; \
+    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/test/app/popcan/device/SplitsTest.java; \
+    java -cp /w/test-classes app.popcan.device.SplitsTest; \
+    rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \
     [ "$(aapt2 dump packagename /out/device.apk)" = app.popcan.device ]; \
     apksigner verify --print-certs /out/device.apk | grep -q "Signer #1 certificate SHA-256 digest: $PLATFORM_CERT_DIGEST"
@@ -528,6 +532,13 @@ RUN sh /w/build.sh /w/app probe
 
 FROM scratch AS probe
 COPY --from=probe-build /out/probe.apk /
+
+FROM sdk AS fixtures-build
+COPY apps/fixtures/build.sh /w/
+RUN sh /w/build.sh
+
+FROM scratch AS fixtures
+COPY --from=fixtures-build /out/ /
 
 FROM scratch
 COPY --from=prune /rootfs/ /

@@ -3,7 +3,7 @@ PLATFORM ?= linux/arm64
 TAG ?= popcan-device:16
 ARGS ?=
 
-.PHONY: check lint test image boot probe formula
+.PHONY: check lint test image boot probe fixtures formula
 
 check: lint test formula
 
@@ -27,6 +27,9 @@ boot:
 
 probe:
 	docker buildx build --platform $(PLATFORM) --target probe -o bin .
+
+fixtures:
+	docker buildx build --platform $(PLATFORM) --target fixtures -o bin/fixtures .
 
 formula:
 	@if command -v formula >/dev/null 2>&1; then formula check "$(CURDIR)"; \

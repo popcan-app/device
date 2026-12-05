@@ -19,7 +19,7 @@ init (Go) ── popcan-init, pcinstrd (Frida relay), popcan-net (per-app routes
 assembled ─ compat ─ capped ─ full ─ prune ─ FROM scratch
 ```
 
-Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fails when upstream changes instead of shipping a silently unpatched image. Toolchains and the SDK run on `linux/amd64` (Google ships them only for x86_64), so on an arm64 builder they run emulated; CI builds both architectures on amd64 runners and caches every stage in the registry (DECISIONS 13).
+`apps-build` first compiles and runs the system app's host tests (`apps/device/test`, plain Java with no Android classes, such as the split selection of the installer), so a failing test fails the image build. Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fails when upstream changes instead of shipping a silently unpatched image. Toolchains and the SDK run on `linux/amd64` (Google ships them only for x86_64), so on an arm64 builder they run emulated; CI builds both architectures on amd64 runners and caches every stage in the registry (DECISIONS 13).
 
 ## Boot
 
@@ -34,7 +34,7 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 | Component | Where | Talks to |
 |---|---|---|
 | popcan-init | `/popcan-init` | Linux only, before Android |
-| Popcan system app | `/system/priv-app/PopcanDevice` | framework APIs, `@popcan.device`, `@popcan.camera.feed`, `@popcan.microphone` (clients), `@popcan.biometrics.*`, `@popcan.sensors`, `@popcan.camera`, `@popcan.nfc` (HALs), `@popcan.net` (popcan-net) |
+| Popcan system app | `/system/priv-app/PopcanDevice` | framework APIs, `@popcan.device`, `@popcan.camera.feed`, `@popcan.microphone`, `@popcan.packages` (clients); PackageInstaller sessions, `@popcan.biometrics.*`, `@popcan.sensors`, `@popcan.camera`, `@popcan.nfc` (HALs), `@popcan.net` (popcan-net) |
 | Fingerprint and face HALs | `/vendor/bin/hw/android.hardware.biometrics.*-service.popcan` | framework over binder, the system app over their sockets |
 | Sensors HAL | `/vendor/bin/hw/android.hardware.sensors-service.popcan` | the framework's event FMQ, the system app over `@popcan.sensors` |
 | NFC HAL | `/vendor/bin/hw/android.hardware.nfc-service.popcan` (an NCI 2 controller simulator; `NFC=on`) | Android's NFC stack (`com.android.nfcservices`) over binder, the system app over `@popcan.nfc` |
@@ -48,6 +48,7 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 
 - The control socket accepts root, shell and system peers only; anything else is closed before a byte is read. Whoever reaches adb already controls the device, so the socket adds no capability.
 - `@popcan.nfc` accepts root and the system app's uid only. The HAL runs as `nfc`, parses every NCI packet from the NFC stack and every line from the system app with length checks, and answers an unknown or malformed command with an NCI status instead of failing; tags, cards and APDUs from the portal reach apps only as NFC data, as a real tag's would.
+- `@popcan.packages` follows the same rule. An upload is a size-capped file in the system app's device-protected storage, written only after the free space is checked; archives are read with caps on entries, APKs, OBB files and expanded sizes, entry names are never used as paths (OBB files keep only a checked base name, under the installed package's own name), and APK manifests are read by the framework's parser. APKs reach PackageInstaller unchanged, so Android verifies their signatures as for any install; the system app's own checks only fail early. App labels, names and permissions from uploads are untrusted display text.
 - The camera feed and microphone sockets follow the same rule; `@popcan.camera` accepts only cameraserver (the HAL) and root. Frames and audio from the portal are decoded by the system app, so a malformed stream can at worst fail its decoder or drop the feed.
 - Everything an app supplies (editor hints, labels, package names in `ime.start`, prompts, email, SMS and dial requests with their attachments, UI tree text) is untrusted display text for the portal (RULES SEC-2).
 - Identity values come from the operator and are validated before they reach a build.prop: no line breaks, restricted codenames, well-formed MACs.

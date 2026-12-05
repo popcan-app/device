@@ -123,7 +123,7 @@ final class Server {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
-                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser").put("net"));
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser").put("net").put("packages"));
                 if (Nfc.available(app)) hello.getJSONArray("features").put("nfc");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
@@ -376,6 +376,18 @@ final class Server {
                 return p -> Passkeys.list(app);
             case "passkey.respond":
                 return Passkeys::respond;
+            case "packages.install":
+                return Packages::install;
+            case "packages.info":
+                return Packages::info;
+            case "packages.list":
+                return Packages::list;
+            case "packages.uninstall":
+                return Packages::uninstall;
+            case "packages.uploads":
+                return p -> Uploads.list();
+            case "packages.discard":
+                return Uploads::discard;
             case "nfc.state":
                 return p -> Nfc.state(app);
             case "nfc.enable":

@@ -51,6 +51,7 @@ public class App extends Application {
         Ui.start(this);
         Browser.start(this);
         Network.start(this);
+        Packages.start(this);
         HandlerThread t = new HandlerThread("popcan-sync");
         t.start();
         work = new Handler(t.getLooper());
