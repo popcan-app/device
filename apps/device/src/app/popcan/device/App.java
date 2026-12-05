@@ -55,6 +55,7 @@ public class App extends Application {
         SystemPackages.start(this);
         Signatures.start(this);
         Clipboard.start(this);
+        ContactsVisibility.start(this);
         Ops.start(this);
         Ready.start(this);
         HandlerThread t = new HandlerThread("popcan-sync");
@@ -81,6 +82,7 @@ public class App extends Application {
             contacts = cs;
             calendar = new CalendarSync(this);
             watch(ContactsContract.AUTHORITY_URI, "contacts.changed", () -> contacts.dirty());
+            ContactsVisibility.synced();
             watch(CalendarContract.Events.CONTENT_URI, "calendar.changed", () -> calendar.dirty());
         } catch (RuntimeException e) {
             Log.e(TAG, "sync", e);

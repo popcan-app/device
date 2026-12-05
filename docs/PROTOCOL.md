@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -149,6 +149,7 @@ Features and what they bring, beyond the methods named after them:
 | `ready` | `ready` in `hello` and `DeviceState`, event `device.ready`, calls held until the device is ready instead of answering from a half-booted one ([Readiness](#readiness)) |
 | `managementNetworks` | container networks besides the uplink carry the sidecar's ports for root, system and shell and are guarded from apps, including ones connected later ([Transport](#transport)) |
 | `dnsSteering` | `net.dns.set`, `dns` in `net.apps.set`, `NetState` and `net.owner`, `available.dns`: DNS sent to a sidecar's listener without the rest of the traffic ([DNS steering](#dns-steering)) |
+| `contactsVisibility` | `contacts.visibility.*`, `groups` in `Contact` ([Contacts visibility](#contacts-visibility)) |
 
 ## Requests and replies
 
@@ -193,7 +194,9 @@ may change.
 | `contacts.pull` | `{limit?=100}` | `{changes:[Change], more}` |
 | `contacts.ack` | `{items:[{localId, localVersion, id?, version?}]}` | `{acked, stale:[localId]}` |
 | `contacts.list` | `{offset?=0, limit?=100}` | `{contacts:[{localId, id?, version?, contact}], total}` |
-| `contacts.reset` | | `{deleted}`: removes every Popcan contact |
+| `contacts.reset` | | `{deleted}`: removes every Popcan contact and group |
+| `contacts.visibility.set` | `{package, mode:"all"\|"none"\|"some", contacts?:[id], groups?:[label]}` | `Visibility`: which contacts an app can read; `all` removes the rule |
+| `contacts.visibility.list` | | `{apps:[Visibility], ready}`: every app with a rule |
 | `calendar.pushCalendars` | `{calendars:[{id, name, color?="#RRGGBB", timezone?, visible?=true, readOnly?=false, deleted?}]}` | `{items:[{id, localId}\|{id, deleted}]}` |
 | `calendar.calendars` | | `{calendars:[{localId, id, name, color, timezone, visible, readOnly}]}` |
 | `calendar.push` | `{events:[Event]}` | `{upserted, deleted, items}` |
@@ -411,7 +414,7 @@ nothing: the portal syncs over this socket, as the account's sync adapter
  "emails":[{"address":"ada@example.com","type":"work"}],
  "addresses":[{"formatted":"12 St James's Sq, London","type":"home"}],
  "organization":{"company":"Analytical Engines","title":"Programmer"},
- "note":"…","photo":"<base64 JPEG or PNG, at most 1 MiB>"}
+ "note":"…","photo":"<base64 JPEG or PNG, at most 1 MiB>","groups":["Family"]}
 ```
 
 Phone types: `home`, `mobile`, `work`, `fax_work`, `fax_home`, `pager`,
@@ -419,6 +422,12 @@ Phone types: `home`, `mobile`, `work`, `fax_work`, `fax_home`, `pager`,
 `radio`, `telex`, `tty_tdd`, `work_mobile`, `work_pager`, `assistant`,
 `mms`. Email: `home`, `work`, `other`, `mobile`. Address: `home`, `work`,
 `other`. Any of them may be `custom` with a `label`.
+
+`groups` (feature `contactsVisibility`) are the portal's labels, at most 50
+of 1 to 256 characters. Each is a group of the `Popcan` account whose
+`SOURCE_ID` and title are the label, created on first use, so apps and the
+Contacts app see them as labels; a push replaces the contact's memberships,
+and a pulled contact lists the Popcan groups it is in.
 
 `Event` (times in milliseconds since the epoch, UTC):
 
@@ -434,6 +443,56 @@ calendars first. A recurring event (`rrule`) has `duration` (RFC 5545)
 instead of `end`. An all-day event starts and ends at UTC midnight.
 `status` is `confirmed`, `tentative` or `cancelled`; `reminders` are minutes
 before the start. Pulled events also carry `localCalendarId`.
+
+## Contacts visibility
+
+Feature `contactsVisibility`. The portal decides per app which contacts it
+can read through the contacts provider; `READ_CONTACTS` still decides
+whether it can read any. The APK is untouched: the image's
+ContactsProvider filters every row it reads for an app by the caller's uid
+(DECISIONS 59).
+
+`contacts.visibility.set` stores a rule by package, so it holds for a
+package installed later and survives a reinstall and a reboot:
+
+- `all` (the default for every app): no filter; setting it removes the rule.
+- `none`: the app sees no contact.
+- `some`: the app sees the Popcan contacts whose portal `id` is in
+  `contacts` and those in a group whose label is in `groups` (at most 10000
+  ids and 500 labels, each 1 to 256 characters). A contact the device
+  created that the portal hasn't acked has no `id` yet and is hidden.
+
+With `none` and `some` an app still sees the raw contacts of accounts its
+own authenticator owns (a messaging app's synced contacts), so its sync
+adapter keeps working. `Visibility` is `{package, mode, contacts?,
+groups?, installed, visible?}`: `contacts` and `groups` come with `some`;
+`visible` is how many raw contacts the app can see, once the device has
+computed it for an installed app. `ready` in the list is false until the
+first computation after boot; until then apps with a rule see nothing.
+
+What the filter covers: every read of contacts, raw contacts, data
+(phones, emails, every MIME type), entities, lookups by phone number, email
+or name, the filter and strequent lists, search suggestions, lookup keys,
+contact photos, vCard export and the legacy `content://contacts` API. A
+data row is shown when its raw contact is allowed; an aggregate contact is
+shown when one of its raw contacts is, and its display name and photo then
+come from whichever raw contact Android picked, which may be a hidden one
+merged into it. A rule holds for every read after `contacts.visibility.set`
+answers. A change to the contacts themselves (a push, a label added or
+removed, an app's edit) reaches the apps' sets within about a second; a new
+contact is hidden from apps with a rule until then.
+
+What it doesn't cover: writes. An app with `WRITE_CONTACTS` can still
+insert, update or delete by id, and a selection inside a batch is not
+filtered. Group titles and the per-group counts of `groups_summary` are not
+filtered, nor the call log's cached names (`READ_CALL_LOG`). Root, system,
+shell, the system app and packages that share the contacts provider's uid
+always see every contact; a rule for one of those is refused. The stock
+Contacts app is an ordinary app: it sees everything until the portal gives
+it a rule. Android's AppSearch contacts indexer, which would hand every
+contact to any `READ_CONTACTS` holder through global search, is turned off
+(`appsearch/contacts_indexer_enabled=false`) from the first boot. A shared uid gets the strictest rule of its packages. Rules
+apply to user 0; other users and work profiles are not filtered.
 
 ## Passkeys
 
