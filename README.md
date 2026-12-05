@@ -18,7 +18,7 @@ What it adds to redroid:
 - **Always on, always loud**: the screen never sleeps and there is no lock screen or screensaver, so a stream never goes black; every volume stream stays at maximum and unmuted, with the ringer on normal, and is put back whenever something changes it. The portal's client sets its own volume.
 - **A keyboard that takes no space**: the default input method has height 0, so apps keep the whole screen while the portal types; `ime.setInset` reserves an empty area for phone clients with their own keyboard. Any script works: text is committed as given (`commitText`, composing, deletion, selection, key events, editor actions), and the focused editor's input type, action, hint and locales are reported back.
 - **Fingerprint and face unlock answered from the portal**: fake AIDL HALs with working enrolment; when an app calls `BiometricPrompt`, the socket raises `biometric.prompt` and the portal answers `match` or `no_match`.
-- **Chromium 159** ([holtdroid/chromium-builds](https://github.com/holtdroid/chromium-builds)) as the default browser and its WebView as the system WebView, both checked at build time for checksum, package, signer, ABI and uncompressed libraries.
+- **Chromium 159** ([holtdroid/chromium-builds](https://github.com/holtdroid/chromium-builds)) behind the system app's browser router (a Chromium window per display, opened on the display of the app that asked) and its WebView as the system WebView, both checked at build time for checksum, package, signer, ABI and uncompressed libraries.
 - **Wi-Fi from boot**: a simulated access point `FizzBuzz` the device joins at boot, with no privileges beyond Android's own (see [Wi-Fi](#wi-fi)).
 - **A device identity set by whoever runs it**: model, manufacturer, brand, device, build number, fingerprint, serial, device name and MAC addresses, at runtime (see [Identity](#identity)).
 - **Fewer system apps**, removed before the final `FROM scratch` so the download shrinks: the list is in [docs/DECISIONS.md](docs/DECISIONS.md) (4).
@@ -120,6 +120,8 @@ On 2026-12-04 the arm64 image was built and booted in a Lima VM (Ubuntu, kernel 
 - Device settings: `dumpsys battery` shows level 15 unplugged after `device.battery`; `device.locale` and `device.time` set `ru-RU,en-US`, Europe/Berlin and 12-hour time; `device.theme` turns on night mode and SystemUI applies a VIBRANT `#FF5722` palette through fabricated overlays.
 - UI tree: in the probe app `ui.find {role:"textbox", name:"Message"}` finds the field and `ui.act … setText` fills it in about 120 ms; in Chromium, on a local test page, the same calls find the email field and the "Войти" button by role and name (HTML ids as `id`), fill and click them, `ui.wait` sees the button's new text, and `ui.scrollTo` reaches item 150 of 200 in two scrolls. On a page of three product cards made of `<div>`s, `{role:"image", near:{text:"−30%"}}` ranks the discounted product's image first, `above:{text:"Миксер"}` the mixer's, `rightOf` an image finds the next column's price, and `ui.capture` returns the 311×311 image (64 px with `maxSize`); a first call 20 seconds after the client disconnected still finds page text, in 0.7 s. The marker service is in the enabled list only while that happens and is gone 15 seconds later; `ui.changed` arrives for window and content changes.
 
+- Browser per display: the system app holds the browser role and is the only `VIEW https` handler besides Chromium; with Chromium open on display 0 and the probe app on displays 2 and 3, a link from each opens a Chromium window on its own display (display 0's stays), a second link on display 2 reuses its window, a link from the probe's application context lands on the probe's display, Back returns to the probe, a Custom Tab sits in the probe's task, and `display.remove` closes that display's window.
+
 Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, same stages with x86_64 artifacts), Bluetooth (off on arm64, DECISIONS 11), GPU rendering, camera frames reaching an app (see Known limits).
 
 ## Known limits
@@ -128,6 +130,7 @@ Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, sam
 - Keys bound to biometric authentication (`CryptoObject`) don't work: the fake HALs' tokens are not signed for KeyMint.
 - Platform and system app are signed with AOSP's public test keys.
 - No hardware video encoders.
+- An app that opens Chromium by package name skips the browser router: Chromium's plain window moves to that app's display.
 - In the UI tree, a web checkbox named only by a wrapping `<label>` has no name (Chromium exposes no label for it); select it by `id` or by its label's text node.
 - Camera frames need a gralloc that allocates YUV 4:2:0 and BLOB buffers. With software rendering (`androidboot.redroid_gpu_mode=guest`) redroid's `gralloc.redroid` allocates only RGBA and YV12, so an app opens a camera (and `camera.opened` is raised) but gets no frames and can't take a JPEG. Host GPU mode uses minigbm, which allocates both. Pointing guest mode's gralloc at a `vgem` render node instead broke SurfaceFlinger's EGL setup.
 

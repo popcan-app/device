@@ -40,7 +40,7 @@ Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fail
 | Camera HAL | `/vendor/bin/hw/android.hardware.camera.provider-popcan` (back and front) | frames from the system app over `@popcan.camera` |
 | Frida | `/vendor/bin/pcinstrd` (relay), `/system/bin/pcinstr` (frida-server; in `/system` so the linker gives it the system namespace its Java bridge needs) in its own network namespace | clients over `/dev/socket/pcinstr/control`, zygote's children over `@/pcinstr-zygote-*` |
 | Wi-Fi | `/vendor/bin/popcan-wifi.sh`, hostapd, dnsmasq, nft in `/vendor/popcan-net` | the kernel's `mac80211_hwsim` |
-| Chromium, WebView | `/system/product/app/Chromium`, `/system/product/app/webview` | |
+| Chromium, WebView | `/system/product/app/Chromium`, `/system/product/app/webview` | links reach Chromium through the system app's `BrowserRouter` (the browser role), one Chromium window per display |
 
 ## Trust
 

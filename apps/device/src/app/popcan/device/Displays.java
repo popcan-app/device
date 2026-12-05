@@ -82,8 +82,10 @@ final class Displays {
         return describe(vd.getDisplay());
     }
 
-    static JSONObject remove(JSONObject p) throws Exception {
+    static JSONObject remove(Context c, JSONObject p) throws Exception {
         int id = p.optInt("id", -1);
+        if (!owned.containsKey(id)) throw new Server.Failure("not_found", "no Popcan display " + id);
+        Browser.close(c, id);
         Owned o = owned.remove(id);
         if (o == null) throw new Server.Failure("not_found", "no Popcan display " + id);
         release(o);
@@ -119,6 +121,12 @@ final class Displays {
         int id = p.optInt("display", -1);
         if (c.getSystemService(DisplayManager.class).getDisplay(id) == null) throw new Server.Failure("not_found", "no display " + id);
         String pkg = Limits.id(p, "package");
+        if (pkg.equals(Browser.CHROMIUM) && !p.has("activity")) {
+            String url = p.has("url") ? Limits.text(p, "url") : "about:blank";
+            JSONObject r = Browser.open(c, id, new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)), null, p.optBoolean("newTask"));
+            return r.put("component", Browser.WINDOW.flattenToShortString());
+        }
+        Browser.sawApp(pkg, id);
         Intent i;
         if (p.has("activity")) {
             i = new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(pkg, Limits.id(p, "activity")));

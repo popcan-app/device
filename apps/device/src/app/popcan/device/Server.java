@@ -123,7 +123,7 @@ final class Server {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
-                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui"));
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -284,7 +284,7 @@ final class Server {
             case "display.list":
                 return p -> Displays.list(app);
             case "display.remove":
-                return Displays::remove;
+                return p -> Displays.remove(app, p);
             case "display.launch":
                 return p -> Displays.launch(app, p);
             case "display.screenshot":
@@ -333,6 +333,14 @@ final class Server {
                 return Ui::scrollTo;
             case "ui.watch":
                 return Ui::watch;
+            case "browser.open":
+                return p -> Browser.openCall(app, p);
+            case "browser.close":
+                return p -> Browser.closeCall(app, p);
+            case "browser.list":
+                return p -> Browser.list(app);
+            case "tasks.list":
+                return p -> Browser.tasks(app, p);
             case "ui.capture":
                 return Ui::capture;
             case "ui.views":

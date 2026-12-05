@@ -83,6 +83,8 @@ public class MainActivity extends Activity {
         String cam = getIntent().getStringExtra("camera");
         if (cam != null) camera(cam);
         if (getIntent().hasExtra("record")) record();
+        String open = getIntent().getStringExtra("open");
+        if (open != null) root.postDelayed(() -> open(open, getIntent().getStringExtra("via")), 1500);
         if (getIntent().hasExtra("sensors")) {
             android.hardware.SensorManager sm = getSystemService(android.hardware.SensorManager.class);
             StringBuilder names = new StringBuilder("sensors");
@@ -410,5 +412,25 @@ public class MainActivity extends Activity {
     private void log(String s) {
         Log.i(TAG, "PROBE " + s);
         if (status != null) status.post(() -> status.setText(s));
+    }
+
+    private void open(String url, String via) {
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
+        try {
+            if ("app".equals(via)) {
+                getApplicationContext().startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            } else if ("package".equals(via)) {
+                startActivity(i.setPackage("org.chromium.chrome"));
+            } else if ("tab".equals(via)) {
+                Bundle b = new Bundle();
+                b.putBinder("android.support.customtabs.extra.SESSION", null);
+                startActivity(i.putExtras(b).setPackage("org.chromium.chrome"));
+            } else {
+                startActivity(i);
+            }
+            log("open " + via + " " + url + " display=" + getDisplay().getDisplayId());
+        } catch (Exception e) {
+            log("open error " + e);
+        }
     }
 }
