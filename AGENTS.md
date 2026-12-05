@@ -2,9 +2,9 @@
 
 Read [docs/RULES.md](docs/RULES.md) first: the rules of every popcan-app repository, synced from formula. Then [docs/PLAN.md](docs/PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). [docs/DECISIONS.md](docs/DECISIONS.md) records what was decided and why; [docs/QUESTIONS.md](docs/QUESTIONS.md) lists what the maintainer still has to decide, each with a recommended answer.
 
-This repository builds Popcan's Android 16 image, `ghcr.io/popcan-app/device:16`, for `linux/amd64` and `linux/arm64`: redroid's 64-bit-only base with the Popcan system app (home, recents, keyboard, control socket), fake fingerprint and face HALs, Chromium as browser and WebView, a simulated Wi-Fi, a consumer-set device identity and the system apps Popcan doesn't use removed. It never changes the host: no kernel modules loaded, no sysctls written outside the container's own network namespace. Molo (later Popcan) runs it through holtdroid's `provider/docker`.
+This repository builds Popcan's Android 16 image, `ghcr.io/popcan-app/device:16`, for `linux/amd64` and `linux/arm64`: redroid's 64-bit-only base with the Popcan system app (home, recents, keyboard, control socket), fake fingerprint and face HALs, Chromium as browser and WebView, a simulated Wi-Fi, a consumer-set device identity and the system apps Popcan doesn't use removed. It never changes the host: no kernel modules loaded, no sysctls written outside the container's own network namespace. Popcan's server runs it with its Docker provider and reaches the device API only from a sidecar container that shares Android's network namespace.
 
-Status: the arm64 image builds and boots unprivileged in a Lima VM, and every check in [README.md](README.md#verified) passes there; amd64 is built only in CI. The control protocol is [docs/PROTOCOL.md](docs/PROTOCOL.md), version 1. Run `make check` before considering a change done.
+Status: the arm64 image builds and boots unprivileged in a Lima VM, and every check in [README.md](README.md#verified) passes there; amd64 is built only in CI. The control protocol is [docs/PROTOCOL.md](docs/PROTOCOL.md), version 1; its versioning rules are in [docs/PROTOCOL.md](docs/PROTOCOL.md#versioning). Run `make check` before considering a change done.
 
 ## Layout
 
@@ -16,12 +16,12 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `apps/probe`: a test app with a text field and a `BiometricPrompt`, built as the `probe` target, never shipped
 - `apps/fixtures`: test packages for the installer (split bundles in every format, packages the device must refuse), built as the `fixtures` target, never shipped
 - `build/biometrics`: fake AIDL fingerprint and face HALs (C++, NDK)
-- `build/camera`, `build/kernel-compat`, `build/caps`, `build/netd`, `build/servicemanager`: patches inherited from holtdroid-redroid
+- `build/camera`, `build/kernel-compat`, `build/caps`, `build/netd`, `build/servicemanager`: patches inherited from the redroid-derived base the repository started from
 - `build/rro`, `build/sysconfig`, `build/permissions`: static overlays, package allowlists, privileged permissions
 - `build/prune/prune.sh`: the system apps removed before `FROM scratch`
 - `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards
 - `vendor/`: init scripts and shell services copied into `/vendor`
-- `scripts/boot.sh`: runs the image the way holtdroid's `provider/docker` does; `check-fast.sh` and `fuzz.sh` come from `formula sync`
+- `scripts/boot.sh`: runs the image the way Popcan's Docker provider does; `check-fast.sh` and `fuzz.sh` come from `formula sync`
 
 ## Commands
 
@@ -34,7 +34,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 ## Rules for this repository
 
 - Patch upstream files in a build stage with `sed`, guarded by a `grep` that fails the build when upstream changes, instead of committing copies.
-- Names that holtdroid's agent and Molo already use stay as they are: `androidboot.holtdroid_bars`, `@holtdroid-camera`, `vendor.holtdroid.wifi` and `vendor.holtdroid.wifi.join` (DECISIONS 3).
+- Every name that is ours is Popcan's: properties, boot arguments, rc services, HALs, sockets and libraries. Code, comments and docs never name the projects this image grew out of; the one exception is where Chromium and its WebView come from, holtdroid/chromium-builds (DECISIONS 33).
 - The control socket is a trust boundary: only root, shell and system peers are accepted, and editor fields and anything an app puts in a prompt are untrusted display text (SEC-2).
-- Changing what the image needs from the host or the container spec means changing holtdroid's provider and `scripts/boot.sh` in the same piece of work.
+- Changing what the image needs from the host or the container spec means changing Popcan's Docker provider (popcan-app/popcan) and `scripts/boot.sh` in the same piece of work.
 - An image change is verified by booting it with `scripts/boot.sh` in the Lima VM and running the checks in `README.md#verified`; afterwards `docker system prune -af --volumes` and `fstrim` the VM.
