@@ -138,6 +138,19 @@ final class Displays {
 
     static JSONObject screenshot(JSONObject p) throws Exception {
         int id = p.optInt("id", -1);
+        Bitmap b = frame(id);
+        int max = p.optInt("maxSize", 0);
+        if (max > 0 && Math.max(b.getWidth(), b.getHeight()) > max) {
+            float k = (float) max / Math.max(b.getWidth(), b.getHeight());
+            b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * k), Math.round(b.getHeight() * k), true);
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        return new JSONObject().put("id", id).put("width", b.getWidth()).put("height", b.getHeight())
+                .put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+    }
+
+    static Bitmap frame(int id) throws Exception {
         Owned o = owned.get(id);
         if (o == null) throw new Server.Failure("not_found", "screenshots are taken of Popcan displays only");
         Bitmap b;
@@ -152,14 +165,6 @@ final class Displays {
             full.copyPixelsFromBuffer(buf);
             b = Bitmap.createBitmap(full, 0, 0, w, h);
         }
-        int max = p.optInt("maxSize", 0);
-        if (max > 0 && Math.max(b.getWidth(), b.getHeight()) > max) {
-            float k = (float) max / Math.max(b.getWidth(), b.getHeight());
-            b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * k), Math.round(b.getHeight() * k), true);
-        }
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        b.compress(Bitmap.CompressFormat.PNG, 100, out);
-        return new JSONObject().put("id", id).put("width", b.getWidth()).put("height", b.getHeight())
-                .put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+        return b;
     }
 }

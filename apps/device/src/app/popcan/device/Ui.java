@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
 import android.content.ComponentName;
 import android.content.ContentResolver;
+import android.graphics.Bitmap;
 import android.content.Context;
 import android.graphics.Rect;
 import android.os.Bundle;
@@ -13,13 +14,16 @@ import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.SparseArray;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import org.json.JSONArray;
@@ -29,6 +33,8 @@ final class Ui {
     private static final long IDLE_MS = 15000;
     private static final int MAX_NODES = 5000;
     private static final int MAX_MATCHES = 50;
+    private static final int MAX_ANCHORS = 200;
+    private static final String[] DIRECTIONS = {"near", "above", "below", "leftOf", "rightOf"};
 
     private static Context context;
     private static Handler handler;
@@ -80,8 +86,11 @@ final class Ui {
         CharSequence d = n.getContentDescription();
         if ((c != null && "android.webkit.WebView".contentEquals(c)) || (d != null && "Web View".contentEquals(d))) {
             setWeb(true);
-            SystemClock.sleep(1500);
-            clearCache();
+            long until = SystemClock.uptimeMillis() + 5000;
+            do {
+                SystemClock.sleep(200);
+                clearCache();
+            } while (SystemClock.uptimeMillis() < until && (!n.refresh() || n.getChildCount() == 0));
         }
     }
 
@@ -337,6 +346,8 @@ final class Ui {
                 case "rootWebArea":
                 case "webView":
                     return "document";
+                case "genericContainer":
+                    return n.getChildCount() == 0 && !empty(n.getText()) ? "text" : "group";
                 default:
                     return chrome.toLowerCase(Locale.ROOT);
             }
@@ -362,11 +373,107 @@ final class Ui {
     private static final class Match {
         final AccessibilityNodeInfo node;
         final String ref;
+        double distance;
+        String container;
 
         Match(AccessibilityNodeInfo node, String ref) {
             this.node = node;
             this.ref = ref;
         }
+    }
+
+    private static final class Query {
+        final JSONObject local;
+        List<String> inside;
+        List<String> has;
+        String direction;
+        List<Rect> anchors;
+        int maxDistance;
+
+        Query(JSONObject local) {
+            this.local = local;
+        }
+    }
+
+    private static Query compile(JSONObject q, int depth) throws Exception {
+        if (depth > 3) throw new Server.Failure("bad_params", "selectors nest at most 3 deep");
+        Query c = new Query(q);
+        if (q.has("inside")) c.inside = refs(sub(q, "inside"), depth);
+        if (q.has("has")) c.has = refs(sub(q, "has"), depth);
+        for (String d : DIRECTIONS) {
+            if (!q.has(d)) continue;
+            if (c.direction != null) throw new Server.Failure("bad_params", "give one of near, above, below, leftOf, rightOf");
+            c.direction = d;
+            c.anchors = new ArrayList<>();
+            for (Match m : searchAll(compile(sub(q, d), depth + 1), sub(q, d), MAX_ANCHORS)) {
+                Rect r = new Rect();
+                m.node.getBoundsInScreen(r);
+                c.anchors.add(r);
+            }
+            c.maxDistance = q.optInt("maxDistance", d.equals("near") ? 300 : Integer.MAX_VALUE);
+        }
+        return c;
+    }
+
+    private static JSONObject sub(JSONObject q, String key) throws Exception {
+        JSONObject o = q.optJSONObject(key);
+        if (o == null || !selector(o)) throw new Server.Failure("bad_params", key + ": a selector");
+        if (q.has("display") && !o.has("display")) o = new JSONObject(o.toString()).put("display", q.get("display"));
+        return o;
+    }
+
+    private static List<String> refs(JSONObject q, int depth) throws Exception {
+        List<String> out = new ArrayList<>();
+        for (Match m : searchAll(compile(q, depth + 1), q, MAX_ANCHORS)) out.add(m.ref);
+        return out;
+    }
+
+    private static boolean descends(String child, String parent) {
+        return child.length() > parent.length() && child.startsWith(parent) && (parent.endsWith(":") || child.charAt(parent.length()) == '.');
+    }
+
+    private static boolean related(Match m, Query c) {
+        if (c.inside != null) {
+            for (String r : c.inside) if (descends(m.ref, r) && (m.container == null || r.length() > m.container.length())) m.container = r;
+            if (m.container == null) return false;
+        }
+        if (c.has != null) {
+            boolean ok = false;
+            for (String r : c.has) if (descends(r, m.ref)) ok = true;
+            if (!ok) return false;
+        }
+        if (c.direction != null) {
+            Rect n = new Rect();
+            m.node.getBoundsInScreen(n);
+            double best = Double.MAX_VALUE;
+            for (Rect a : c.anchors) {
+                boolean side;
+                switch (c.direction) {
+                    case "above":
+                        side = n.bottom <= a.top;
+                        break;
+                    case "below":
+                        side = n.top >= a.bottom;
+                        break;
+                    case "leftOf":
+                        side = n.right <= a.left;
+                        break;
+                    case "rightOf":
+                        side = n.left >= a.right;
+                        break;
+                    default:
+                        side = true;
+                }
+                if (!side || n.equals(a)) continue;
+                int dx = Math.max(0, Math.max(a.left - n.right, n.left - a.right));
+                int dy = Math.max(0, Math.max(a.top - n.bottom, n.top - a.bottom));
+                double d = Math.sqrt((double) dx * dx + (double) dy * dy);
+                if (d <= c.maxDistance) best = Math.min(best, d);
+            }
+            if (best == Double.MAX_VALUE) return false;
+            m.distance = best;
+        }
+        return true;
     }
 
     private static boolean matches(AccessibilityNodeInfo n, JSONObject q) {
@@ -394,28 +501,58 @@ final class Ui {
     }
 
     private static boolean selector(JSONObject q) {
-        for (String k : new String[] {"role", "name", "text", "desc", "id", "class", "package"}) if (q.has(k)) return true;
+        for (String k : new String[] {"role", "name", "text", "desc", "id", "class", "package", "inside", "has", "near", "above", "below", "leftOf", "rightOf"}) {
+            if (q.has(k)) return true;
+        }
         return false;
     }
 
     private static List<Match> search(JSONObject q, int max) throws Exception {
+        return searchAll(compile(q, 0), q, max);
+    }
+
+    private static List<Match> searchAll(Query c, JSONObject q, int max) throws Exception {
         List<Match> out = new ArrayList<>();
         int[] budget = {MAX_NODES};
+        int cap = c.direction != null || c.inside != null || c.has != null ? MAX_ANCHORS : max;
         for (AccessibilityWindowInfo w : windows(q)) {
             AccessibilityNodeInfo root = w.getRoot();
-            if (root != null) collect(root, "w" + w.getId() + ":", q, out, max, budget);
-            if (out.size() >= max) break;
+            if (root != null) collect(root, "w" + w.getId() + ":", c, out, cap, budget);
+            if (out.size() >= cap) break;
         }
+        if (c.inside != null) {
+            List<Match> inner = new ArrayList<>();
+            for (Match m : out) {
+                boolean smaller = false;
+                for (Match o : out) if (o != m && descends(o.container, m.container) && descends(o.ref, m.container)) smaller = true;
+                if (!smaller) inner.add(m);
+            }
+            out = inner;
+        }
+        if (c.has != null) {
+            List<Match> inner = new ArrayList<>();
+            for (Match m : out) {
+                boolean smaller = false;
+                for (Match o : out) if (o != m && descends(o.ref, m.ref)) smaller = true;
+                if (!smaller) inner.add(m);
+            }
+            out = inner;
+        }
+        if (c.direction != null) out.sort(Comparator.comparingDouble(m -> m.distance));
+        if (out.size() > max) out = new ArrayList<>(out.subList(0, max));
         return out;
     }
 
-    private static void collect(AccessibilityNodeInfo n, String path, JSONObject q, List<Match> out, int max, int[] budget) {
+    private static void collect(AccessibilityNodeInfo n, String path, Query c, List<Match> out, int max, int[] budget) {
         if (out.size() >= max || budget[0]-- <= 0) return;
         sawNode(n);
-        if (matches(n, q)) out.add(new Match(n, path));
+        if (matches(n, c.local)) {
+            Match m = new Match(n, path);
+            if (related(m, c)) out.add(m);
+        }
         for (int i = 0; i < n.getChildCount() && out.size() < max; i++) {
-            AccessibilityNodeInfo c = n.getChild(i);
-            if (c != null) collect(c, path + (path.endsWith(":") ? "" : ".") + i, q, out, max, budget);
+            AccessibilityNodeInfo k = n.getChild(i);
+            if (k != null) collect(k, path + (path.endsWith(":") ? "" : ".") + i, c, out, max, budget);
         }
     }
 
@@ -440,7 +577,7 @@ final class Ui {
     }
 
     static JSONObject find(JSONObject p) throws Exception {
-        if (!selector(p)) throw new Server.Failure("bad_params", "give at least one of role, name, text, desc, id, class, package");
+        if (!selector(p)) throw new Server.Failure("bad_params", "give at least one of role, name, text, desc, id, class, package, inside, has, near, above, below, leftOf, rightOf");
         int limit = Math.min(p.optInt("limit", 20), MAX_MATCHES);
         boolean before = web;
         List<Match> ms = search(p, limit);
@@ -542,6 +679,30 @@ final class Ui {
         n.getBoundsInScreen(r);
         int display = n.getWindow() != null ? n.getWindow().getDisplayId() : 0;
         Input.tap(new JSONObject().put("display", display).put("x", r.centerX()).put("y", r.centerY()).put("ms", ms));
+    }
+
+    static JSONObject capture(JSONObject p) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
+        Match m = ready(p, deadline);
+        Rect r = new Rect();
+        m.node.getBoundsInScreen(r);
+        int pad = Math.max(0, Math.min(p.optInt("pad", 0), 500));
+        r.inset(-pad, -pad);
+        int display = m.node.getWindow() != null ? m.node.getWindow().getDisplayId() : 0;
+        Bitmap screen = display == 0 ? ui().takeScreenshot() : Displays.frame(display);
+        if (screen == null) throw new Server.Failure("not_ready", "no screenshot of display " + display);
+        if (screen.getConfig() == Bitmap.Config.HARDWARE) screen = screen.copy(Bitmap.Config.ARGB_8888, false);
+        if (!r.intersect(0, 0, screen.getWidth(), screen.getHeight())) throw new Server.Failure("not_found", "the element is off screen");
+        Bitmap b = Bitmap.createBitmap(screen, r.left, r.top, r.width(), r.height());
+        int max = p.optInt("maxSize", 0);
+        if (max > 0 && Math.max(b.getWidth(), b.getHeight()) > max) {
+            float k = (float) max / Math.max(b.getWidth(), b.getHeight());
+            b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.PNG, 100, out);
+        return new JSONObject().put("ref", m.ref).put("display", display).put("bounds", bounds(r))
+                .put("width", b.getWidth()).put("height", b.getHeight()).put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
     }
 
     static JSONObject scrollTo(JSONObject p) throws Exception {
