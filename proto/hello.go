@@ -46,6 +46,7 @@ const (
 	FeaturePeerUID         = "peerUid"
 	FeatureIsolationNets   = "isolationSubnets"
 	FeatureBrowserClosed   = "browserClosed"
+	FeatureReady           = "ready"
 )
 
 var Features = []string{
@@ -55,7 +56,7 @@ var Features = []string{
 	FeatureSystemPackages, FeatureSignatures, FeatureNFC, FeatureClipboard, FeatureIsolation, FeatureScreenshots,
 	FeatureLaunchURI, FeatureUIWatchDisplays, FeatureScreen, FeatureFiles, FeatureLogs, FeatureAppData,
 	FeatureAppsControl, FeatureAnimations, FeatureMitmWindows, FeatureCACerts, FeatureWeb,
-	FeaturePeerUID, FeatureIsolationNets, FeatureBrowserClosed,
+	FeaturePeerUID, FeatureIsolationNets, FeatureBrowserClosed, FeatureReady,
 }
 
 type Image struct {
@@ -70,6 +71,7 @@ type Hello struct {
 	Features []string `json:"features"`
 	Image    *Image   `json:"image,omitempty"`
 	UID      int      `json:"uid,omitempty"`
+	Ready    bool     `json:"ready"`
 }
 
 func (h Hello) Has(feature string) bool { return slices.Contains(h.Features, feature) }

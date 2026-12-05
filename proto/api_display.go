@@ -342,6 +342,7 @@ type DeviceState struct {
 	Airplane   bool        `json:"airplane"`
 	WiFi       bool        `json:"wifi"`
 	Animations *Animations `json:"animations,omitempty"`
+	Ready      bool        `json:"ready"`
 }
 
 type RotationSet struct {

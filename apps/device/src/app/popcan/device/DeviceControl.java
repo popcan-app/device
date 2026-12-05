@@ -68,6 +68,7 @@ final class DeviceControl {
         s.put("airplane", Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) == 1);
         s.put("wifi", c.getSystemService(WifiManager.class).isWifiEnabled());
         s.put("animations", animations(cr));
+        s.put("ready", Ready.get());
         return s;
     }
 

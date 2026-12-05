@@ -208,8 +208,10 @@ RUN set -eux; \
 COPY apps/device/ /w/app/
 COPY apps/build.sh /w/
 RUN set -eux; mkdir /w/test-classes; \
-    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/test/app/popcan/device/SplitsTest.java; \
+    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/src/app/popcan/device/Pointers.java \
+      /w/app/test/app/popcan/device/SplitsTest.java /w/app/test/app/popcan/device/PointersTest.java; \
     java -cp /w/test-classes app.popcan.device.SplitsTest; \
+    java -cp /w/test-classes app.popcan.device.PointersTest; \
     rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \
     [ "$(aapt2 dump packagename /out/device.apk)" = app.popcan.device ]; \

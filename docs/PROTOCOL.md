@@ -36,8 +36,8 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed"],
- "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026}}
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready"],
+ "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
 - `protocol` is always `popcan.device`; `version` is the protocol version, an
@@ -52,9 +52,31 @@ The first line the server sends on every connection:
   to call from them.
 - `uid` is the system app's uid, which serves `@popcan.device` and every
   side socket; pin it on a fresh device (see [Transport](#transport)).
+- `ready` tells whether the device has finished booting (see
+  [Readiness](#readiness)).
 
 A client checks `protocol` and `version` before sending anything (see
 [Versioning](#versioning)).
+
+## Readiness
+
+The system app starts with Android's system server, so `@popcan.device`
+answers a few seconds before boot completes. Until then Android hides every
+app that isn't direct-boot aware: the app list is empty, an app can't be
+found or launched, and contacts and calendar storage is locked. `ready`
+(in `hello` and `DeviceState`) turns true once boot is complete, the user is
+unlocked, and the system app has started all its parts, and stays true
+until the system app restarts. The moment it turns true every connection
+gets `device.ready`; a connection opened later sees `ready:true` in its
+`hello`, never the event, and an event never comes before `hello`.
+
+Calls that need a booted device wait for it instead of failing: `apps.*`,
+`packages.*`, `contacts.*`, `calendar.*` and `display.launch` made before
+`ready` are held until it, then answered as usual; one that is still held
+after 60 seconds fails with `not_ready`. Replies on one connection come in
+request order, so a held call also holds the calls sent after it on that
+connection. Everything else answers at once. A client that wants no held
+calls waits for `ready` first (`proto.Client.WaitReady`).
 
 ## Versioning
 
@@ -99,6 +121,7 @@ Features and what they bring, beyond the methods named after them:
 | `peerUid` | `uid` in `hello`, to pin the server of every socket ([Transport](#transport)) |
 | `isolationSubnets` | `subnets` in `net.isolation.set`, `extraSubnets` in `Isolation`, `169.254.0.0/16` guarded ([App isolation](#app-isolation)) |
 | `browserClosed` | event `browser.closed` ([Browser per display](#browser-per-display)) |
+| `ready` | `ready` in `hello` and `DeviceState`, event `device.ready`, calls held until the device is ready instead of answering from a half-booted one ([Readiness](#readiness)) |
 
 ## Requests and replies
 
@@ -111,9 +134,9 @@ Features and what they bring, beyond the methods named after them:
 `id` is any JSON value and is echoed back; replies to one connection come in
 request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
-editor refused the call), `timeout`, `nothing_pending`, `hal_unavailable`,
-`enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, contacts and
-calendar before the user is unlocked, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`). Messages are for logs only and
+editor refused the call; for `input.*`, nothing on the display took the event), `timeout`, `nothing_pending`, `hal_unavailable`,
+`enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, a call held for
+[readiness](#readiness) for 60 seconds, contacts and calendar when their sync account couldn't be set up, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`). Messages are for logs only and
 may change.
 
 ## Methods
@@ -304,6 +327,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `web.evaluated` | `{page, caller, length, sha256, at, url?, origin?, ok, exception?, error?}`: one per `web.eval` call, see [Web content](#web-content) |
 | `web.evalPolicy` | `EvalState`: `web.eval` turned on or off |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
+| `device.ready` | `{}`: the device finished booting; calls held for it are answered now ([Readiness](#readiness)) |
 | `appdata.audit` | `{op:"databases"\|"query"\|"export"\|"import", package?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, peerUid?}`: after every app data operation, successful or not |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
@@ -484,6 +508,17 @@ client that drives several displays in parallel sends `wait:false` (the
 reply `{queued:true}` comes at once and errors are not reported) or uses
 one connection per display. A gesture longer than 60 s is cut there.
 
+With `wait:true` the reply comes once the gesture is done: its down and up
+events each reached a window (the motion in between is not waited for),
+or `rejected` when nothing on the display took one, such as a tap on an
+empty display or where no window is, or a key on a display without a
+focused window, or when Android couldn't dispatch it in time. A rejected or broken-off gesture is cancelled for whatever
+window got its first events, so the display's next gesture starts clean;
+the same happens with `wait:false`, whose errors are not reported. A tap
+sent right after `display.launch` may come before the app's window is
+there and be `rejected`; wait for the app (`ui.wait`, or a screenshot) or
+retry.
+
 `input.touch` events are sent in order, each after its `delayMs`. `pointers`
 lists every finger that is down after the event (for `up`, before it);
 `pointer` names the finger that goes down or up, the last one by default:
@@ -631,8 +666,10 @@ true for an app that checks).
 ```json
 {"location":{"latitude":52.52,"longitude":13.405,"accuracy":5},"battery":{"level":15,"plugged":"none"},"rotation":"auto",
  "locales":"ru-RU,en-US","timezone":"Europe/Berlin","hour24":true,"dark":false,"accent":"#6750A4","style":"TONAL_SPOT",
- "airplane":false,"wifi":true}
+ "airplane":false,"wifi":true,"ready":true}
 ```
+
+- `ready`: see [Readiness](#readiness) (feature `ready`).
 
 - `device.battery` overrides what the battery service reports, the way
   `cmd battery set` does: `level`, which charger is `plugged`, whether it is
