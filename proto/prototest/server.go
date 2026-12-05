@@ -82,6 +82,7 @@ type Server struct {
 	calls     []string
 	uploads   map[string]proto.UploadEntry
 	keyframes int
+	dnsOff    map[string]bool
 	nextID    int
 	closed    bool
 	ready     chan struct{}
@@ -92,6 +93,13 @@ type conn struct {
 	out  chan []byte
 	done chan struct{}
 	once sync.Once
+}
+
+func (s *Server) coverDNS() {
+	for i := range s.st.Net.Apps {
+		a := &s.st.Net.Apps[i]
+		a.DNS = s.st.Net.DNS != nil && a.Route == "direct" && !s.dnsOff[a.Package]
+	}
 }
 
 func (c *conn) send(v any) bool {
@@ -949,13 +957,13 @@ func (s *Server) builtin() {
 				e.Mitm = a.Mitm.Value && !a.Mitm.Null
 			}
 			if a.DNS.Valid {
-				e.DNS = a.DNS.Value && !a.DNS.Null
-				if a.DNS.Null {
-					e.DNS = s.st.Net.DNS != nil && s.st.Net.DNS.All
+				if s.dnsOff == nil {
+					s.dnsOff = map[string]bool{}
 				}
+				s.dnsOff[e.Package] = !a.DNS.Null && !a.DNS.Value
 			}
-			e.DNS = e.DNS && s.st.Net.DNS != nil && e.Route == "direct"
 		}
+		s.coverDNS()
 		st := s.st.Net
 		s.mu.Unlock()
 		c.After(func() { s.Emit(proto.EventNetChanged, st) })
@@ -964,6 +972,7 @@ func (s *Server) builtin() {
 	h["net.reset"] = func(c *Call) (any, error) {
 		s.mu.Lock()
 		s.st.Net.Routes, s.st.Net.Apps, s.st.Net.Mitm, s.st.Net.DNS = []proto.Route{}, []proto.NetApp{}, nil, nil
+		s.dnsOff = nil
 		s.st.Net.Default = proto.NetChoice{Route: "direct"}
 		st := s.st.Net
 		s.mu.Unlock()
@@ -985,12 +994,9 @@ func (s *Server) builtin() {
 		}
 		s.st.Net.DNS = nil
 		if !p.Port.Null {
-			s.st.Net.DNS = &proto.NetDNS{Port: p.Port.Value, All: !p.All.Valid || p.All.Value}
+			s.st.Net.DNS = &proto.NetDNS{Port: p.Port.Value, All: p.All.Valid && !p.All.Null && p.All.Value}
 		}
-		for i := range s.st.Net.Apps {
-			a := &s.st.Net.Apps[i]
-			a.DNS = s.st.Net.DNS != nil && s.st.Net.DNS.All && a.Route == "direct"
-		}
+		s.coverDNS()
 		st := s.st.Net
 		s.mu.Unlock()
 		c.After(func() { s.Emit(proto.EventNetChanged, st) })

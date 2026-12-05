@@ -180,15 +180,25 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("event %s", e.Name)
 	}
 	ns, err = c.NetDnsSet(x, proto.NetDNSSet{Port: proto.Some(7053)})
-	if err != nil || ns.DNS == nil || ns.DNS.Port != 7053 || !ns.DNS.All {
+	if err != nil || ns.DNS == nil || ns.DNS.Port != 7053 || ns.DNS.All || ns.Apps[0].DNS {
 		t.Fatalf("net.dns.set %+v %v", ns, err)
 	}
 	if e := <-changed.C; e.Name != proto.EventNetChanged {
 		t.Fatalf("event %s", e.Name)
 	}
-	ns, err = c.NetAppsSet(x, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: "app.example", Route: proto.Some("direct"), Mitm: proto.Some(false), DNS: proto.Some(true)}}})
+	ns, err = c.NetAppsSet(x, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: "app.example", Route: proto.Some("direct"), Mitm: proto.Some(false)}}})
 	if err != nil || !ns.Apps[0].DNS {
-		t.Fatalf("net.apps.set dns %+v %v", ns, err)
+		t.Fatalf("net.apps.set direct %+v %v", ns, err)
+	}
+	<-changed.C
+	ns, err = c.NetAppsSet(x, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: "app.example", DNS: proto.Some(false)}}})
+	if err != nil || ns.Apps[0].DNS {
+		t.Fatalf("net.apps.set dns false %+v %v", ns, err)
+	}
+	<-changed.C
+	ns, err = c.NetAppsSet(x, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: "app.example", DNS: proto.Clear[bool]()}}})
+	if err != nil || !ns.Apps[0].DNS {
+		t.Fatalf("net.apps.set dns null %+v %v", ns, err)
 	}
 	<-changed.C
 	if ns, err = c.NetDnsSet(x, proto.NetDNSSet{Port: proto.Clear[int]()}); err != nil || ns.DNS != nil || ns.Apps[0].DNS {

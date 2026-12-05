@@ -1,22 +1,22 @@
-# bpf: the socket's traffic tag uid, else its owner, is one of { 1051, 10130, 10131, 20130 }
+# bpf @dns: the socket's owner, or for owners below 10000 its traffic tag uid, is one of { 1051, 10130, 10131, 20130 }
 table ip popcan_dns {
 	chain out {
 		type nat hook output priority -110; policy accept;
 		oifname "lo" accept
-		meta l4proto tcp th dport 853 xt match "bpf" reject with tcp reset
-		meta l4proto udp th dport 853 xt match "bpf" reject with icmp port-unreachable
-		meta l4proto tcp th dport 53 xt match "bpf" redirect to :7053
-		meta l4proto udp th dport 53 xt match "bpf" redirect to :7053
+		meta l4proto tcp th dport 853 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @dns reject with icmp port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" @dns redirect to :7053
+		meta l4proto udp th dport 53 xt match "bpf" @dns redirect to :7053
 	}
 }
 table ip6 popcan_dns {
 	chain out {
 		type nat hook output priority -110; policy accept;
 		oifname "lo" accept
-		meta l4proto tcp th dport 853 xt match "bpf" reject with tcp reset
-		meta l4proto udp th dport 853 xt match "bpf" reject with icmpv6 port-unreachable
-		meta l4proto tcp th dport 53 xt match "bpf" reject with tcp reset
-		meta l4proto udp th dport 53 xt match "bpf" reject with icmpv6 port-unreachable
+		meta l4proto tcp th dport 853 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @dns reject with icmpv6 port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 53 xt match "bpf" @dns reject with icmpv6 port-unreachable
 	}
 }
 table inet popcan_route {

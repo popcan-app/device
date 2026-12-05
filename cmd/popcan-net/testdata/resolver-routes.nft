@@ -1,0 +1,177 @@
+# bpf @dns: the socket's owner is one of { 10130 }
+# bpf @route_pl: the socket's owner is one of { 10123, 20123 }
+# bpf @route_de: the socket's owner is one of { 10124 }
+# bpf @route_us: the socket's owner is one of { 10125 }
+# bpf @resolver: the socket's owner is one of { 1051 }
+table ip popcan_dns {
+	chain out {
+		type nat hook output priority -110; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 853 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @dns reject with icmp port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" @dns redirect to :7053
+		meta l4proto udp th dport 53 xt match "bpf" @dns redirect to :7053
+	}
+}
+table ip6 popcan_dns {
+	chain out {
+		type nat hook output priority -110; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 853 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @dns reject with icmpv6 port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" @dns redirect to :7053
+		meta l4proto udp th dport 53 xt match "bpf" @dns redirect to :7053
+	}
+}
+table inet popcan_route {
+	map tcp_policy {
+		type uid : verdict
+		elements = {
+			10123 : jump r_pl_tcp,
+			10124 : jump m_de_tcp,
+			10125 : jump r_us_tcp,
+			10131 : jump m_direct_tcp,
+			20123 : jump r_pl_tcp
+		}
+	}
+	map udp_policy {
+		type uid : verdict
+		elements = {
+			10123 : jump r_pl_udp,
+			10124 : jump m_de_udp,
+			10125 : jump r_us_udp,
+			10131 : jump m_direct_udp,
+			20123 : jump r_pl_udp
+		}
+	}
+	map dns_policy {
+		type uid : verdict
+		elements = {
+			10124 : jump r_de_dns
+		}
+	}
+	chain nat_out {
+		type nat hook output priority -100; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 53 xt match "bpf" @route_pl jump r_pl_tcp
+		meta l4proto tcp th dport 53 xt match "bpf" @route_de jump r_de_tcp
+		meta l4proto udp th dport 53 xt match "bpf" @route_de jump r_de_dns
+		meta l4proto tcp th dport 53 xt match "bpf" @route_us jump r_us_tcp
+		meta l4proto tcp meta skuid vmap @tcp_policy
+		meta l4proto udp th dport 53 meta skuid vmap @dns_policy
+	}
+	chain mangle_out {
+		type route hook output priority -150; policy accept;
+		oifname "lo" accept
+		meta l4proto udp th dport 53 xt match "bpf" @route_pl jump r_pl_udp
+		meta l4proto udp th dport 53 xt match "bpf" @route_de jump r_de_udp
+		meta l4proto udp th dport 53 xt match "bpf" @route_us jump r_us_udp
+		meta l4proto tcp th dport 53 xt match "bpf" @resolver reject with tcp reset
+		meta l4proto udp th dport 53 xt match "bpf" @resolver reject
+		meta l4proto tcp th dport 853 xt match "bpf" @resolver reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @resolver reject
+		meta l4proto udp meta skuid vmap @udp_policy
+	}
+	chain pre {
+		type filter hook prerouting priority -150; policy accept;
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv4 meta l4proto udp tproxy ip to 127.0.0.1:7202 accept
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv6 meta l4proto udp tproxy ip6 to [::1]:7202 accept
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x04000000 meta nfproto ipv4 meta l4proto udp tproxy ip to 127.0.0.1:7205 accept
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x04000000 meta nfproto ipv6 meta l4proto udp tproxy ip6 to [::1]:7205 accept
+	}
+	chain post {
+		type filter hook postrouting priority 0; policy accept;
+		meta mark & 0x20000000 == 0x20000000 oifname != "lo" drop
+	}
+	chain r_pl_tcp {
+		meta nfproto ipv4 redirect to :7102
+		meta nfproto ipv6 redirect to :7102
+	}
+	chain r_pl_udp {
+		ct mark set ct mark & 0xe0ffffff | 0x01000000 meta mark set meta mark | 0x20000000
+	}
+	chain r_de_tcp {
+		meta l4proto tcp th dport 53 meta nfproto ipv4 redirect to :7303
+		meta l4proto tcp th dport 53 meta nfproto ipv6 redirect to :7303
+		meta nfproto ipv4 redirect to :7103
+		meta nfproto ipv6 redirect to :7103
+	}
+	chain r_de_dns {
+		meta nfproto ipv4 redirect to :7303
+		meta nfproto ipv6 redirect to :7303
+	}
+	chain r_de_udp {
+		th dport != 53 reject
+	}
+	chain r_us_tcp {
+		meta nfproto ipv4 redirect to :7104
+		meta nfproto ipv6 redirect to :7104
+	}
+	chain r_us_udp {
+		reject
+	}
+	chain r_fr_tcp {
+		meta nfproto ipv4 redirect to :7105
+		meta nfproto ipv6 redirect to :7105
+	}
+	chain r_fr_udp {
+		ct mark set ct mark & 0xe0ffffff | 0x04000000 meta mark set meta mark | 0x20000000
+	}
+	chain m_direct_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+	}
+	chain m_direct_udp {
+		th dport 443 reject
+	}
+	chain m_pl_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+		jump r_pl_tcp
+	}
+	chain m_pl_udp {
+		th dport 443 reject
+		jump r_pl_udp
+	}
+	chain m_de_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+		jump r_de_tcp
+	}
+	chain m_de_udp {
+		th dport 443 reject
+		jump r_de_udp
+	}
+	chain m_us_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+		jump r_us_tcp
+	}
+	chain m_us_udp {
+		th dport 443 reject
+		jump r_us_udp
+	}
+	chain m_fr_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+		jump r_fr_tcp
+	}
+	chain m_fr_udp {
+		th dport 443 reject
+		jump r_fr_udp
+	}
+}
+ip rule fwmark 0x20000000/0x20000000 lookup 9600 pref 9600
+ip route local 0.0.0.0/0 dev lo table 9600
+ip -6 rule fwmark 0x20000000/0x20000000 lookup 9600 pref 9600
+ip -6 route local ::/0 dev lo table 9600
