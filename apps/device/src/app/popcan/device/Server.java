@@ -333,6 +333,8 @@ final class Server {
                 return Ui::scrollTo;
             case "ui.watch":
                 return Ui::watch;
+            case "ui.capture":
+                return Ui::capture;
             case "ui.views":
                 return Ui::views;
             case "input.tap":

@@ -120,6 +120,7 @@ may change.
 | `ui.wait` | `Selector & {gone?=false, timeoutMs?=5000}` | `{match?}` |
 | `ui.scrollTo` | `Selector & {container?, maxScrolls?=20}` | `{match, scrolls}` |
 | `ui.watch` | `{on?=true}` | `{watching}`: `ui.changed` events while on |
+| `ui.capture` | `(Selector \| {ref}) & {pad?=0, maxSize?, timeoutMs?=5000}` | `{ref, display, bounds, width, height, png}`: the screen cropped to the element (base64 PNG) |
 | `ui.views` | | `{text}`: the focused activity's View hierarchy (`dumpsys activity top`) |
 | `input.tap` | `{display?=0, x, y, ms?=50, wait?=true}` | |
 | `input.swipe` | `{display?=0, x1, y1, x2, y2, ms?=300, wait?=true}` | |
@@ -539,6 +540,28 @@ after `:id/`), `class`, `package`, plus `clickable`, `checked`, `editable`,
 case-sensitive text instead of a case-insensitive substring) and
 `visibleOnly` (default true). Prefer `role` and `name`: they survive
 layout, id and class changes, the way Playwright's `getByRole` does.
+
+A selector can also relate the element to others, each given as a nested
+selector (at most 3 deep):
+
+| key | |
+|---|---|
+| `has` | an element with a descendant that matches |
+| `inside` | an element with an ancestor that matches; of the candidates, only those in the innermost such container are kept, so `{role:"image", inside:{has:{text:"Sale"}}}` is the image of the card that says "Sale", not every image of the page that also says it |
+| `near` | an element within `maxDistance` px (default 300) of a match, nearest first |
+| `above`, `below`, `leftOf`, `rightOf` | an element wholly on that side of a match (within `maxDistance` if given), nearest first |
+
+Give at most one of the positional keys; `has` keeps only the innermost
+matching containers too. Images are nodes like any other: role `image`,
+named by `contentDescription` or the HTML `alt` (Chromium falls back to
+the file name in `src`), present without a name too; what they show is
+not in the tree, so find them by what surrounds them and look at them
+with `ui.capture`. Chromium leaves out elements that mean nothing to
+accessibility, such as plain `<div>` wrappers: a product card built of
+them is not a node, its image and texts are siblings in the page, so on
+the web `near` and the directions are the reliable relations, and
+`inside` works where the card has a role (`<li>`, `<article>`, ARIA). A
+text-only `<div>` has role `text`.
 
 `ui.act` with a selector waits up to `timeoutMs` for a match that is
 visible, enabled and whose bounds stayed the same for 100 ms, then acts:
