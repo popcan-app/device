@@ -1,5 +1,6 @@
 package app.popcan.device;
 
+import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -12,7 +13,9 @@ import android.util.Base64;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.json.JSONArray;
@@ -42,6 +45,7 @@ final class Apps {
         boolean all = p.optBoolean("includeHidden", false);
         PackageManager pm = c.getPackageManager();
         List<JSONObject> apps = new ArrayList<>();
+        Set<String> running = runningPackages(c);
         for (ResolveInfo ri : launchable(c, null)) {
             String pkg = ri.activityInfo.packageName;
             boolean hidden = HIDDEN.contains(pkg);
@@ -52,6 +56,7 @@ final class Apps {
             a.put("label", String.valueOf(ri.loadLabel(pm)));
             a.put("system", (ri.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0);
             if (all) a.put("hidden", hidden);
+            a.put("running", running.contains(pkg));
             apps.add(a);
         }
         Collections.sort(apps, (x, y) -> {
@@ -78,5 +83,78 @@ final class Apps {
         b.compress(Bitmap.CompressFormat.PNG, 100, out);
         b.recycle();
         return new JSONObject().put("package", pkg).put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+    }
+
+    static String installed(Context c, JSONObject p) throws Server.Failure {
+        String pkg = Limits.id(p, "package");
+        try {
+            c.getPackageManager().getPackageUid(pkg, 0);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new Server.Failure("not_found", pkg + " is not installed");
+        }
+        return pkg;
+    }
+
+    private static String target(Context c, JSONObject p) throws Server.Failure {
+        String pkg = installed(c, p);
+        if (pkg.equals(c.getPackageName())) throw new Server.Failure("rejected", "the system app can't do that to itself");
+        return pkg;
+    }
+
+    static void forceStop(Context c, String pkg) throws Server.Failure {
+        try {
+            ActivityManager.class.getMethod("forceStopPackage", String.class).invoke(c.getSystemService(ActivityManager.class), pkg);
+        } catch (ReflectiveOperationException e) {
+            throw new Server.Failure("internal", "force-stop " + pkg + ": " + e.getCause());
+        }
+    }
+
+    static JSONObject launch(Context c, JSONObject p) throws Exception {
+        JSONObject q = new JSONObject(p.toString());
+        if (!q.has("display")) q.put("display", 0);
+        installed(c, q);
+        return Displays.launch(c, q).put("package", q.getString("package")).put("display", q.getInt("display"));
+    }
+
+    static JSONObject stop(Context c, JSONObject p) throws Exception {
+        String pkg = target(c, p);
+        forceStop(c, pkg);
+        return new JSONObject().put("package", pkg);
+    }
+
+    static JSONObject clearData(Context c, JSONObject p) throws Exception {
+        String pkg = target(c, p);
+        DeviceControl.shell("package", "clear", pkg);
+        return new JSONObject().put("package", pkg);
+    }
+
+    static JSONObject clearCache(Context c, JSONObject p) throws Exception {
+        String pkg = target(c, p);
+        DeviceControl.shell("package", "clear", "--cache-only", pkg);
+        return new JSONObject().put("package", pkg);
+    }
+
+    private static Set<String> runningPackages(Context c) {
+        Set<String> out = new HashSet<>();
+        List<ActivityManager.RunningAppProcessInfo> l = c.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (l != null) for (ActivityManager.RunningAppProcessInfo i : l) if (i.pkgList != null) out.addAll(Arrays.asList(i.pkgList));
+        return out;
+    }
+
+    static JSONObject running(Context c, JSONObject p) throws Exception {
+        String only = p.has("package") ? Limits.id(p, "package") : null;
+        List<ActivityManager.RunningAppProcessInfo> l = c.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        List<JSONObject> out = new ArrayList<>();
+        if (l != null) {
+            for (ActivityManager.RunningAppProcessInfo i : l) {
+                List<String> pkgs = i.pkgList == null ? new ArrayList<>() : new ArrayList<>(Arrays.asList(i.pkgList));
+                if (only != null && !pkgs.contains(only)) continue;
+                Collections.sort(pkgs);
+                out.add(new JSONObject().put("process", i.processName).put("pid", i.pid).put("uid", i.uid)
+                        .put("packages", new JSONArray(pkgs)).put("importance", i.importance));
+            }
+        }
+        Collections.sort(out, (x, y) -> Integer.compare(x.optInt("pid"), y.optInt("pid")));
+        return new JSONObject().put("processes", new JSONArray(out));
     }
 }

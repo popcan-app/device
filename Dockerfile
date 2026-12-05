@@ -408,6 +408,7 @@ COPY cmd ./cmd
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-init ./cmd/popcan-init; \
     CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/pcinstrd ./cmd/frida-relay; \
     CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-net ./cmd/popcan-net
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-data ./cmd/popcan-data
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS vendor
 ARG TARGETARCH
@@ -478,6 +479,8 @@ COPY --from=rro --chown=0:0 /out/system/ /system/
 COPY --from=init /out/popcan-init /popcan-init
 COPY --from=init --chown=0:0 --chmod=700 /out/pcinstrd /vendor/bin/pcinstrd
 COPY --from=init --chown=0:0 --chmod=700 /out/popcan-net /vendor/bin/popcan-net
+COPY --from=init --chown=0:0 --chmod=755 /out/popcan-data /vendor/bin/popcan-data
+COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-data.rc /vendor/etc/init/
 COPY --from=frida --chown=0:0 --chmod=700 /out/pcinstr /system/bin/pcinstr
 COPY --chown=0:0 --chmod=644 NOTICE LICENSE /system/etc/popcan/
 
