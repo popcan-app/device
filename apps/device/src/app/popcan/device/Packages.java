@@ -117,7 +117,8 @@ final class Packages {
     static JSONObject list(JSONObject p) throws Exception {
         boolean thirdParty = p.optBoolean("thirdParty", true);
         PackageManager pm = ctx.getPackageManager();
-        List<PackageInfo> all = new ArrayList<>(pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0)));
+        List<PackageInfo> all = new ArrayList<>(pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(
+                PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.MATCH_DISABLED_COMPONENTS)));
         all.sort(Comparator.comparing((PackageInfo i) -> i.packageName));
         JSONArray out = new JSONArray();
         for (PackageInfo i : all) {
@@ -131,6 +132,7 @@ final class Packages {
             if (i.versionName != null) o.put("versionName", i.versionName);
             String installer = installer(pm, i.packageName);
             if (installer != null) o.put("installer", installer);
+            Export.signers(o, i.signingInfo);
             out.put(o);
         }
         return new JSONObject().put("packages", out);
@@ -395,6 +397,7 @@ final class Packages {
                 o.put("minSdk", pi.applicationInfo.minSdkVersion).put("targetSdk", pi.applicationInfo.targetSdkVersion);
             }
             o.put("permissions", new JSONArray(pi.requestedPermissions == null ? List.of() : Arrays.asList(pi.requestedPermissions)));
+            Export.signers(o, pi.signingInfo);
         }
         o.put("abis", new JSONArray(plan.abis));
         JSONArray chosen = new JSONArray(), skipped = new JSONArray();

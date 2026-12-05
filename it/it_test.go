@@ -128,12 +128,16 @@ func install(ctx context.Context, path, id string, grant bool) (proto.PackagesIn
 	if err != nil {
 		return proto.PackagesInstalled{}, err
 	}
-	sub := dev.Subscribe(64, "packages.*")
-	defer sub.Close()
 	if _, err := dev.Upload(ctx, proto.UploadHeader{ID: id, Name: filepath.Base(path), Size: st.Size()}, f); err != nil {
 		return proto.PackagesInstalled{}, fmt.Errorf("upload: %w", err)
 	}
-	q, err := dev.PackagesInstall(ctx, proto.InstallRequest{Upload: id, Grant: &grant})
+	return installUploads(ctx, proto.InstallRequest{Upload: id, Grant: &grant})
+}
+
+func installUploads(ctx context.Context, req proto.InstallRequest) (proto.PackagesInstalled, error) {
+	sub := dev.Subscribe(64, "packages.*")
+	defer sub.Close()
+	q, err := dev.PackagesInstall(ctx, req)
 	if err != nil {
 		return proto.PackagesInstalled{}, fmt.Errorf("install: %w", err)
 	}

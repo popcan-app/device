@@ -92,6 +92,10 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("notify")) notifyDemo();
         String signatures = getIntent().getStringExtra("signatures");
         if (signatures != null) signatures(signatures.isEmpty() ? getPackageName() : signatures);
+        String write = getIntent().getStringExtra("write");
+        if (write != null) write(Integer.parseInt(write));
+        String perms = getIntent().getStringExtra("perms");
+        if (perms != null) perms(perms);
         String fetch = getIntent().getStringExtra("fetch");
         if (fetch != null) {
             new Thread(() -> {
@@ -608,6 +612,29 @@ public class MainActivity extends Activity {
         StringBuilder s = new StringBuilder();
         for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(b)) s.append(String.format("%02x", x));
         return s.toString();
+    }
+
+    private void perms(String names) {
+        StringBuilder b = new StringBuilder("perms " + getIntent().getStringExtra("id"));
+        for (String n : names.split(",")) {
+            b.append(' ').append(n).append('=').append(checkSelfPermission("android.permission." + n) == android.content.pm.PackageManager.PERMISSION_GRANTED ? 1 : 0);
+        }
+        log(b.toString());
+    }
+
+    private void write(int bytes) {
+        byte[] b = new byte[bytes];
+        new java.util.Random().nextBytes(b);
+        for (java.io.File dir : new java.io.File[] {getFilesDir(), getCacheDir()}) {
+            try (java.io.FileOutputStream f = new java.io.FileOutputStream(new java.io.File(dir, "written.bin"))) {
+                f.write(b);
+                f.getFD().sync();
+            } catch (java.io.IOException e) {
+                log("write error " + e);
+                return;
+            }
+        }
+        log("write " + getIntent().getStringExtra("id") + " done");
     }
 
     private void log(String s) {

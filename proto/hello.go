@@ -52,6 +52,14 @@ const (
 	FeatureContactsGuard      = "contactsGuard"
 	FeatureDNSSteering        = "dnsSteering"
 	FeatureAudioOut           = "audioOut"
+	FeatureAppPermissions     = "appPermissions"
+	FeatureAppEnabled         = "appEnabled"
+	FeatureAppSizes           = "appSizes"
+	FeatureAppAccess          = "appAccess"
+	FeaturePackageExport      = "packageExport"
+	FeaturePackageSigners     = "packageSigners"
+	FeatureImeSuppress        = "imeSuppress"
+	FeatureDeviceStorage      = "deviceStorage"
 )
 
 var Features = []string{
@@ -65,6 +73,8 @@ var Features = []string{
 	FeatureDNSSteering,
 	FeatureContactsVisibility, FeatureContactsGuard,
 	FeatureAudioOut,
+	FeatureAppPermissions, FeatureAppEnabled, FeatureAppSizes, FeatureAppAccess, FeaturePackageExport, FeaturePackageSigners,
+	FeatureImeSuppress, FeatureDeviceStorage,
 }
 
 type Image struct {

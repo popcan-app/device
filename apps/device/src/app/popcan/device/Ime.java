@@ -40,6 +40,7 @@ final class Ime {
             if (editor != null) s.put("editor", editor);
         }
         s.put("insetPx", insetPx(app));
+        s.put("suppressed", suppressed(app));
         s.put("density", app.getResources().getDisplayMetrics().density);
         return s;
     }
@@ -64,6 +65,24 @@ final class Ime {
             return null;
         });
         return new JSONObject().put("insetPx", px);
+    }
+
+    static boolean suppressed(Context c) {
+        return prefs(c).getBoolean("suppress", false);
+    }
+
+    static JSONObject suppress(JSONObject p) throws Exception {
+        Object v = p.opt("on");
+        if (!(v instanceof Boolean)) throw new Server.Failure("bad_params", "on must be true or false");
+        boolean on = (Boolean) v;
+        App app = App.instance;
+        prefs(app).edit().putBoolean("suppress", on).commit();
+        onMain(() -> {
+            Keyboard k = Keyboard.current;
+            if (k != null) k.suppress(on);
+            return null;
+        });
+        return new JSONObject().put("suppressed", on);
     }
 
     static JSONObject commit(JSONObject p) throws Exception {
