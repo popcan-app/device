@@ -55,6 +55,9 @@
     <uses-permission android:name="android.permission.DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.INSTALL_GRANT_RUNTIME_PERMISSIONS" />
     <uses-permission android:name="android.permission.GRANT_RUNTIME_PERMISSIONS" />
+    <uses-permission android:name="android.permission.REVOKE_RUNTIME_PERMISSIONS" />
+    <permission android:name="android.permission.FAKE_PACKAGE_SIGNATURE" android:protectionLevel="signature|development"
+        android:label="@string/fake_signature_label" android:description="@string/fake_signature_description" />
     <uses-permission android:name="android.permission.WHITELIST_RESTRICTED_PERMISSIONS" />
     <uses-permission android:name="android.permission.ACCESS_MTP" />
     <uses-permission android:name="android.permission.WRITE_MEDIA_STORAGE" />
