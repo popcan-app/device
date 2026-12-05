@@ -405,8 +405,9 @@ ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd ./cmd
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-init ./cmd/popcan-init; \
-    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/pcinstrd ./cmd/frida-relay; \
+COPY proto ./proto
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-init ./cmd/popcan-init && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/pcinstrd ./cmd/frida-relay && \
     CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-net ./cmd/popcan-net
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-data ./cmd/popcan-data
 COPY internal ./internal
