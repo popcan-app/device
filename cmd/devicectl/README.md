@@ -16,7 +16,7 @@ devicectl events
 - Every read has the `-timeout` deadline (30 s), except `events`. Lines up to 16 MiB are read.
 - `-addr @popcan.device` (any `@name`) connects to an abstract socket directly, from a process in the device's network namespace such as a sidecar (`docker run --network container:<android>`); otherwise `-addr` is a forwarded TCP port.
 - `-peer-uid n` (with `-addr @name`) refuses a socket whose server isn't uid `n`, checked with SO_PEERCRED before any byte is sent: pin the system app's uid from `hello`'s `uid` on a fresh device, so an app that takes a socket name over while the system app restarts gets nothing.
-- `hello` prints the server's `hello` data (protocol, version, features, image version, the system app's uid) and exits.
+- `hello` prints the server's `hello` data (protocol, version, features, image version, the system app's uid, whether the device is `ready`) and exits. Right after boot, `devicectl -timeout 90s wait device.ready` waits for readiness when `hello` says `"ready":false`.
 
 Screenshots (PROTOCOL.md, Virtual displays and input):
 

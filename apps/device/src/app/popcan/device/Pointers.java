@@ -1,0 +1,95 @@
+package app.popcan.device;
+
+final class Pointers {
+    static final int DOWN = 0, UP = 1, MOVE = 2, CANCEL = 3, POINTER_DOWN = 5, POINTER_UP = 6;
+    private static final int INDEX_SHIFT = 8, MASK = 0xff;
+    static final P[] NONE = new P[0];
+
+    static final class P {
+        final int id;
+        final float x, y;
+
+        P(int id, float x, float y) {
+            this.id = id;
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    private Pointers() {}
+
+    static int action(String type, int count, int index) {
+        switch (type) {
+            case "down":
+                return count == 1 ? DOWN : POINTER_DOWN | (index << INDEX_SHIFT);
+            case "move":
+                return MOVE;
+            case "up":
+                return count == 1 ? UP : POINTER_UP | (index << INDEX_SHIFT);
+            case "cancel":
+                return CANCEL;
+            default:
+                throw new IllegalArgumentException("type is down, move, up or cancel");
+        }
+    }
+
+    static boolean starts(int action) {
+        return (action & MASK) == DOWN;
+    }
+
+    static P[] after(int action, P[] ps) {
+        int a = action & MASK;
+        if (a == UP || a == CANCEL) return NONE;
+        if (a != POINTER_UP) return ps;
+        int index = action >> INDEX_SHIFT;
+        P[] out = new P[ps.length - 1];
+        for (int i = 0, k = 0; i < ps.length; i++) if (i != index) out[k++] = ps[i];
+        return out;
+    }
+
+    static P[] held(int action, P[] ps) {
+        return (action & MASK) == CANCEL ? NONE : ps;
+    }
+
+    interface Sink {
+        boolean send(long down, long now, int action, P[] ps, boolean wait) throws Exception;
+    }
+
+    static final class Stroke {
+        private final Sink sink;
+        private long down;
+        private P[] held = NONE;
+
+        Stroke(Sink sink) {
+            this.sink = sink;
+        }
+
+        boolean send(long now, int action, P[] ps, boolean wait) throws Exception {
+            if (starts(action) || down == 0) down = now;
+            if (!sink.send(down, now, action, ps, wait)) {
+                held = NONE;
+                cancel(now, held(action, ps));
+                if (!starts(action)) return false;
+                if (!sink.send(down, now, action, ps, wait)) {
+                    cancel(now, ps);
+                    return false;
+                }
+            }
+            held = after(action, ps);
+            return true;
+        }
+
+        void abandon(long now) {
+            cancel(now, held);
+            held = NONE;
+        }
+
+        private void cancel(long now, P[] ps) {
+            if (ps.length == 0) return;
+            try {
+                sink.send(down, now, CANCEL, ps, false);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+}

@@ -83,6 +83,7 @@ const (
 	EventContactsChanged     = "contacts.changed"
 	EventCalendarChanged     = "calendar.changed"
 	EventAppDataAudit        = "appdata.audit"
+	EventDeviceReady         = "device.ready"
 )
 
 type ImeSelection struct {
@@ -304,6 +305,7 @@ var eventTypes = map[string]func() any{
 	EventContactsChanged:     func() any { return new(Dirty) },
 	EventCalendarChanged:     func() any { return new(Dirty) },
 	EventAppDataAudit:        func() any { return new(AppDataAudit) },
+	EventDeviceReady:         func() any { return new(Empty) },
 }
 
 func Events() []string { return slices.Sorted(maps.Keys(eventTypes)) }

@@ -49,3 +49,66 @@ func TestServer(t *testing.T) {
 		t.Fatalf("empty tree: %v", err)
 	}
 }
+
+func TestReady(t *testing.T) {
+	st := Default()
+	st.Hello.Ready, st.Device.Ready = false, false
+	s := New(st)
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := proto.Dial(ctx, s.Dialer(), proto.Options{Conns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if h := c.Hello(); !h.Has(proto.FeatureReady) || h.Ready {
+		t.Fatalf("hello %+v", h)
+	}
+	ready := c.Subscribe(1, proto.EventDeviceReady)
+	apps := make(chan []proto.App, 1)
+	go func() {
+		l, err := c.AppsList(ctx, proto.AppsList{})
+		if err != nil {
+			t.Error(err)
+		}
+		apps <- l.Apps
+	}()
+	waited := make(chan error, 1)
+	go func() { waited <- c.WaitReady(ctx) }()
+	select {
+	case <-apps:
+		t.Fatal("apps.list answered before ready")
+	case <-waited:
+		t.Fatal("WaitReady returned before ready")
+	case <-time.After(100 * time.Millisecond):
+	}
+	s.SetReady()
+	if e := <-ready.C; e.Name != proto.EventDeviceReady {
+		t.Fatalf("%+v", e)
+	}
+	if l := <-apps; len(l) != 1 {
+		t.Fatalf("apps %+v", l)
+	}
+	if err := <-waited; err != nil {
+		t.Fatal(err)
+	}
+	if d, err := c.DeviceState(ctx); err != nil || !d.Ready {
+		t.Fatalf("%+v %v", d, err)
+	}
+
+	st.ReadyWait = 10 * time.Millisecond
+	s2 := New(st)
+	defer s2.Close()
+	c2, err := proto.Dial(ctx, s2.Dialer(), proto.Options{Conns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+	if _, err := c2.AppsList(ctx, proto.AppsList{}); !proto.IsCode(err, proto.CodeNotReady) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := c2.DeviceState(ctx); err != nil {
+		t.Fatalf("device.state waited: %v", err)
+	}
+}
