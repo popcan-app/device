@@ -39,6 +39,7 @@ devicectl uninstall -keep-data com.example.game
 
 - `install` checks locally that each file is a ZIP holding an APK and that several files are all APKs, uploads each over `-packages` (127.0.0.1:7103) as `devicectl-<n>-<file name>`, compares the device's SHA-256 with its own, calls `packages.install` and prints progress to stderr until `packages.installed` or `packages.failed`; it waits at least 10 minutes for each event.
 - `-splits all` installs every APK of a bundle; `-grant=false`, `-replace=false` and `-downgrade` map to the call's options.
+- `-target system` stages a system package instead (PROTOCOL.md, System packages); list and remove them with `devicectl call packages.system.list` and `devicectl call packages.system.remove '{"package":"..."}'`.
 - `uninstall` calls `packages.uninstall` and prints the result.
 
 Answering an NFC card's APDUs (PROTOCOL.md, NFC):

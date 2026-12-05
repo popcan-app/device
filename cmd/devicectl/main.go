@@ -45,7 +45,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7100", "forwarded control socket")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] <file>... | uninstall [-keep-data] <package>")
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] [-target user|system] <file>... | uninstall [-keep-data] <package>")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

@@ -58,6 +58,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init:", err)
 		os.Exit(1)
 	}
+	sysOn, err := systemPackagesMode(os.Environ())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init:", err)
+		os.Exit(1)
+	}
 	if err := isolateCgroup(); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init:", err)
 		os.Exit(1)
@@ -73,6 +78,10 @@ func main() {
 	}
 	if err := writeCACerts(cas); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init: ca certificates:", err)
+		os.Exit(1)
+	}
+	if err := applySystemPackages(sysOn); err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init: system packages:", err)
 		os.Exit(1)
 	}
 	if err := exec.Command("/proc/self/exe", "--guard").Start(); err != nil {
