@@ -127,6 +127,7 @@ final class Server {
                 if (Nfc.available(app)) hello.getJSONArray("features").put("nfc");
                 hello.getJSONArray("features").put("clipboard").put("isolation").put("screenshots").put("launchUri").put("uiWatchDisplays");
                 hello.put("image", Version.describe());
+                Ops.features(hello.getJSONArray("features"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -429,7 +430,7 @@ final class Server {
             case "nfc.transceive":
                 return Nfc::transceive;
             default:
-                return null;
+                return Ops.handler(app, method);
         }
     }
 }

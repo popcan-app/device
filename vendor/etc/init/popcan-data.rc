@@ -1,0 +1,8 @@
+on post-fs-data
+    start popcan-data
+
+service popcan-data /vendor/bin/popcan-data
+    user root
+    group root
+    capabilities SETUID SETGID KILL DAC_READ_SEARCH
+    disabled

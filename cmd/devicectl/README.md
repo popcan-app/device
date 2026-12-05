@@ -61,3 +61,20 @@ devicectl card -uid 08112233 apdus.json
 ```
 
 - `card` holds an ISO-DEP card to the phone with `nfc.card` and answers each `nfc.apdu` with the response whose command prefix (hex) matches longest, `6A82` when none does; it prints each exchange and exits when the card is removed.
+
+Screens, shared storage, logs and app data (PROTOCOL.md, Screen streams, Shared storage, Logs, App data). Inside the device's network namespace as root (a sidecar), `-addr @name` dials the abstract socket directly; through adb, forward it first:
+
+```sh
+devicectl -addr @popcan.screen screen -display 0 -max-size 1280 -duration 10s screen.h264
+devicectl -addr @popcan.files push a.jpg /DCIM/a.jpg
+devicectl -addr @popcan.files pull /DCIM/a.jpg copy.jpg
+devicectl -addr @popcan.logs logs -package com.example.app -level W -tail 100
+devicectl -addr @popcan.appdata appdata export com.example.app app.tar
+devicectl -addr @popcan.appdata appdata import -parts data com.example.app app.tar
+devicectl -addr @popcan.device call appdata.query '{"package":"com.example.app","db":"app.db","sql":"select * from t"}'
+```
+
+- `screen` writes the Annex B stream after the JSON header (printed to stderr) into the file until `-duration`, asking for a keyframe every `-keyframe-every` if set; `ffprobe`/`ffmpeg` read it as raw H.264.
+- `push` and `pull` copy one file and print `{size, sha256}`, the device's for `push` and their own for `pull`.
+- `logs` follows the log, one JSON entry per line, until interrupted.
+- `appdata export` writes the tar the device sends, `import` uploads one; `-parts` and `-cache` map to the header's fields.
