@@ -30,6 +30,7 @@ jobs:
       args: ${{ steps.pins.outputs.args }}
     env:
       HAS_FORMULA_KEY: ${{ secrets.FORMULA_DEPLOY_KEY != '' }}
+      HAS_TRANSLATIONS_KEY: ${{ secrets.TRANSLATIONS_DEPLOY_KEY != '' }}
     defaults:
       run:
         working-directory: device
@@ -59,6 +60,16 @@ jobs:
           { echo 'args<<EOF'; mise exec -- go run ./cmd/pins versions/16.yaml; echo EOF; } >> "$GITHUB_OUTPUT"
       - if: env.HAS_FORMULA_KEY == 'true'
         run: mise exec -- make formula
+      - if: github.event_name == 'schedule' && env.HAS_TRANSLATIONS_KEY == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: popcan-app/translations
+          path: translations
+          fetch-depth: 0
+          ssh-key: ${{ secrets.TRANSLATIONS_DEPLOY_KEY }}
+          persist-credentials: false
+      - if: github.event_name == 'schedule' && env.HAS_TRANSLATIONS_KEY == 'true'
+        run: mise exec -- make translations-drift
 
   build:
     name: build ${{ matrix.arch }}

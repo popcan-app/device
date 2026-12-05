@@ -184,7 +184,7 @@ final class Passkeys {
             s.addText(o.getId(), null, List.of(HINT + "SLICE_HINT_OPTION_ID"));
             s.addText(k.optString("id"), null, List.of(HINT + "SLICE_HINT_DEDUPLICATION_ID"));
             s.addText("false", null, List.of(HINT + "SLICE_HINT_IS_DEFAULT_ICON_PREFERRED"));
-            s.addText(c.getString(R.string.passkey), null, List.of(HINT + "SLICE_HINT_TYPE_DISPLAY_NAME"));
+            s.addText(c.getString(R.string.device_passkeys_passkey), null, List.of(HINT + "SLICE_HINT_TYPE_DISPLAY_NAME"));
             s.addText(k.optString("userName"), null, List.of(HINT + "SLICE_HINT_USER_NAME"));
             if (k.has("userDisplayName")) {
                 s.addText(k.optString("userDisplayName"), null, List.of(HINT + "SLICE_HINT_CREDENTIAL_TYPE_DISPLAY_NAME"));
