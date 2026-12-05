@@ -204,6 +204,14 @@ func classify(err error) error {
 }
 
 func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
+	err := c.send(ctx, method, params, out)
+	if ns, ok := errors.AsType[notSent](err); ok {
+		return ns.err
+	}
+	return err
+}
+
+func (c *Conn) send(ctx context.Context, method string, params, out any) error {
 	id := c.nextID.Add(1)
 	line, err := encodeRequest(id, method, params)
 	if err != nil {
@@ -213,7 +221,7 @@ func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
 	c.mu.Lock()
 	if c.pending == nil {
 		c.mu.Unlock()
-		return c.closedErr()
+		return notSent{c.closedErr()}
 	}
 	if len(c.pending) >= c.opt.MaxPending {
 		c.mu.Unlock()
@@ -223,6 +231,9 @@ func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
 	c.mu.Unlock()
 	if err := c.write(ctx, line); err != nil {
 		c.forget(id)
+		if errors.Is(err, ErrClosed) {
+			return notSent{err}
+		}
 		return err
 	}
 	select {
@@ -242,6 +253,12 @@ func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
 		return ctx.Err()
 	}
 }
+
+type notSent struct{ err error }
+
+func (e notSent) Error() string { return e.err.Error() }
+
+func (e notSent) Unwrap() error { return e.err }
 
 func (c *Conn) closedErr() error {
 	<-c.done
