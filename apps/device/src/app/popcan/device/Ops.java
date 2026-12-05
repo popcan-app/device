@@ -1,0 +1,147 @@
+package app.popcan.device;
+
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
+import android.os.Process;
+import android.util.Log;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Semaphore;
+import java.util.function.Consumer;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+final class Ops {
+    private Ops() {}
+
+    static void start(App app) {
+        Screen.start(app);
+        Storage.start(app);
+        Logs.start(app);
+        AppData.start(app);
+    }
+
+    static void features(JSONArray f) {
+        f.put("screen").put("files").put("logs").put("appdata").put("appsControl").put("animations").put("mitmWindows").put("caCerts");
+    }
+
+    static Server.Handler handler(App app, String method) {
+        switch (method) {
+            case "apps.launch":
+                return p -> Apps.launch(app, p);
+            case "apps.stop":
+                return p -> Apps.stop(app, p);
+            case "apps.clearData":
+                return p -> Apps.clearData(app, p);
+            case "apps.clearCache":
+                return p -> Apps.clearCache(app, p);
+            case "apps.running":
+                return p -> Apps.running(app, p);
+            case "display.keyframe":
+                return Screen::keyframe;
+            case "display.streams":
+                return p -> Screen.list();
+            case "files.list":
+                return Storage::list;
+            case "files.stat":
+                return Storage::stat;
+            case "files.mkdir":
+                return Storage::mkdir;
+            case "files.move":
+                return Storage::move;
+            case "files.delete":
+                return Storage::delete;
+            case "logs.read":
+                return p -> Logs.read(app, p);
+            case "appdata.databases":
+                return p -> AppData.databases(app, p);
+            case "appdata.query":
+                return p -> AppData.query(app, p);
+            case "device.animations":
+                return p -> DeviceControl.setAnimations(app, p);
+            case "net.mitm.window":
+                return Network::window;
+            case "ca.list":
+                return p -> CaRuntime.list(app);
+            case "ca.add":
+                return p -> CaRuntime.add(app, p);
+            case "ca.remove":
+                return p -> CaRuntime.remove(app, p);
+            default:
+                return null;
+        }
+    }
+
+    static boolean trusted(LocalSocket s) throws IOException {
+        int uid = s.getPeerCredentials().getUid();
+        return uid == 0 || uid == Process.SHELL_UID || uid == Process.SYSTEM_UID;
+    }
+
+    static void serve(String name, int max, Consumer<LocalSocket> session) {
+        Semaphore slots = new Semaphore(max);
+        Thread t = new Thread(() -> {
+            LocalServerSocket server;
+            try {
+                server = new LocalServerSocket(name);
+            } catch (IOException e) {
+                Log.e(App.TAG, "listen @" + name, e);
+                return;
+            }
+            for (;;) {
+                try {
+                    LocalSocket s = server.accept();
+                    if (!trusted(s)) {
+                        s.close();
+                        continue;
+                    }
+                    if (!slots.tryAcquire()) {
+                        reply(s.getOutputStream(), refusal("busy", "too many connections to @" + name));
+                        s.close();
+                        continue;
+                    }
+                    Thread w = new Thread(() -> {
+                        try {
+                            session.accept(s);
+                        } catch (RuntimeException e) {
+                            Log.w(App.TAG, name + ": " + e);
+                        } finally {
+                            slots.release();
+                            try {
+                                s.close();
+                            } catch (IOException ignored) {
+                            }
+                        }
+                    }, "popcan-" + name);
+                    w.setDaemon(true);
+                    w.start();
+                } catch (IOException e) {
+                    Log.w(App.TAG, "accept @" + name, e);
+                }
+            }
+        }, "popcan-listen-" + name);
+        t.setDaemon(true);
+        t.start();
+    }
+
+    static JSONObject refusal(String code, String message) {
+        try {
+            return new JSONObject().put("ok", false).put("error", new JSONObject().put("code", code).put("message", message == null ? "" : message));
+        } catch (org.json.JSONException e) {
+            return new JSONObject();
+        }
+    }
+
+    static void reply(OutputStream out, JSONObject o) throws IOException {
+        out.write((o + "\n").getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    static int peer(LocalSocket s) {
+        try {
+            return s.getPeerCredentials().getUid();
+        } catch (IOException e) {
+            return -1;
+        }
+    }
+}

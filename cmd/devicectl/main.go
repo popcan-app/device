@@ -19,6 +19,11 @@
 //	adb forward tcp:7103 localabstract:popcan.packages
 //	devicectl install game.xapk
 //	devicectl uninstall com.example.game
+//
+//	devicectl -addr @popcan.screen screen -display 0 out.h264
+//	devicectl -addr @popcan.files push a.jpg /DCIM/a.jpg
+//	devicectl -addr @popcan.logs logs -package com.example.app
+//	devicectl -addr @popcan.appdata appdata export com.example.app app.tar
 package main
 
 import (
@@ -48,7 +53,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7100", "control socket: host:port, or @name for an abstract socket in this network namespace")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port|@abstract] [-timeout d] hello | call <method> [params JSON] | screenshot [-display n] [-format png|jpeg] [-quality q] [-max-side n] <file> | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] [-target user|system] <file>... | uninstall [-keep-data] <package>")
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port|@abstract] [-timeout d] hello | call <method> [params JSON] | screenshot [-display n] [-format png|jpeg] [-quality q] [-max-side n] <file> | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] [-target user|system] <file>... | uninstall [-keep-data] <package> | screen [-display n] [-max-size n] [-bit-rate n] [-max-fps n] [-duration d] [-keyframe-every d] <out.h264> | pull <path> <file> | push <file> <path> | logs [-package p] [-level l] [-tag t] [-tail n] [-since ms] | appdata export|import [-parts p,...] [-cache] <package> <file.tar>")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -68,6 +73,16 @@ func run(addr string, timeout time.Duration, args []string) error {
 		return feedCamera(addr, args[1:])
 	case "microphone":
 		return feedMicrophone(addr, args[1:])
+	case "screen":
+		return screen(addr, args[1:])
+	case "pull":
+		return pull(addr, args[1:])
+	case "push":
+		return push(addr, args[1:])
+	case "logs":
+		return logs(addr, args[1:])
+	case "appdata":
+		return appdata(addr, args[1:])
 	}
 	var inst installOptions
 	var uploads []string

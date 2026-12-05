@@ -55,6 +55,7 @@ public class App extends Application {
         SystemPackages.start(this);
         Signatures.start(this);
         Clipboard.start(this);
+        Ops.start(this);
         HandlerThread t = new HandlerThread("popcan-sync");
         t.start();
         work = new Handler(t.getLooper());

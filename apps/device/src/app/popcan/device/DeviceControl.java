@@ -67,7 +67,37 @@ final class DeviceControl {
         s.put("style", t.optString("android.theme.customization.theme_style", "TONAL_SPOT"));
         s.put("airplane", Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) == 1);
         s.put("wifi", c.getSystemService(WifiManager.class).isWifiEnabled());
+        s.put("animations", animations(cr));
         return s;
+    }
+
+    private static final String[][] ANIMATIONS = {
+        {"window", Settings.Global.WINDOW_ANIMATION_SCALE},
+        {"transition", Settings.Global.TRANSITION_ANIMATION_SCALE},
+        {"animator", Settings.Global.ANIMATOR_DURATION_SCALE},
+    };
+
+    private static JSONObject animations(ContentResolver cr) throws Exception {
+        JSONObject a = new JSONObject();
+        for (String[] k : ANIMATIONS) a.put(k[0], (double) Settings.Global.getFloat(cr, k[1], 1f));
+        return a;
+    }
+
+    static JSONObject setAnimations(Context c, JSONObject p) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        float[] v = new float[ANIMATIONS.length];
+        for (int i = 0; i < ANIMATIONS.length; i++) {
+            String key = ANIMATIONS[i][0];
+            v[i] = Float.NaN;
+            if (p.has("all")) v[i] = (float) p.optDouble("all", Double.NaN);
+            if (p.has(key)) v[i] = (float) p.optDouble(key, Double.NaN);
+            if (!p.has("all") && !p.has(key)) continue;
+            if (!(v[i] >= 0 && v[i] <= 10)) throw new Server.Failure("bad_params", key + " must be 0 to 10");
+        }
+        for (int i = 0; i < ANIMATIONS.length; i++) {
+            if (!Float.isNaN(v[i])) Settings.Global.putFloat(cr, ANIMATIONS[i][1], v[i]);
+        }
+        return animations(cr);
     }
 
     static JSONObject setLocation(Context c, JSONObject p) throws Exception {

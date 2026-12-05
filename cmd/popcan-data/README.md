@@ -1,0 +1,33 @@
+# popcan-data
+
+Installed as `/vendor/bin/popcan-data` (root, 0755) and started by init at `post-fs-data` with only `SETUID`, `SETGID`, `KILL` and `DAC_READ_SEARCH`. It does for the system app what an app uid can't: read the device's logs, and read and replace another app's private data. The device protocol's `logs.*`, `appdata.*`, `@popcan.logs` and `@popcan.appdata` ([docs/PROTOCOL.md](../../docs/PROTOCOL.md#app-data)) are its public face; nothing else talks to it.
+
+## Socket
+
+Abstract `@popcan.data`. A connection is accepted only from uid 0 or the uid `/data/system/packages.list` gives `app.popcan.device`, read again for each connection (SO_PEERCRED); anything else is closed before a byte is read. At most 8 connections at once. One request per connection: a JSON line, then a JSON reply line, then, for the streaming operations, raw bytes.
+
+| `op` | Request | Reply |
+|---|---|---|
+| `logs` | `{uids?, pid?, since?, max?=500, level?="V", tags?, buffers?=["main","system","crash"], follow?, tail?}` | `{ok, entries, truncated}`; with `follow`, `{ok}` and then one entry per line until either side closes |
+| `databases` | `{package}` | `{ok, databases:[{path, size, mtime, wal}]}` |
+| `query` | `{package, db, sql, maxRows?=500, maxBytes?=1 MiB, timeoutMs?=5000}` | `{ok, columns, rows, truncated, immutable?}` |
+| `export` | `{package, parts?=["data","user_de"], cache?=false}` | `{ok}`, then a tar stream until EOF |
+| `import` | `{package, parts?, size}` | `{ok}`; then it reads exactly `size` bytes of tar and replies `{ok, entries, bytes, skipped}` |
+
+Errors are `{ok:false, error:{code, message}}` with the protocol's codes (`bad_params`, `not_found`, `rejected`, `timeout`, `invalid`, `unsupported`, `internal`).
+
+## How it keeps to its job
+
+- The package is looked up in `packages.list`: a well-formed name of an app of user 0 (uid 10000 to 19999), never a path, never the system app. Its directories are fixed: `/data/user/0/<package>`, `/data/user_de/0/<package>`, `/data/media/0/Android/data/<package>`, `/data/media/0/Android/obb/<package>`.
+- Everything that touches app files runs in a child (`popcan-data worker`) that is the app: its uid and gid, plus its cache group, `ext_data_rw`, `ext_obb_rw` and `everybody`, no capabilities. It can read and write exactly what the app itself can, so a symlink or a hard link the app planted leads nowhere the app couldn't already go, and restored files belong to the app as if it had written them.
+- The worker still walks directories by file descriptor with `O_NOFOLLOW` on every component. Archive entries must start with a part being restored, may not hold `..`, empty or absolute components or NUL, at most 64 levels and 500000 entries; symlinks are restored as symlinks and never followed, a path through one is refused, hard links, devices and FIFOs are skipped. A restore first empties each part it restores. Ownership comes from the app; modes from the archive without set-uid; group ids are mapped to the app's own (cache groups to its cache group, `ext_data_rw`/`ext_obb_rw` kept).
+- `cache/` and `code_cache/` are exported as empty directories unless `cache` is set.
+- Queries run `/system/bin/sqlite3 -safe -readonly` as the app, with `PRAGMA query_only`, no dot commands, a timeout and caps on rows and bytes. A WAL database whose `-shm` file is missing can't be opened read-only, and one the app locked exclusively can't be read; then the main file is read with `immutable=1`, which ignores what only the WAL holds, and the reply says `immutable`.
+- Logs come from `logcat -B` run as the `log` user; entries are decoded from logd's binary records and filtered by uid and pid in logd, by level, tag and time here.
+- On a kernel with SELinux, restored directories are relabelled with `restorecon -RF`; this image runs without it.
+
+## Tests
+
+`go test ./cmd/popcan-data` (any OS): round trips of export and import, refused escapes (`..`, absolute names, other parts, writes through planted symlinks), the group mapping, the peer rule, logd record decoding and filters, `logcat` arguments, sqlite3 output parsing and request validation.
+
+Linux only (`main_other.go` exits).

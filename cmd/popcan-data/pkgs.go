@@ -1,0 +1,62 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"regexp"
+	"strconv"
+)
+
+const (
+	devicePackage   = "app.popcan.device"
+	maxPackagesList = 8 << 20
+	firstAppUID     = 10000
+	lastAppUID      = 19999
+	cacheGIDOffset  = 10000
+	extDataRW       = 1078
+	extObbRW        = 1079
+	everybody       = 9997
+)
+
+var packageName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$`)
+
+type app struct {
+	Package string
+	UID     int
+}
+
+func (a app) cacheGID() int { return a.UID + cacheGIDOffset }
+
+func lookup(list []byte, pkg string) (app, error) {
+	if len(pkg) > 255 || !packageName.MatchString(pkg) {
+		return app{}, errors.New("not a package name")
+	}
+	if len(list) > maxPackagesList {
+		return app{}, errors.New("package list too large")
+	}
+	for line := range bytes.SplitSeq(list, []byte("\n")) {
+		f := bytes.Fields(line)
+		if len(f) < 2 || string(f[0]) != pkg {
+			continue
+		}
+		u, err := strconv.Atoi(string(f[1]))
+		if err != nil {
+			return app{}, errors.New("malformed package list")
+		}
+		if u < firstAppUID || u > lastAppUID {
+			return app{}, errors.New("not an app of user 0")
+		}
+		return app{Package: pkg, UID: u}, nil
+	}
+	return app{}, errNotInstalled
+}
+
+var errNotInstalled = errors.New("not installed")
+
+func allowedPeer(uid uint32, list []byte) bool {
+	if uid == 0 {
+		return true
+	}
+	a, err := lookup(list, devicePackage)
+	return err == nil && uint32(a.UID) == uid
+}
