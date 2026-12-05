@@ -49,6 +49,7 @@ const (
 	FeatureReady              = "ready"
 	FeatureMgmtNetworks       = "managementNetworks"
 	FeatureContactsVisibility = "contactsVisibility"
+	FeatureContactsGuard      = "contactsGuard"
 	FeatureDNSSteering        = "dnsSteering"
 )
 
@@ -61,7 +62,7 @@ var Features = []string{
 	FeatureAppsControl, FeatureAnimations, FeatureMitmWindows, FeatureCACerts, FeatureWeb,
 	FeaturePeerUID, FeatureIsolationNets, FeatureBrowserClosed, FeatureReady, FeatureMgmtNetworks,
 	FeatureDNSSteering,
-	FeatureContactsVisibility,
+	FeatureContactsVisibility, FeatureContactsGuard,
 }
 
 type Image struct {
