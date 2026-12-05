@@ -59,7 +59,7 @@ func identity(env []string, args []string) (map[string]string, []string, error) 
 	for _, e := range env {
 		k, v, ok := strings.Cut(e, "=")
 		name, isOurs := strings.CutPrefix(k, "POPCAN_")
-		if !ok || !isOurs || k == caCertsVar {
+		if !ok || !isOurs || k == caCertsVar || k == systemPackagesVar {
 			continue
 		}
 		name = strings.ToLower(name)

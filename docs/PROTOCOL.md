@@ -22,7 +22,7 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -42,7 +42,7 @@ request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call), `timeout`, `nothing_pending`, `hal_unavailable`,
 `enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, contacts and
-calendar before the user is unlocked, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected), `unsupported` (the kernel can't steer, a system install), `internal`, and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `aborted`, `failed`). Messages are for logs only and
+calendar before the user is unlocked, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected), `unsupported` (the kernel can't steer), `internal`, and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`). Messages are for logs only and
 may change.
 
 ## Methods
@@ -152,6 +152,8 @@ may change.
 | `packages.uninstall` | `{package, keepData?=false}` | `{package, keptData}` |
 | `packages.uploads` | | `{uploads:[{id, name?, size, complete, busy, expiresAt?}]}` |
 | `packages.discard` | `{upload}` | `{upload}`: deletes a finished upload now |
+| `packages.system.list` | | `{packages:[SystemPackage], rebootRequired, disabled?}` |
+| `packages.system.remove` | `{package}` | `{package, state:"dropped"\|"pending-remove", rebootRequired}` |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -192,7 +194,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `nfc.tag.written` | `{id, ndef, records}`: an app wrote the tag's NDEF message |
 | `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: at most one per 300 ms, while `ui.watch` is on |
 | `packages.progress` | `{id, stage:"inspecting"\|"writing"\|"committing"\|"obb", bytes?, total?}`: at most two a second while writing |
-| `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}` |
+| `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}`; for `target:"system"` also `{target, systemId, rebootRequired}` |
 | `packages.failed` | `{id, package?, code, message, installed?}`: `installed` is true when only the OBB files failed |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 
@@ -726,11 +728,11 @@ Before the PackageInstaller session the device checks, and fails with the code i
 
 The session is a full install with install reason `user`, package source `other` (so Android's restricted settings for sideloaded apps don't apply) and no user action; `testOnly` APKs are allowed, and with `grant` every requested runtime permission is granted, restricted ones (SMS, call log, background location) allowlisted. The system app does not ask to become the update owner, so `adb install` and other installers can still update the app. `downgrade` asks Android to accept a lower `versionCode`, which it does on this image because the build is debuggable. One install runs at a time; up to 8 wait, more are refused with `busy`.
 
-`packages.failed` codes, from the device's own checks or from the PackageInstaller status (refined by the legacy `INSTALL_FAILED_*` code): `invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `aborted`, `timeout`, `failed` (any other failure), `internal`. `message` is for logs.
+`packages.failed` codes, from the device's own checks or from the PackageInstaller status (refined by the legacy `INSTALL_FAILED_*` code): `invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported` (system packages only), `aborted`, `timeout`, `failed` (any other failure), `internal`. `message` is for logs.
 
 OBB files are written after the install to `/sdcard/Android/obb/<package>/`, which vold then gives to the app's uid (group `ext_obb_rw`), as when the app writes them itself. If that fails the app stays installed and `packages.failed` carries `installed:true` and code `storage`.
 
-`target` is `user`; `target:"system"` is reserved for system packages a user supplies (designed separately) and fails with `unsupported`.
+`target:"system"` stages a [system package](#system-packages) instead of installing.
 
 `PackageInfo` from `packages.info`:
 
@@ -747,3 +749,17 @@ OBB files are written after the install to `/sdcard/Android/obb/<package>/`, whi
 `problems` lists what would fail the install with these uploads (`replace` and no `downgrade` assumed). `label`, `name`, the package name and the permissions come from the uploaded files and are untrusted display text.
 
 `packages.uninstall` removes the app for the user (`keepData` keeps its data and cache, as `pm uninstall -k`) and fails with `not_found` when it isn't installed. Called again without `keepData` on an app uninstalled with it, it deletes the kept data. Any app can be removed, whoever installed it. For a system app Android decides what that means (removing its updates, or hiding it for the user).
+
+### System packages
+
+> **The portal must warn before it stages a system package.** Running an app as a privileged system app is a grey area: it can break or bypass what the app's publisher and other services expect, may violate their terms of service, and the user does it on their own responsibility; Popcan takes none. Show this, and have the user confirm it, before every `packages.install` with `target:"system"`.
+
+A user can supply any app to run as a privileged system app, as if the image had it in `/system/priv-app`: it gets `FLAG_SYSTEM` and `PRIVATE_FLAG_PRIVILEGED`, the privileged permissions it requests (this image doesn't enforce the privapp allowlist, `ro.control_privapp_permissions=disable`) and the system linker namespace. The image ships no such app and downloads none. Nothing is modified or re-signed.
+
+`packages.install` with `target:"system"` takes the same uploads, formats, split choice and checks as a normal install, and fails the same way, plus: `blocked` for `android` and the system app, `unsupported` for a `sharedUserId` of the platform (`android.uid.*`) and for OBB files (install those after the boot), `conflict` when the package is part of the image, `storage` beyond 32 system packages. An installed version, whether a user app or an earlier system package, must accept the new signature. The chosen APKs and their native libraries (the device ABI's, extracted as a system app needs them) are stored with their SHA-256 in the system app's device-protected storage on the data volume; `packages.installed` then carries `target:"system"`, `systemId` and `rebootRequired:true`. Staging a package that has a pending one replaces it; staging over an active one marks the active one `pending-remove`.
+
+Nothing changes until the next boot. Before Android starts, popcan-init checks every staged package (files owned by the system app, nothing else in its directory, sizes and hashes as recorded) and binds a copy of `/system/priv-app` over the original with a read-only directory `user-<id>` per package; a package that fails the check stops the boot with a message in the container log. `POPCAN_SYSTEM_PACKAGES=off` boots without any of them, and Android then deletes their data as for a removal. After the boot the system app marks mounted packages `active` and, with `grant`, grants their runtime permissions once.
+
+`packages.system.remove` drops a pending package at once (`dropped`) or marks an active one `pending-remove`; an update on the data partition (`updatedOnData`, installed over the system package by `adb install` or a store) is uninstalled first. The next boot doesn't mount it, deletes its files and Android's caches for it, and Android wipes its data, so the device is back to a clean state.
+
+`SystemPackage`: `{id, package, state:"pending-install"|"active"|"pending-remove", versionCode, versionName?, label?, files, bytes, updatedOnData?, privileged?}`. `privileged` says whether Android scanned it from its mounted directory; `rebootRequired` is true while any package isn't `active`; `disabled` reports a boot with `POPCAN_SYSTEM_PACKAGES=off`. `label` and `versionName` come from the uploaded files.

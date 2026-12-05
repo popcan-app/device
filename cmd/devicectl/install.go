@@ -30,6 +30,7 @@ type installOptions struct {
 	grant     bool
 	replace   bool
 	downgrade bool
+	target    string
 	files     []string
 }
 
@@ -41,11 +42,15 @@ func parseInstall(args []string) (installOptions, error) {
 	fs.BoolVar(&o.grant, "grant", true, "grant every runtime permission the app requests")
 	fs.BoolVar(&o.replace, "replace", true, "replace an installed version")
 	fs.BoolVar(&o.downgrade, "downgrade", false, "allow a lower versionCode than the installed one")
+	fs.StringVar(&o.target, "target", "user", "user: a normal app; system: a system package, installed at the next boot")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
 	if o.splits != "device" && o.splits != "all" {
 		return o, errors.New("-splits must be device or all")
+	}
+	if o.target != "user" && o.target != "system" {
+		return o, errors.New("-target must be user or system")
 	}
 	o.files = fs.Args()
 	if len(o.files) == 0 {
@@ -233,6 +238,9 @@ type packageEvent struct {
 
 func installUploads(send func(string, any) error, next func() (message, error), o installOptions, ids []string, out, progress io.Writer) error {
 	params := map[string]any{"uploads": ids, "splits": o.splits, "grant": o.grant, "replace": o.replace, "downgrade": o.downgrade}
+	if o.target == "system" {
+		params["target"] = "system"
+	}
 	if err := send("packages.install", params); err != nil {
 		return err
 	}

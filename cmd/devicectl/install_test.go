@@ -261,9 +261,9 @@ func TestInstallUploads(t *testing.T) {
 				return m, nil
 			}
 			var out, progress bytes.Buffer
-			o := installOptions{splits: "all", grant: true, replace: true}
+			o := installOptions{splits: "all", grant: true, replace: true, target: "system"}
 			err := installUploads(send, next, o, []string{"a", "b"}, &out, &progress)
-			if want := `packages.install {"downgrade":false,"grant":true,"replace":true,"splits":"all","uploads":["a","b"]}`; len(sent) != 1 || sent[0] != want {
+			if want := `packages.install {"downgrade":false,"grant":true,"replace":true,"splits":"all","target":"system","uploads":["a","b"]}`; len(sent) != 1 || sent[0] != want {
 				t.Fatalf("sent %v", sent)
 			}
 			if tt.wantErr != "" {
@@ -306,6 +306,7 @@ func TestRunInstallArgs(t *testing.T) {
 	}{
 		{[]string{"install"}, "needs an APK"},
 		{[]string{"install", "-splits", "some", apk}, "-splits"},
+		{[]string{"install", "-target", "vendor", apk}, "-target"},
 		{[]string{"install", bundle, apk}, "all be APKs"},
 		{[]string{"install", junk}, "not a ZIP"},
 		{[]string{"install", filepath.Join(t.TempDir(), "missing.apk")}, "no such file"},

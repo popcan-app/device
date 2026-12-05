@@ -62,6 +62,7 @@ final class Packages {
         boolean replace = true;
         boolean grant = true;
         boolean downgrade;
+        boolean system;
     }
 
     private Packages() {}
@@ -82,9 +83,9 @@ final class Packages {
 
     static JSONObject install(JSONObject p) throws Exception {
         String target = p.optString("target", "user");
-        if (target.equals("system")) throw new Server.Failure("unsupported", "system installs are not available yet");
-        if (!target.equals("user")) throw new Server.Failure("bad_params", "target must be user");
+        if (!target.equals("user") && !target.equals("system")) throw new Server.Failure("bad_params", "target must be user or system");
         Options o = new Options();
+        o.system = target.equals("system");
         o.all = all(p);
         o.replace = p.optBoolean("replace", true);
         o.grant = p.optBoolean("grant", true);
@@ -168,10 +169,22 @@ final class Packages {
             progress(id, "inspecting", -1, -1);
             try (Bundles.Plan plan = Bundles.inspect(ctx, ups, o.all)) {
                 pkg = plan.base.pkg;
-                check(plan, o.replace, o.downgrade);
+                check(plan, o.replace || o.system, o.downgrade);
+                if (o.system) SystemPackages.refuse(plan);
                 if (!plan.problems.isEmpty()) throw new Bundles.Fail(plan.problems.get(0)[0], plan.problems.get(0)[1]);
                 long need = plan.bytes() + plan.obbBytes() + Uploads.RESERVE;
                 if (Environment.getDataDirectory().getUsableSpace() < need) throw new Bundles.Fail("storage", "not enough free space for " + need + " bytes");
+                if (o.system) {
+                    progress(id, "staging", -1, -1);
+                    JSONObject staged = SystemPackages.stage(plan, o.grant);
+                    JSONObject done = new JSONObject().put("id", id).put("package", pkg).put("format", plan.format).put("target", "system")
+                            .put("systemId", staged.getString("id")).put("versionCode", plan.base.versionCode).put("splits", splitNames(plan.chosen))
+                            .put("rebootRequired", true).put("ms", SystemClock.elapsedRealtime() - start);
+                    if (plan.info.versionName != null) done.put("versionName", plan.info.versionName);
+                    drop = true;
+                    Server.emit("packages.installed", done);
+                    return;
+                }
                 Intent r = commit(id, plan, o);
                 int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
                 if (status != PackageInstaller.STATUS_SUCCESS) {
@@ -270,7 +283,7 @@ final class Packages {
         }
     }
 
-    private static void grantAll(String pkg) {
+    static void grantAll(String pkg) {
         PackageManager pm = ctx.getPackageManager();
         try {
             PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS));
