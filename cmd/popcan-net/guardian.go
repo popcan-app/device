@@ -3,14 +3,18 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 type guardKernel interface {
 	applyGuard(Guard) error
 	guardPresent() (bool, error)
+	interfaces() ([]Iface, error)
+	routeMain(from, to []netip.Prefix) error
 }
 
 type guardian struct {
@@ -109,6 +113,77 @@ func (g *guardian) sync(s State, force bool) {
 	g.applied = true
 	if g.err != nil {
 		g.logf("guard: %v", g.err)
+	}
+}
+
+func runtimeName(n string) bool {
+	d, ok := strings.CutPrefix(n, "eth")
+	return ok && d != "" && strings.Trim(d, "0123456789") == ""
+}
+
+func mergeContainer(c Container, live []Iface) Container {
+	out := Container{DNS: c.DNS}
+	nets := 0
+	for _, i := range c.Interfaces {
+		out.Interfaces = append(out.Interfaces, Iface{Name: i.Name, Prefixes: slices.Clone(i.Prefixes)})
+		nets += len(i.Prefixes)
+	}
+	for _, l := range live {
+		at := slices.IndexFunc(out.Interfaces, func(i Iface) bool { return i.Name == l.Name })
+		if at < 0 {
+			if !runtimeName(l.Name) || len(out.Interfaces) >= maxGuardIfaces {
+				continue
+			}
+			out.Interfaces = append(out.Interfaces, Iface{Name: l.Name})
+			at = len(out.Interfaces) - 1
+		}
+		for _, s := range l.Prefixes {
+			p, err := netip.ParsePrefix(s)
+			if err != nil || nets >= maxGuardNets {
+				continue
+			}
+			m := p.Masked().String()
+			if !slices.Contains(out.Interfaces[at].Prefixes, m) {
+				out.Interfaces[at].Prefixes = append(out.Interfaces[at].Prefixes, m)
+				nets++
+			}
+		}
+	}
+	return out
+}
+
+func mainRules(c Container, live []Iface) (from, to []netip.Prefix) {
+	for _, l := range live {
+		if !slices.ContainsFunc(c.Interfaces, func(i Iface) bool { return i.Name == l.Name }) {
+			continue
+		}
+		for _, s := range l.Prefixes {
+			p, err := netip.ParsePrefix(s)
+			if err != nil {
+				continue
+			}
+			a := p.Addr().Unmap()
+			if a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsMulticast() || a.IsUnspecified() || p.Bits() == 0 {
+				continue
+			}
+			from = append(from, netip.PrefixFrom(a, a.BitLen()))
+			to = append(to, netip.PrefixFrom(a, p.Bits()).Masked())
+		}
+	}
+	slices.SortFunc(from, netip.Prefix.Compare)
+	slices.SortFunc(to, netip.Prefix.Compare)
+	return slices.Compact(from), slices.Compact(to)
+}
+
+func (g *guardian) refresh() {
+	live, err := g.k.interfaces()
+	if err != nil {
+		g.logf("guard: interfaces: %v", err)
+		return
+	}
+	g.container = mergeContainer(g.container, live)
+	if err := g.k.routeMain(mainRules(g.container, live)); err != nil {
+		g.logf("guard: main table rules: %v", err)
 	}
 }
 
