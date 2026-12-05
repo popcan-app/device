@@ -142,7 +142,7 @@ func Default() State {
 			}}}}},
 		Apps:     []proto.App{{Package: "app.example", Activity: "app.example.Main", Label: "Example"}},
 		Packages: []proto.InstalledPackage{{Package: "app.example", VersionCode: 1, VersionName: "1.0", Splits: []string{}, Enabled: true}},
-		Net: proto.NetState{Available: proto.NetAvailable{Redirect: true, TProxy: true, IPv6: true}, Helper: proto.NetHelper{Connected: true, Applied: true},
+		Net: proto.NetState{Available: proto.NetAvailable{Redirect: true, TProxy: true, IPv6: true, DNS: true}, Helper: proto.NetHelper{Connected: true, Applied: true},
 			Routes: []proto.Route{}, Default: proto.NetChoice{Route: "direct"}, Apps: []proto.NetApp{}, Degraded: []string{}},
 		Pages: []WebPage{{WebPage: proto.WebPage{Page: "chrome_devtools_remote/T1", Kind: "chromium", Browser: "chrome_devtools_remote",
 			Title: "Example", URL: "https://example.com/", Display: proto.Int(0)},
@@ -947,6 +947,13 @@ func (s *Server) builtin() {
 			if a.Mitm.Valid {
 				e.Mitm = a.Mitm.Value && !a.Mitm.Null
 			}
+			if a.DNS.Valid {
+				e.DNS = a.DNS.Value && !a.DNS.Null
+				if a.DNS.Null {
+					e.DNS = s.st.Net.DNS != nil && s.st.Net.DNS.All
+				}
+			}
+			e.DNS = e.DNS && s.st.Net.DNS != nil && e.Route == "direct"
 		}
 		st := s.st.Net
 		s.mu.Unlock()
@@ -955,8 +962,34 @@ func (s *Server) builtin() {
 	}
 	h["net.reset"] = func(c *Call) (any, error) {
 		s.mu.Lock()
-		s.st.Net.Routes, s.st.Net.Apps, s.st.Net.Mitm = []proto.Route{}, []proto.NetApp{}, nil
+		s.st.Net.Routes, s.st.Net.Apps, s.st.Net.Mitm, s.st.Net.DNS = []proto.Route{}, []proto.NetApp{}, nil, nil
 		s.st.Net.Default = proto.NetChoice{Route: "direct"}
+		st := s.st.Net
+		s.mu.Unlock()
+		c.After(func() { s.Emit(proto.EventNetChanged, st) })
+		return st, nil
+	}
+	h["net.dns.set"] = func(c *Call) (any, error) {
+		var p proto.NetDNSSet
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		if !p.Port.Valid || (!p.Port.Null && (p.Port.Value < 1 || p.Port.Value > 65535)) {
+			return nil, bad()
+		}
+		s.mu.Lock()
+		if !p.Port.Null && !s.st.Net.Available.DNS {
+			s.mu.Unlock()
+			return nil, &proto.Error{Code: proto.CodeUnsupported, Message: "no dns steering"}
+		}
+		s.st.Net.DNS = nil
+		if !p.Port.Null {
+			s.st.Net.DNS = &proto.NetDNS{Port: p.Port.Value, All: !p.All.Valid || p.All.Value}
+		}
+		for i := range s.st.Net.Apps {
+			a := &s.st.Net.Apps[i]
+			a.DNS = s.st.Net.DNS != nil && s.st.Net.DNS.All && a.Route == "direct"
+		}
 		st := s.st.Net
 		s.mu.Unlock()
 		c.After(func() { s.Emit(proto.EventNetChanged, st) })

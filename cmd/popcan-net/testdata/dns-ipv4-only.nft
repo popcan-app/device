@@ -1,0 +1,89 @@
+# bpf: the socket's traffic tag uid, else its owner, is one of { 1051, 10130, 10131, 20130 }
+table ip popcan_dns {
+	chain out {
+		type nat hook output priority -110; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 853 xt match "bpf" reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" reject with icmp port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" redirect to :7053
+		meta l4proto udp th dport 53 xt match "bpf" redirect to :7053
+	}
+}
+table ip6 popcan_dns {
+	chain out {
+		type nat hook output priority -110; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 853 xt match "bpf" reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" reject with icmpv6 port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" reject with tcp reset
+		meta l4proto udp th dport 53 xt match "bpf" reject with icmpv6 port-unreachable
+	}
+}
+table inet popcan_route {
+	map tcp_policy {
+		type uid : verdict
+		elements = {
+			10123 : jump r_pl_tcp,
+			10131 : jump m_direct_tcp
+		}
+	}
+	map udp_policy {
+		type uid : verdict
+		elements = {
+			10123 : jump r_pl_udp,
+			10131 : jump m_direct_udp
+		}
+	}
+	map dns_policy {
+		type uid : verdict
+	}
+	chain nat_out {
+		type nat hook output priority -100; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp meta skuid vmap @tcp_policy
+		meta l4proto udp th dport 53 meta skuid vmap @dns_policy
+	}
+	chain mangle_out {
+		type route hook output priority -150; policy accept;
+		oifname "lo" accept
+		meta l4proto udp meta skuid vmap @udp_policy
+	}
+	chain pre {
+		type filter hook prerouting priority -150; policy accept;
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv4 meta l4proto udp tproxy ip to 127.0.0.1:7202 accept
+	}
+	chain post {
+		type filter hook postrouting priority 0; policy accept;
+		meta mark & 0x20000000 == 0x20000000 oifname != "lo" drop
+	}
+	chain r_pl_tcp {
+		meta nfproto ipv4 redirect to :7102
+		meta nfproto ipv6 reject
+	}
+	chain r_pl_udp {
+		meta nfproto ipv6 reject
+		ct mark set ct mark & 0xe0ffffff | 0x01000000 meta mark set meta mark | 0x20000000
+	}
+	chain m_direct_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 reject
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 reject
+	}
+	chain m_direct_udp {
+		th dport 443 reject
+	}
+	chain m_pl_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 reject
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 reject
+		jump r_pl_tcp
+	}
+	chain m_pl_udp {
+		th dport 443 reject
+		jump r_pl_udp
+	}
+}
+ip rule fwmark 0x20000000/0x20000000 lookup 9600 pref 9600
+ip route local 0.0.0.0/0 dev lo table 9600

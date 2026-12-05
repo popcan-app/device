@@ -16,7 +16,10 @@ type fakeKernel struct {
 	fail    error
 	flushed []int
 	broken  bool
+	dns     bool
 }
+
+func (k *fakeKernel) dnsReady() bool { return k.dns }
 
 func (k *fakeKernel) apply(rs Ruleset) error {
 	k.applied = append(k.applied, rs)
@@ -34,6 +37,26 @@ func (k *fakeKernel) repair(rs Ruleset) (bool, error) {
 func (k *fakeKernel) flushDNS(ids []int) error {
 	k.flushed = append(k.flushed, ids...)
 	return nil
+}
+
+func TestDNSAvailableLater(t *testing.T) {
+	d, k := newDaemon(t)
+	if r := call(t, d, `{"method":"apply","params":{"dns":{"port":7053},"uids":{"10123":{"dns":true}}}}`); !r.OK {
+		t.Fatalf("apply: %+v", r)
+	}
+	d.reconcile()
+	if d.caps.DNS || len(k.applied) != 1 {
+		t.Fatalf("dns %t after %d applies without the tag map", d.caps.DNS, len(k.applied))
+	}
+	k.dns = true
+	d.reconcile()
+	if !d.caps.DNS || len(k.applied) != 2 || k.applied[1].DNS == nil {
+		t.Fatalf("dns %t, applies %d: the rules were not rebuilt once the tag map appeared", d.caps.DNS, len(k.applied))
+	}
+	var st status
+	if err := json.Unmarshal(call(t, d, `{"method":"state"}`).Result.(json.RawMessage), &st); err != nil || !st.Available.DNS {
+		t.Fatalf("state %+v %v", st, err)
+	}
 }
 
 func newDaemon(t *testing.T) (*daemon, *fakeKernel) {

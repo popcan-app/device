@@ -28,12 +28,12 @@ func (linuxKernel) apply(rs Ruleset) error {
 }
 
 func (linuxKernel) repair(rs Ruleset) (bool, error) {
-	present, err := tablePresent()
+	routed, dns, err := tablesPresent()
 	if err != nil {
 		return false, err
 	}
 	fixed := false
-	if present == rs.empty() {
+	if routed != rs.routed() || dns != (rs.DNS != nil) {
 		if err := applyTable(rs); err != nil {
 			return false, err
 		}
@@ -51,6 +51,8 @@ func (linuxKernel) flushDNS(netIDs []int) error {
 	}
 	return nil
 }
+
+func (linuxKernel) dnsReady() bool { return probeDNS() == nil }
 
 func peerUID(c *net.UnixConn) (uint32, bool) {
 	raw, err := c.SyscallConn()
@@ -88,7 +90,7 @@ func main() {
 
 	d := &daemon{k: linuxKernel{}, path: *statePath, logf: log.Printf}
 	d.caps = probe()
-	log.Printf("available: redirect=%t tproxy=%t ipv6=%t", d.caps.Redirect, d.caps.TProxy, d.caps.IPv6)
+	log.Printf("available: redirect=%t tproxy=%t ipv6=%t dns=%t", d.caps.Redirect, d.caps.TProxy, d.caps.IPv6, d.caps.DNS)
 	d.load()
 	d.g = &guardian{k: linuxGuard{}, path: *guardConfig, container: loadContainer(*containerPath, *resolvConf, log.Printf), logf: log.Printf}
 	if cfg, err := loadGuardConfig(*guardConfig); err != nil {

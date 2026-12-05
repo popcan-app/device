@@ -2,8 +2,10 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -29,6 +31,18 @@ const fullState = `{
   }
 }`
 
+const dnsOnlyState = `{
+  "routes": [{"id": "pl", "tcp": 7102, "udp": 7202}],
+  "mitm": {"tcp": 8181},
+  "dns": {"port": 7053, "resolver": true},
+  "uids": {
+    "10123": {"route": "pl"},
+    "10130": {"route": "direct", "dns": true},
+    "20130": {"route": "direct", "dns": true},
+    "10131": {"route": "direct", "mitm": true, "dns": true}
+  }
+}`
+
 func TestRenderGolden(t *testing.T) {
 	tests := []struct {
 		golden string
@@ -39,6 +53,8 @@ func TestRenderGolden(t *testing.T) {
 		{"ipv4-only.nft", fullState, Caps{Redirect: true, TProxy: true}},
 		{"no-tproxy.nft", fullState, Caps{Redirect: true, IPv6: true}},
 		{"no-redirect.nft", fullState, Caps{}},
+		{"dns.nft", dnsOnlyState, Caps{Redirect: true, TProxy: true, IPv6: true}},
+		{"dns-ipv4-only.nft", dnsOnlyState, Caps{Redirect: true, TProxy: true}},
 		{"one-route.nft", `{"routes":[{"id":"pl","tcp":7102,"udp":7202}],"uids":{"10123":{"route":"pl"}}}`, Caps{Redirect: true, TProxy: true}},
 	}
 	for _, tt := range tests {
@@ -112,6 +128,38 @@ func TestCompileProperties(t *testing.T) {
 	text := compile(s, Caps{}).Text()
 	if strings.Contains(text, "redirect to") || strings.Contains(text, "tproxy") {
 		t.Error("redirect or tproxy rendered without the capability")
+	}
+}
+
+func TestCompileDNSOnly(t *testing.T) {
+	s, err := decodeState([]byte(`{"dns":{"port":7053},"uids":{"10130":{"dns":true},"20130":{"dns":true}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs := compile(s, Caps{Redirect: true, TProxy: true, IPv6: true})
+	if rs.routed() || rs.Policy || rs.DNS == nil || !slices.Equal(rs.DNS.UIDs, []uint32{10130, 20130}) {
+		t.Fatalf("dns-only uids: routed %t, dns %+v", rs.routed(), rs.DNS)
+	}
+	text := rs.Text()
+	for _, want := range []string{"table ip popcan_dns", "table ip6 popcan_dns", "{ 10130, 20130 }", `th dport 53 xt match "bpf" redirect to :7053`, `th dport 853 xt match "bpf" reject with tcp reset`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "popcan_route") {
+		t.Errorf("dns-only uids render the route table:\n%s", text)
+	}
+	if compile(State{DNS: s.DNS, UIDs: map[uint32]Choice{}}, Caps{Redirect: true}).DNS != nil {
+		t.Error("a dns listener nobody uses renders rules")
+	}
+	if rs := compile(State{DNS: &DNS{Port: 7053, Resolver: true}}, Caps{Redirect: true}); rs.DNS == nil || !slices.Equal(rs.DNS.UIDs, []uint32{aidDNS}) || rs.routed() {
+		t.Errorf("resolver coverage alone: %+v", rs.DNS)
+	}
+	if v6 := compile(s, Caps{Redirect: true}).DNS.V6; !strings.Contains(fmt.Sprint(v6), fmt.Sprint(stmt{op: opRejectPort, n: 6})) {
+		t.Errorf("ipv6 dns without ipv6 nat is not rejected: %v", v6)
+	}
+	if !slices.Contains(listenerPorts(s), 7053) {
+		t.Error("the dns listener port is not guarded")
 	}
 }
 

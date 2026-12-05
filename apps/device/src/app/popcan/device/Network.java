@@ -76,6 +76,8 @@ final class Network {
     private static JSONObject mitm;
     private static String defRoute = DIRECT;
     private static boolean defMitm;
+    private static int dnsPort;
+    private static boolean dnsAll = true;
     private static final Map<String, JSONObject> apps = new TreeMap<>();
     private static boolean dnsForced;
     private static String dnsSaved;
@@ -134,6 +136,9 @@ final class Network {
             JSONObject d = c.optJSONObject("default");
             defRoute = d != null ? d.optString("route", DIRECT) : DIRECT;
             defMitm = d != null && d.optBoolean("mitm", false);
+            JSONObject dn = c.optJSONObject("dns");
+            dnsPort = dn != null ? dn.optInt("port", 0) : 0;
+            dnsAll = dn == null || dn.optBoolean("all", true);
             apps.clear();
             JSONObject a = c.optJSONObject("apps");
             if (a != null) {
@@ -154,7 +159,7 @@ final class Network {
         for (Map.Entry<String, JSONObject> e : apps.entrySet()) a.put(e.getKey(), e.getValue());
         JSONObject c = new JSONObject().put("routes", routes).put("mitm", mitm == null ? JSONObject.NULL : mitm)
                 .put("default", new JSONObject().put("route", defRoute).put("mitm", defMitm)).put("apps", a)
-                .put("dnsForced", dnsForced).put("dnsSaved", dnsSaved == null ? JSONObject.NULL : dnsSaved);
+                .put("dnsForced", dnsForced).put("dnsSaved", dnsSaved == null ? JSONObject.NULL : dnsSaved).put("dns", dnsJson());
         prefs().edit().putString("config", c.toString()).commit();
     }
 
@@ -219,6 +224,17 @@ final class Network {
         if (e != null && e.has("mitm") && !expired(e)) m = e.optBoolean("mitm", false);
         if (base < FIRST_APP_UID || base > LAST_APP_UID || base == Process.myUid()) return new String[] {DIRECT, "false"};
         return new String[] {route, String.valueOf(m)};
+    }
+
+    private static boolean dnsOn(int uid, String route) {
+        int base = baseUid(uid);
+        if (dnsPort == 0 || !route.equals(DIRECT) || base < FIRST_APP_UID || base > LAST_APP_UID || base == Process.myUid()) return false;
+        JSONObject e = entry(uid);
+        return e != null && e.has("dns") ? e.optBoolean("dns", false) : dnsAll;
+    }
+
+    private static Object dnsJson() throws JSONException {
+        return dnsPort == 0 ? JSONObject.NULL : new JSONObject().put("port", dnsPort).put("all", dnsAll);
     }
 
     private static boolean expired(JSONObject e) {
@@ -332,13 +348,16 @@ final class Network {
         for (Integer uid : uids.keySet()) {
             String[] c = choice(uid);
             boolean m = Boolean.parseBoolean(c[1]);
-            if (c[0].equals(DIRECT) && !m) continue;
+            boolean d = dnsOn(uid, c[0]);
+            if (c[0].equals(DIRECT) && !m && !d) continue;
             JSONObject ch = new JSONObject().put("route", c[0]).put("mitm", m);
+            if (d) ch.put("dns", true);
             u.put(String.valueOf(uid), ch);
             u.put(String.valueOf(uid + SDK_SANDBOX_OFFSET), ch);
         }
         JSONObject s = new JSONObject().put("routes", routes).put("uids", u);
         if (mitm != null) s.put("mitm", mitm);
+        if (dnsPort != 0) s.put("dns", new JSONObject().put("port", dnsPort).put("resolver", dnsAll));
         return s;
     }
 
@@ -381,7 +400,7 @@ final class Network {
         } catch (JSONException e) {
             throw new Server.Failure("internal", e.toString());
         }
-        boolean steering = s.optJSONObject("uids").length() > 0;
+        boolean steering = s.optJSONObject("uids").length() > 0 || (dnsPort != 0 && dnsAll);
         privateDns(steering);
         helper = request("apply", s);
         List<Integer> nets = new ArrayList<>();
@@ -475,7 +494,7 @@ final class Network {
 
     private static JSONObject available() throws JSONException {
         JSONObject a = helper.optJSONObject("available");
-        return a != null ? a : new JSONObject().put("redirect", false).put("tproxy", false).put("ipv6", false);
+        return a != null ? a : new JSONObject().put("redirect", false).put("tproxy", false).put("ipv6", false).put("dns", false);
     }
 
     private static boolean hasRoute(String id) {
@@ -503,19 +522,21 @@ final class Network {
                     o.put("uid", u.getKey()).put("packages", new JSONArray(u.getValue().packages));
                     if (u.getValue().shared != null) o.put("sharedUserId", u.getValue().shared);
                     String[] c = choice(u.getKey());
-                    o.put("route", c[0]).put("mitm", Boolean.parseBoolean(c[1]));
+                    o.put("route", c[0]).put("mitm", Boolean.parseBoolean(c[1])).put("dns", dnsOn(u.getKey(), c[0]));
                     decision(o, u.getKey());
                 }
             }
             if (!o.has("uid")) {
-                o.put("route", e.getValue().optString("route", defRoute)).put("mitm", e.getValue().optBoolean("mitm", defMitm));
+                String r = e.getValue().optString("route", defRoute);
+                boolean d = dnsPort != 0 && r.equals(DIRECT) && (e.getValue().has("dns") ? e.getValue().optBoolean("dns") : dnsAll);
+                o.put("route", r).put("mitm", e.getValue().optBoolean("mitm", defMitm)).put("dns", d);
             }
             list.put(o);
         }
         String dns = Settings.Global.getString(app.getContentResolver(), PRIVATE_DNS_MODE);
         return new JSONObject().put("available", available()).put("helper", h).put("routes", routes)
                 .put("mitm", mitm == null ? JSONObject.NULL : mitm)
-                .put("default", new JSONObject().put("route", defRoute).put("mitm", defMitm))
+                .put("default", new JSONObject().put("route", defRoute).put("mitm", defMitm)).put("dns", dnsJson())
                 .put("apps", list).put("windows", windowList()).put("degraded", degraded).put("privateDns", dns == null ? JSONObject.NULL : dns);
     }
 
@@ -578,9 +599,10 @@ final class Network {
     }
 
     private static boolean wouldSteer(String route, boolean m, Map<String, JSONObject> a) {
-        if (!route.equals(DIRECT) || m) return true;
+        if (!route.equals(DIRECT) || m || (dnsPort != 0 && dnsAll)) return true;
         for (JSONObject e : a.values()) {
             if (!e.optString("route", DIRECT).equals(DIRECT) || e.optBoolean("mitm", false)) return true;
+            if (dnsPort != 0 && e.optBoolean("dns", false)) return true;
         }
         return false;
     }
@@ -689,6 +711,11 @@ final class Network {
                 else if (!"always".equals(a.opt("decrypt")) && !"window".equals(a.opt("decrypt"))) throw new Server.Failure("bad_params", "decrypt must be always, window or null");
                 else e.put("decrypt", a.getString("decrypt"));
             }
+            if (a.has("dns")) {
+                if (a.isNull("dns")) e.remove("dns");
+                else if (!(a.get("dns") instanceof Boolean)) throw new Server.Failure("bad_params", "dns must be true, false or null");
+                else e.put("dns", a.getBoolean("dns"));
+            }
             if (!e.has("mitm") || !e.optBoolean("mitm")) e.remove("mitmUntil");
             if (e.length() == 0) next.remove(u.key());
             else next.put(u.key(), e);
@@ -697,6 +724,25 @@ final class Network {
         apps.clear();
         apps.putAll(next);
         uids = known;
+        return commit();
+    }
+
+    static synchronized JSONObject setDns(JSONObject p) throws Exception {
+        if (!p.has("port")) throw new Server.Failure("bad_params", "port must be a port, 1 to 65535, or null");
+        if (p.isNull("port")) {
+            dnsPort = 0;
+            dnsAll = true;
+            return commit();
+        }
+        int port = port(p, "port", false);
+        Object all = p.opt("all");
+        if (all != null && !(all instanceof Boolean)) throw new Server.Failure("bad_params", "all must be true or false");
+        checkSteerable(true);
+        if (connected && helper.has("available") && !helper.optJSONObject("available").optBoolean("dns", false)) {
+            throw new Server.Failure("unsupported", "the kernel can't match the resolver's queries to apps");
+        }
+        dnsPort = port;
+        dnsAll = all == null || (Boolean) all;
         return commit();
     }
 
@@ -711,6 +757,8 @@ final class Network {
         mitm = null;
         defRoute = DIRECT;
         defMitm = false;
+        dnsPort = 0;
+        dnsAll = true;
         return commit();
     }
 
@@ -753,6 +801,7 @@ final class Network {
         }
         o.put("route", c[0]).put("mitm", Boolean.parseBoolean(c[1]));
         synchronized (Network.class) {
+            o.put("dns", dnsOn(uid, c[0]));
             decision(o, uid);
         }
         return o;

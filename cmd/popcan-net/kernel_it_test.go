@@ -288,3 +288,178 @@ func TestKernel(t *testing.T) {
 		t.Fatal("policy rule left after an empty apply")
 	}
 }
+
+func expectNone(t *testing.T, ch chan string, what string) {
+	t.Helper()
+	select {
+	case got := <-ch:
+		t.Fatalf("%s reached the listener (%s)", what, got)
+	case <-time.After(500 * time.Millisecond):
+	}
+}
+
+const dnsState = `{
+  "routes": [{"id": "pl", "tcp": 7102, "udp": 7212}],
+  "mitm": {"tcp": 8181},
+  "dns": {"port": %d, "resolver": true},
+  "uids": {
+    "10123": {"route": "pl"},
+    "10130": {"route": "direct", "dns": true},
+    "20130": {"route": "direct", "dns": true},
+    "10131": {"route": "direct", "mitm": true, "dns": true}
+  }
+}`
+
+func fakeTagMap(t *testing.T, dir string) int {
+	attr := make([]byte, 128)
+	binary.NativeEndian.PutUint32(attr[0:], unix.BPF_MAP_TYPE_HASH)
+	binary.NativeEndian.PutUint32(attr[4:], 8)
+	binary.NativeEndian.PutUint32(attr[8:], 8)
+	binary.NativeEndian.PutUint32(attr[12:], 16)
+	fd, err := bpfCall(unix.BPF_MAP_CREATE, attr)
+	if err != nil {
+		t.Fatalf("tag map: %v", err)
+	}
+	t.Cleanup(func() { unix.Close(fd) })
+	cookieTagMap = filepath.Join(dir, "cookie_tag_map")
+	if err := bpfObjPin(fd, cookieTagMap); err != nil {
+		t.Fatal(err)
+	}
+	return fd
+}
+
+func tagAs(t *testing.T, tags int, sock int, uid uint32) {
+	cookie, err := unix.GetsockoptUint64(sock, unix.SOL_SOCKET, unix.SO_COOKIE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	val := [2]uint32{uid, 0xffffff82}
+	attr := make([]byte, 128)
+	binary.NativeEndian.PutUint32(attr[0:], uint32(tags))
+	binary.NativeEndian.PutUint64(attr[8:], ptr(&cookie))
+	binary.NativeEndian.PutUint64(attr[16:], ptr(&val))
+	if _, err := bpfCall(unix.BPF_MAP_UPDATE_ELEM, attr); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func rootQuery(t *testing.T, tags int, uid uint32) {
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	if uid != 0 {
+		tagAs(t, tags, fd, uid)
+	}
+	if err := unix.Sendto(fd, []byte("hi"), 0, &unix.SockaddrInet4{Port: 53, Addr: [4]byte{192, 0, 2, 53}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKernelDNS(t *testing.T) {
+	dir := t.TempDir()
+	if err := unix.Mount("bpf", dir, "bpf", 0, ""); err != nil {
+		t.Fatalf("mount bpffs: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Unmount(dir, 0) })
+	caps := probe()
+	if !caps.Redirect {
+		t.Fatal("redirect unavailable")
+	}
+	tags := fakeTagMap(t, dir)
+	if err := probeDNS(); err != nil {
+		t.Fatalf("dns steering unavailable with a tag map: %v", err)
+	}
+	caps = probe()
+	k := linuxKernel{}
+	apply := func(port int) {
+		s, err := decodeState(fmt.Appendf(nil, dnsState, port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rs := compile(s, caps)
+		if err := k.apply(rs); err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+		if fixed, err := k.repair(rs); err != nil || fixed {
+			t.Fatalf("repair of intact rules: %t %v", fixed, err)
+		}
+	}
+	apply(7053)
+	t.Cleanup(func() { _ = k.apply(Ruleset{}) })
+	if out, err := exec.Command("nft", "list", "table", "ip", dnsTable).CombinedOutput(); err == nil {
+		t.Logf("%s", out)
+	}
+
+	bin := copyExecutable(t)
+	dnsUDP, dnsTCP, tcpPL, mitm := udpOne(t, 7053), acceptOne(t, 7053), acceptOne(t, 7102), acceptOne(t, 8181)
+
+	for _, uid := range []uint32{10130, 20130, 10131} {
+		runAs(t, bin, uid, "udp", "192.0.2.53:53")
+		expect(t, dnsUDP, "")
+		if out := runAs(t, bin, uid, "tcp", "192.0.2.53:53"); out != "ok" {
+			t.Fatalf("uid %d dns over tcp: %s", uid, out)
+		}
+		expect(t, dnsTCP, "192.0.2.53:53")
+		for _, mode := range []string{"tcp", "udp"} {
+			if out := runAs(t, bin, uid, mode, "192.0.2.53:853"); out == "ok" {
+				t.Fatalf("uid %d reached %s 853", uid, mode)
+			}
+		}
+	}
+	rootQuery(t, tags, 10130)
+	expect(t, dnsUDP, "")
+	rootQuery(t, tags, 0)
+	expectNone(t, dnsUDP, "an untagged root query")
+	rootQuery(t, tags, 1000)
+	expectNone(t, dnsUDP, "a root query tagged for uid 1000")
+	rootQuery(t, tags, 10132)
+	expectNone(t, dnsUDP, "a root query tagged for an uncovered app")
+	rootQuery(t, tags, aidDNS)
+	expect(t, dnsUDP, "")
+	if out := runAs(t, bin, 10130, "tcp", "127.0.0.1:7102"); out != "ok" {
+		t.Fatalf("loopback from a dns uid: %s", out)
+	}
+	expect(t, tcpPL, "127.0.0.1:7102")
+	if out := runAs(t, bin, 10130, "tcp", "192.0.2.14:80"); out == "ok" {
+		t.Fatal("tcp of a dns-only uid was redirected")
+	}
+	if out := runAs(t, bin, 10131, "tcp", "192.0.2.12:443"); out != "ok" {
+		t.Fatalf("uid 10131 mitm: %s", out)
+	}
+	expect(t, mitm, "192.0.2.12:443")
+	for _, uid := range []uint32{0, 1000, 10132} {
+		runAs(t, bin, uid, "udp", "192.0.2.53:53")
+		expectNone(t, dnsUDP, fmt.Sprintf("dns of uid %d", uid))
+	}
+	if caps.TProxy {
+		udpPL := tproxyOne(t, 7212)
+		runAs(t, bin, 10123, "udp", "192.0.2.53:53")
+		expect(t, udpPL, "192.0.2.53:53")
+		expectNone(t, dnsUDP, "dns of a routed uid")
+	}
+
+	apply(7054)
+	if out := runAs(t, bin, 10130, "tcp", "192.0.2.53:53"); out == "ok" {
+		t.Fatal("dns over tcp got through with the listener down")
+	}
+	if out := runAs(t, bin, 10130, "udp", "192.0.2.53:53"); out == "ok" {
+		t.Fatal("dns over udp got an answer with the listener down")
+	}
+	expectNone(t, dnsUDP, "dns for a missing listener")
+
+	if err := exec.Command("nft", "delete", "table", "ip6", dnsTable).Run(); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := decodeState(fmt.Appendf(nil, dnsState, 7054))
+	if fixed, err := k.repair(compile(s, caps)); err != nil || !fixed {
+		t.Fatalf("repair after a deleted dns table: %t %v", fixed, err)
+	}
+	if err := k.apply(Ruleset{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, dns, _ := tablesPresent(); dns {
+		t.Fatal("dns tables left after an empty apply")
+	}
+}

@@ -188,6 +188,7 @@ func TestOpt(t *testing.T) {
 		{NetAppChoice{Package: "a"}, `{"package":"a"}`},
 		{NetAppChoice{Package: "a", Route: Some("pl"), Mitm: Some(false)}, `{"package":"a","route":"pl","mitm":false}`},
 		{NetAppChoice{Package: "a", Route: Clear[string](), MitmUntil: Clear[int64]()}, `{"package":"a","route":null,"mitmUntil":null}`},
+		{NetAppChoice{Package: "a", DNS: Clear[bool]()}, `{"package":"a","dns":null}`},
 	}
 	for _, tt := range tests {
 		b, err := jsonMarshal(tt.v)
@@ -238,6 +239,23 @@ func TestSelectorValidate(t *testing.T) {
 	for i, tt := range tests {
 		if err := tt.s.Validate(); (err == nil) != tt.ok {
 			t.Errorf("%d: err = %v", i, err)
+		}
+	}
+}
+
+func TestNetDNSSetJSON(t *testing.T) {
+	tests := []struct {
+		v    NetDNSSet
+		want string
+	}{
+		{NetDNSSet{Port: Some(7053)}, `{"port":7053}`},
+		{NetDNSSet{Port: Some(7053), All: Some(false)}, `{"port":7053,"all":false}`},
+		{NetDNSSet{Port: Clear[int]()}, `{"port":null}`},
+	}
+	for _, tt := range tests {
+		b, err := jsonMarshal(tt.v)
+		if err != nil || string(b) != tt.want {
+			t.Errorf("got %s %v, want %s", b, err, tt.want)
 		}
 	}
 }
