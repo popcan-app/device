@@ -236,11 +236,20 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 func (c *Client) call(ctx context.Context, lane int, method string, params, out any) error {
 	ctx, cancel := c.withTimeout(ctx)
 	defer cancel()
-	conn, err := c.pick(ctx, lane)
-	if err != nil {
+	for {
+		conn, err := c.pick(ctx, lane)
+		if err != nil {
+			return err
+		}
+		err = conn.send(ctx, method, params, out)
+		if ns, ok := errors.AsType[notSent](err); ok {
+			if ctx.Err() != nil || c.ctx.Err() != nil {
+				return ns.err
+			}
+			continue
+		}
 		return err
 	}
-	return conn.Call(ctx, method, params, out)
 }
 
 func (c *Client) Lane(key int) API {
