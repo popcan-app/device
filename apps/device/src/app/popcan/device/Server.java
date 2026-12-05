@@ -123,7 +123,7 @@ final class Server {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
-                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone"));
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -297,6 +297,44 @@ final class Server {
                 return p -> Camera.status();
             case "microphone.status":
                 return p -> Microphone.status();
+            case "sensors.list":
+                return p -> Sensors.list();
+            case "sensors.set":
+                return Sensors::set;
+            case "location.set":
+                return p -> DeviceControl.setLocation(app, p);
+            case "location.clear":
+                return p -> DeviceControl.clearLocation(app);
+            case "device.state":
+                return p -> DeviceControl.state(app);
+            case "device.rotation":
+                return p -> DeviceControl.setRotation(app, p);
+            case "device.battery":
+                return p -> DeviceControl.setBattery(app, p);
+            case "device.batteryReset":
+                return p -> DeviceControl.resetBattery(app);
+            case "device.locale":
+                return DeviceControl::setLocale;
+            case "device.time":
+                return p -> DeviceControl.setTime(app, p);
+            case "device.theme":
+                return p -> DeviceControl.setTheme(app, p);
+            case "device.network":
+                return p -> DeviceControl.setNetwork(app, p);
+            case "ui.tree":
+                return Ui::tree;
+            case "ui.find":
+                return Ui::find;
+            case "ui.act":
+                return Ui::act;
+            case "ui.wait":
+                return Ui::waitFor;
+            case "ui.scrollTo":
+                return Ui::scrollTo;
+            case "ui.watch":
+                return Ui::watch;
+            case "ui.views":
+                return Ui::views;
             case "input.tap":
                 return Input::tap;
             case "input.swipe":

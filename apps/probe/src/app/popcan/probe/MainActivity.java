@@ -5,6 +5,7 @@ import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -82,6 +83,41 @@ public class MainActivity extends Activity {
         String cam = getIntent().getStringExtra("camera");
         if (cam != null) camera(cam);
         if (getIntent().hasExtra("record")) record();
+        if (getIntent().hasExtra("sensors")) {
+            android.hardware.SensorManager sm = getSystemService(android.hardware.SensorManager.class);
+            StringBuilder names = new StringBuilder("sensors");
+            for (android.hardware.Sensor x : sm.getSensorList(android.hardware.Sensor.TYPE_ALL)) names.append(" ").append(x.getStringType().replace("android.sensor.", ""));
+            log(names.toString());
+            int[] types = {android.hardware.Sensor.TYPE_ACCELEROMETER, android.hardware.Sensor.TYPE_LIGHT, android.hardware.Sensor.TYPE_PROXIMITY,
+                    android.hardware.Sensor.TYPE_ROTATION_VECTOR, android.hardware.Sensor.TYPE_STEP_COUNTER};
+            final long[] last = new long[32];
+            for (int ty : types) {
+                android.hardware.Sensor x = sm.getDefaultSensor(ty);
+                if (x == null) {
+                    log("no sensor " + ty);
+                    continue;
+                }
+                sm.registerListener(new android.hardware.SensorEventListener() {
+                    @Override
+                    public void onSensorChanged(android.hardware.SensorEvent e) {
+                        long t = SystemClock.uptimeMillis();
+                        if (t - last[ty] < 1000) return;
+                        last[ty] = t;
+                        log("sensor " + e.sensor.getStringType().replace("android.sensor.", "") + " " + java.util.Arrays.toString(e.values));
+                    }
+
+                    @Override
+                    public void onAccuracyChanged(android.hardware.Sensor s, int a) {}
+                }, x, android.hardware.SensorManager.SENSOR_DELAY_GAME);
+            }
+        }
+        if (getIntent().hasExtra("location")) {
+            android.location.LocationManager lm = getSystemService(android.location.LocationManager.class);
+            log("location enabled " + lm.isLocationEnabled() + " providers " + lm.getProviders(true));
+            for (String pr : new String[] {"gps", "network"}) {
+                lm.requestLocationUpdates(pr, 500, 0, l -> log("location " + l.getProvider() + " " + l.getLatitude() + "," + l.getLongitude() + " acc " + l.getAccuracy()), android.os.Looper.getMainLooper());
+            }
+        }
         if (getIntent().hasExtra("gralloc")) {
             int[] fmts = {0x23, 0x32315659, 0x11, 0x10, 0x22, 1, 0x21, 0x36};
             long[] usages = {0x33, 0x3, 0x30, 0x103, 0x20000, 0x20033, 0x10033};
