@@ -56,6 +56,7 @@ public class App extends Application {
         Signatures.start(this);
         Clipboard.start(this);
         Ops.start(this);
+        Ready.start(this);
         HandlerThread t = new HandlerThread("popcan-sync");
         t.start();
         work = new Handler(t.getLooper());
@@ -83,6 +84,8 @@ public class App extends Application {
             watch(CalendarContract.Events.CONTENT_URI, "calendar.changed", () -> calendar.dirty());
         } catch (RuntimeException e) {
             Log.e(TAG, "sync", e);
+        } finally {
+            Ready.synced();
         }
     }
 

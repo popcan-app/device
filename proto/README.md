@@ -12,6 +12,7 @@ sub := c.Subscribe(64, "net.*", proto.EventClipboardChanged)
 What it guarantees:
 
 - `Dial` returns only after a `hello` whose `protocol` is `popcan.device` and whose `version` is 1 (`ErrVersion` otherwise); `Hello.Require` checks feature flags.
+- `Client.WaitReady` returns once the device has finished booting (`Hello.Ready`, `DeviceState.Ready` or the `device.ready` event; at once on a device without the `ready` feature). Calls that need a booted device are held by the device until then anyway (up to 60 s, then `not_ready`); waiting first keeps them from holding the calls behind them on a connection.
 - Every method in the protocol's tables has a typed request, a typed reply and a method on `API`; `Raw` reaches anything else. `doc_test.go` parses the tables in `docs/PROTOCOL.md` and fails when a method, event or socket is missing on either side.
 - A `Client` keeps a pool of connections (`Options.Conns`, 2 by default, 16 at most). Calls go to the least busy connection; `Client.Lane(key)` pins calls to one connection, so calls on a lane are sent in order (one lane per display for parallel `wait:false` input). Lost connections are redialled with backoff (`Options.Backoff`) and a new `hello`; calls wait for a connection until their context ends, and a call that never reached a connection that dropped is sent on another.
 - Events come from one connection and fan out through `Subscribe`, by exact name or a `prefix.*` pattern. A slow subscriber loses events (`Subscription.Dropped`), never blocks the others.

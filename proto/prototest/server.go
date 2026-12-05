@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/popcan-app/device/proto"
 )
@@ -27,6 +28,7 @@ const (
 	outbound   = 1024
 	maxLine    = 32 << 20
 	maxUploads = 16
+	readyWait  = 60 * time.Second
 )
 
 type WebPage struct {
@@ -51,6 +53,7 @@ type State struct {
 	Clip          proto.Clip
 	Device        proto.DeviceState
 	Screen        []byte
+	ReadyWait     time.Duration
 }
 
 type Call struct {
@@ -80,6 +83,7 @@ type Server struct {
 	keyframes int
 	nextID    int
 	closed    bool
+	ready     chan struct{}
 }
 
 type conn struct {
@@ -129,7 +133,7 @@ func (c *conn) write() {
 func Default() State {
 	return State{
 		Hello: proto.Hello{Protocol: proto.Protocol, Version: proto.Version, Features: slices.Clone(proto.Features),
-			Image: &proto.Image{Version: "test", Android: "16", SDK: 36}},
+			Image: &proto.Image{Version: "test", Android: "16", SDK: 36}, Ready: true},
 		Displays: []proto.Display{{ID: 0, Name: "Built-in Screen", Width: 1080, Height: 2400, DPI: 420, State: 2}},
 		Windows: []proto.Window{{WindowID: 1, Display: 0, Type: "application", Bounds: [4]int{0, 0, 1080, 2400}, Package: "app.example", Focused: true,
 			Nodes: []proto.Node{{Ref: "w1:0", Role: "group", Bounds: [4]int{0, 0, 1080, 2400}, Package: "app.example", Children: []proto.Node{
@@ -146,12 +150,16 @@ func Default() State {
 			Links:   []proto.WebLink{{URL: "https://example.org/", Text: "More", Visible: true}}}},
 		Files:  map[string][]byte{},
 		Clip:   proto.Clip{Empty: true},
-		Device: proto.DeviceState{Locales: "en-US", Timezone: "UTC", Hour24: true, WiFi: true, Style: "TONAL_SPOT"},
+		Device: proto.DeviceState{Locales: "en-US", Timezone: "UTC", Hour24: true, WiFi: true, Style: "TONAL_SPOT", Ready: true},
 	}
 }
 
 func New(st State) *Server {
-	s := &Server{st: st, handlers: map[string]Handler{}, conns: map[*conn]struct{}{}, uploads: map[string]proto.UploadEntry{}, nextID: 2}
+	s := &Server{st: st, handlers: map[string]Handler{}, conns: map[*conn]struct{}{}, uploads: map[string]proto.UploadEntry{}, nextID: 2,
+		ready: make(chan struct{})}
+	if st.Hello.Ready {
+		close(s.ready)
+	}
 	if s.st.Files == nil {
 		s.st.Files = map[string][]byte{}
 	}
@@ -198,6 +206,51 @@ func (s *Server) Emit(name string, data any) {
 	s.mu.Unlock()
 	for _, c := range conns {
 		c.send(map[string]any{"event": name, "data": data})
+	}
+}
+
+func (s *Server) SetReady() {
+	s.mu.Lock()
+	if s.st.Hello.Ready {
+		s.mu.Unlock()
+		return
+	}
+	s.st.Hello.Ready = true
+	s.st.Device.Ready = true
+	close(s.ready)
+	conns := make([]*conn, 0, len(s.conns))
+	for c := range s.conns {
+		conns = append(conns, c)
+	}
+	for _, c := range conns {
+		c.send(map[string]any{"event": proto.EventDeviceReady, "data": struct{}{}})
+	}
+	s.mu.Unlock()
+}
+
+func waitsForReady(method string) bool {
+	for _, p := range []string{"apps.", "packages.", "contacts.", "calendar."} {
+		if strings.HasPrefix(method, p) {
+			return true
+		}
+	}
+	return method == "display.launch"
+}
+
+func (s *Server) awaitReady() error {
+	s.mu.Lock()
+	wait := s.st.ReadyWait
+	s.mu.Unlock()
+	if wait <= 0 {
+		wait = readyWait
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-s.ready:
+		return nil
+	case <-t.C:
+		return &proto.Error{Code: proto.CodeNotReady}
 	}
 }
 
@@ -260,10 +313,10 @@ func (s *Server) serveControl(nc net.Conn) {
 		c.close()
 	}()
 	s.mu.Lock()
-	hello := s.st.Hello
+	ok := c.send(map[string]any{"event": "hello", "data": s.st.Hello})
 	s.conns[c] = struct{}{}
 	s.mu.Unlock()
-	if !c.send(map[string]any{"event": "hello", "data": hello}) {
+	if !ok {
 		return
 	}
 	br := bufio.NewReaderSize(nc, 1<<16)
@@ -294,6 +347,10 @@ func (s *Server) serveControl(nc net.Conn) {
 		var res any
 		if h == nil {
 			err = &proto.Error{Code: proto.CodeUnknownMethod}
+		} else if waitsForReady(req.Method) {
+			if err = s.awaitReady(); err == nil {
+				res, err = h(call)
+			}
 		} else {
 			res, err = h(call)
 		}
