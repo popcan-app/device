@@ -11,7 +11,7 @@ var Methods = []string{
 	"biometric.status", "biometric.enroll", "biometric.remove", "biometric.respond",
 	"recents.show",
 	"apps.list", "apps.icon", "apps.launch", "apps.stop", "apps.clearData", "apps.clearCache", "apps.running",
-	"contacts.push", "contacts.pull", "contacts.ack", "contacts.list", "contacts.reset",
+	"contacts.push", "contacts.pull", "contacts.ack", "contacts.list", "contacts.reset", "contacts.visibility.set", "contacts.visibility.list",
 	"calendar.pushCalendars", "calendar.calendars", "calendar.push", "calendar.pull", "calendar.ack", "calendar.list", "calendar.reset",
 	"notifications.list", "notifications.icon", "notifications.open", "notifications.action", "notifications.dismiss", "notifications.snooze", "notifications.settings",
 	"passkeys.sync", "passkeys.list", "passkey.respond",
