@@ -6,12 +6,12 @@ TRANSLATIONS_DIR ?= ../translations
 export TRANSLATIONS_TARGET = android
 export TRANSLATIONS_DEST = apps/device/res-translations
 
-.PHONY: check lint test image boot probe fixtures formula translations translations-drift
+.PHONY: check lint test image boot probe fixtures it formula translations translations-drift
 
 check: lint test formula
 
 lint:
-	test -z "$$(gofmt -l cmd proto)"
+	test -z "$$(gofmt -l cmd proto it)"
 	python3 -m py_compile build/lpunpack.py
 	@for f in $$(find . -name '*.sh' -not -path './.git/*'); do bash -n "$$f" || exit 1; done
 	bash scripts/translations.sh check
@@ -21,6 +21,7 @@ test:
 	go test ./...
 	GOOS=linux GOARCH=amd64 go vet ./...
 	GOOS=linux GOARCH=arm64 go vet ./...
+	GOOS=linux GOARCH=amd64 go vet -tags it ./it
 
 image:
 	@df -h . | tail -1
@@ -34,6 +35,9 @@ probe:
 
 fixtures:
 	docker buildx build --platform $(PLATFORM) --target fixtures -o bin/fixtures .
+
+it:
+	bash scripts/it.sh
 
 translations:
 	bash scripts/translations.sh vendor $(TRANSLATIONS_DIR)

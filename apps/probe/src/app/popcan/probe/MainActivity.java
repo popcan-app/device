@@ -18,11 +18,12 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
     private static final String TAG = "PopcanProbe";
     private TextView status;
+    private LinearLayout root;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFitsSystemWindows(true);
         EditText edit = new EditText(this);
@@ -59,6 +60,32 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
         edit.requestFocus();
+        setIntent(expand(getIntent()));
+        handle();
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent i) {
+        super.onNewIntent(i);
+        setIntent(expand(i));
+        handle();
+    }
+
+    private static android.content.Intent expand(android.content.Intent i) {
+        android.net.Uri u = i.getData();
+        if (u == null || !"popcanprobe".equals(u.getScheme())) return i;
+        for (String k : u.getQueryParameterNames()) {
+            String v = u.getQueryParameter(k);
+            if (k.equals("seconds")) i.putExtra(k, Integer.parseInt(v));
+            else if (k.equals("opened") || k.equals("result") || k.equals("debug")) i.putExtra(k, Boolean.parseBoolean(v));
+            else i.putExtra(k, v == null ? "" : v);
+        }
+        return i;
+    }
+
+    private void handle() {
+        String net = getIntent().getStringExtra("net");
+        if (net != null) Net.run(getIntent().getStringExtra("id") == null ? "-" : getIntent().getStringExtra("id"), net);
         if (getIntent().getBooleanExtra("opened", false)) log("opened from notification");
         String auth = getIntent().getStringExtra("auth");
         if (auth != null) authenticate();

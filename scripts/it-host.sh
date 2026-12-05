@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Runs on the Docker host for scripts/it.sh. prepare: builds the probe app and the installer
+# fixtures (and the image when IMAGE is empty) into IT_WORK. run: boots the device the way
+# scripts/boot.sh does on an internal management network plus an uplink, starts a peer on the
+# management network, runs the suite from a sidecar sharing the device's network namespace,
+# restarts the device for the restart phase, and removes every container, network and volume
+# it made (IT_KEEP=1 keeps them). IT_PREBUILT=1 reuses the probe and fixtures already in
+# IT_WORK/assets; IT_BOOT_TIMEOUT (a Go duration, 3m by default) bounds the wait for the device.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+arch=${IT_ARCH:?}
+name=${IT_NAME:-popcan-it}
+work=${IT_WORK:-/tmp/$name}
+image=${IMAGE:-$name-device:16}
+cache=type=registry,ref=ghcr.io/popcan-app/device:cache-16-$arch
+peer_port=7400
+
+prepare() {
+  mkdir -p "$work/assets"
+  for target in probe fixtures; do
+    [ -z "${IT_PREBUILT:-}" ] || break
+    out=$work/assets
+    [ "$target" = probe ] || out=$work/assets/fixtures
+    docker buildx build --platform "linux/$arch" --cache-from "$cache" --target "$target" -o "$out" .
+  done
+  cp apps/probe/res/values/strings.xml "$work/assets/probe-strings.xml"
+  chmod -R a+rX "$work/assets"
+  if [ -z "${IMAGE:-}" ]; then
+    # shellcheck disable=SC2086
+    docker buildx build --platform "linux/$arch" ${IT_PINS:-} --cache-from "$cache" --load -t "$image" .
+  elif ! docker image inspect "$image" >/dev/null 2>&1; then
+    docker pull --platform "linux/$arch" "$image"
+  fi
+}
+
+cleanup() {
+  [ -z "${IT_KEEP:-}" ] || return 0
+  docker rm -f "$name-sidecar" "$name-device" "$name-peer" >/dev/null 2>&1 || true
+  docker network rm "$name-mgmt" "$name-uplink" >/dev/null 2>&1 || true
+  docker volume rm "$name-device-data" >/dev/null 2>&1 || true
+  docker image rm "$name-sidecar" >/dev/null 2>&1 || true
+}
+
+suite() {
+  docker rm -f "$name-sidecar" >/dev/null 2>&1 || true
+  docker run --rm --name "$name-sidecar" --network "container:$name-device" \
+    --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
+    -e IT_ASSETS=/assets -e IT_PEER="$peer" -e IT_PHASE="$1" -e IT_BOOT_TIMEOUT="${IT_BOOT_TIMEOUT:-}" \
+    -v "$work/assets:/assets:ro" "$name-sidecar" -test.v -test.timeout 40m "${@:2}"
+}
+
+run() {
+  cleanup
+  trap cleanup EXIT
+  ctx=$work/sidecar
+  rm -rf "$ctx" && mkdir -p "$ctx"
+  cp "${IT_TEST:?}" "$ctx/it.test"
+  printf 'FROM scratch\nCOPY it.test /it.test\nENTRYPOINT ["/it.test"]\n' > "$ctx/Dockerfile"
+  docker build -q -t "$name-sidecar" "$ctx" >/dev/null
+
+  docker network create --internal "$name-mgmt" >/dev/null
+  docker network create "$name-uplink" >/dev/null
+  docker run -d --name "$name-peer" --network "$name-mgmt" -e IT_PEER_LISTEN=":$peer_port" "$name-sidecar" >/dev/null
+  peer=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$name-mgmt\").IPAddress}}:$peer_port" "$name-peer")
+
+  IMAGE=$image NAME=$name-device MGMT_NETWORK=$name-mgmt UPLINK_NETWORK=$name-uplink ADB_KEY= ADB_PORT= \
+    bash scripts/boot.sh >/dev/null
+  run_args=()
+  [ -z "${IT_RUN:-}" ] || run_args=(-test.run "$IT_RUN")
+  status=0
+  suite "" "${run_args[@]}" || status=$?
+  if [ -z "${IT_RUN:-}" ]; then
+    docker restart "$name-device" >/dev/null
+    suite restart -test.run '^TestRestart|^TestHello$' || status=$?
+  fi
+  return $status
+}
+
+case ${1:-} in
+  prepare) prepare ;;
+  run) run ;;
+  *) echo "usage: $0 prepare|run" >&2; exit 2 ;;
+esac

@@ -808,8 +808,11 @@ navigation, headers, footers and asides when `main` is true, as the
 reading view of the page; `main:false` keeps everything rendered.
 
 Displays: a Chromium page's window is matched to a display by its size in
-dp, then by the address bar each display's Chromium window shows, then in
-window order; a WebView's display is that of its app's tasks
+dp, then by the address bar each display's Chromium window shows (the
+host); a page whose window is still ambiguous after that (displays of one
+size showing the same host) has no `display`, rather than a guessed one,
+unless its window is the only one left; a WebView's display is that of
+its app's tasks
 (`displays` when it has tasks on several). `webviews:"debuggable"` means
 only WebViews whose app called `setWebContentsDebuggingEnabled(true)` or
 is debuggable are listed; with `POPCAN_BUILD_TYPE=userdebug` WebView
