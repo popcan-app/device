@@ -245,7 +245,7 @@ final class Web {
         for (long w : pending) if (!out.containsKey(w)) left.add(w);
         List<Integer> free = new ArrayList<>();
         for (int[] task : chromium) if (!out.containsValue(task[1]) && !free.contains(task[1])) free.add(task[1]);
-        if (left.size() == free.size()) for (int i = 0; i < left.size(); i++) out.put(left.get(i), free.get(i));
+        if (left.size() == 1 && free.size() == 1) out.put(left.get(0), free.get(0));
         return out;
     }
 
