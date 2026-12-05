@@ -9,6 +9,7 @@ import (
 	"github.com/google/nftables"
 	"github.com/google/nftables/binaryutil"
 	"github.com/google/nftables/expr"
+	"github.com/google/nftables/xt"
 	"golang.org/x/sys/unix"
 )
 
@@ -35,7 +36,12 @@ func masked(mask, xor uint32) *expr.Bitwise {
 		Mask: binaryutil.NativeEndian.PutUint32(mask), Xor: binaryutil.NativeEndian.PutUint32(xor)}
 }
 
-func exprs(r rule, sets map[string]*nftables.Set) ([]expr.Any, error) {
+type env struct {
+	sets map[string]*nftables.Set
+	bpf  int
+}
+
+func exprs(r rule, e env) ([]expr.Any, error) {
 	var out []expr.Any
 	for _, s := range r {
 		switch s.op {
@@ -64,7 +70,7 @@ func exprs(r rule, sets map[string]*nftables.Set) ([]expr.Any, error) {
 		case opSkuid:
 			out = append(out, load(expr.MetaKeySKUID), eq(binaryutil.NativeEndian.PutUint32(s.n)))
 		case opVmap:
-			set, ok := sets[s.s]
+			set, ok := e.sets[s.s]
 			if !ok {
 				return nil, fmt.Errorf("no map %s", s.s)
 			}
@@ -96,6 +102,18 @@ func exprs(r rule, sets map[string]*nftables.Set) ([]expr.Any, error) {
 			out = append(out, &expr.Verdict{Kind: expr.VerdictDrop})
 		case opJump:
 			out = append(out, &expr.Verdict{Kind: expr.VerdictJump, Chain: s.s})
+		case opDNSUID:
+			if e.bpf <= 0 {
+				return nil, fmt.Errorf("no dns program")
+			}
+			info := xt.Unknown(xtBPFInfo(e.bpf))
+			out = append(out, &expr.Match{Name: "bpf", Rev: 1, Info: &info})
+		case opRejectPort:
+			code := uint8(3)
+			if s.n == v6 {
+				code = 4
+			}
+			out = append(out, &expr.Reject{Type: unix.NFT_REJECT_ICMP_UNREACH, Code: code})
 		default:
 			return nil, fmt.Errorf("unknown statement %d", s.op)
 		}
@@ -144,11 +162,36 @@ func batch(c *nftables.Conn, t *nftables.Table, rs Ruleset) error {
 	}
 	for _, ch := range rs.Chains {
 		for _, r := range ch.rules {
-			ex, err := exprs(r, sets)
+			ex, err := exprs(r, env{sets: sets})
 			if err != nil {
 				return err
 			}
 			c.AddRule(&nftables.Rule{Table: t, Chain: chains[ch.name], Exprs: ex})
+		}
+	}
+	return nil
+}
+
+func dnsTables() []*nftables.Table {
+	return []*nftables.Table{{Name: dnsTable, Family: nftables.TableFamilyIPv4}, {Name: dnsTable, Family: nftables.TableFamilyIPv6}}
+}
+
+func dnsBatch(c *nftables.Conn, d *DNSRules, prog int) error {
+	accept := nftables.ChainPolicyAccept
+	for i, t := range dnsTables() {
+		c.AddTable(t)
+		ch := c.AddChain(&nftables.Chain{Name: "out", Table: t, Type: nftables.ChainTypeNAT, Hooknum: nftables.ChainHookOutput,
+			Priority: nftables.ChainPriorityRef(nftables.ChainPriority(dnsPrio)), Policy: &accept})
+		rules := d.V4
+		if i == 1 {
+			rules = d.V6
+		}
+		for _, r := range rules {
+			ex, err := exprs(r, env{bpf: prog})
+			if err != nil {
+				return err
+			}
+			c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: ex})
 		}
 	}
 	return nil
@@ -162,30 +205,55 @@ func applyTable(rs Ruleset) error {
 	t := table()
 	c.AddTable(t)
 	c.DelTable(t)
-	if !rs.empty() {
+	for _, dt := range dnsTables() {
+		c.AddTable(dt)
+		c.DelTable(dt)
+	}
+	if rs.routed() {
 		c.AddTable(t)
 		if err := batch(c, t, rs); err != nil {
+			return err
+		}
+	}
+	if rs.DNS != nil {
+		prog, err := loadDNSProgram(rs.DNS.UIDs)
+		if err != nil {
+			return err
+		}
+		defer unix.Close(prog)
+		if err := dnsBatch(c, rs.DNS, prog); err != nil {
 			return err
 		}
 	}
 	return c.Flush()
 }
 
-func tablePresent() (bool, error) {
+func tablesPresent() (routed, dns bool, err error) {
 	c, err := nftables.New()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	tables, err := c.ListTablesOfFamily(nftables.TableFamilyINet)
+	tables, err := c.ListTables()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
+	v4, v6 := false, false
 	for _, t := range tables {
-		if t.Name == tableName {
-			return true, nil
+		switch {
+		case t.Name == tableName && t.Family == nftables.TableFamilyINet:
+			routed = true
+		case t.Name == dnsTable && t.Family == nftables.TableFamilyIPv4:
+			v4 = true
+		case t.Name == dnsTable && t.Family == nftables.TableFamilyIPv6:
+			v6 = true
 		}
 	}
-	return false, nil
+	return routed, v4 && v6, nil
+}
+
+func tablePresent() (bool, error) {
+	routed, _, err := tablesPresent()
+	return routed, err
 }
 
 func probeRule(rs ...rule) bool {
@@ -207,7 +275,7 @@ func probeRule(rs ...rule) bool {
 				ch = pre
 			}
 		}
-		ex, err := exprs(r, nil)
+		ex, err := exprs(r, env{})
 		if err != nil {
 			return false
 		}
@@ -230,5 +298,39 @@ func probe() Caps {
 		six = append(six, rule{{op: opNfproto, n: v6}, {op: opL4proto, n: udp}, {op: opTProxy6, n: 9}})
 	}
 	c.IPv6 = c.Redirect && probeRule(six...)
+	c.DNS = c.Redirect && probeDNS() == nil
 	return c
+}
+
+func probeDNS() error {
+	tags, err := bpfObjGet(cookieTagMap, bpfFRdonly)
+	if err != nil {
+		return fmt.Errorf("%s: %w", cookieTagMap, err)
+	}
+	unix.Close(tags)
+	d := &DNSRules{UIDs: []uint32{firstAppUID}, V4: dnsRules(9, Caps{Redirect: true}, false), V6: dnsRules(9, Caps{Redirect: true}, true)}
+	prog, err := loadDNSProgram(d.UIDs)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(prog)
+	c, err := nftables.New()
+	if err != nil {
+		return err
+	}
+	t := &nftables.Table{Name: "popcan_probe", Family: nftables.TableFamilyIPv4}
+	c.AddTable(t)
+	c.DelTable(t)
+	c.AddTable(t)
+	accept := nftables.ChainPolicyAccept
+	ch := c.AddChain(&nftables.Chain{Name: "nat", Table: t, Type: nftables.ChainTypeNAT, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityNATDest, Policy: &accept})
+	ex, err := exprs(d.V4[len(d.V4)-1], env{bpf: prog})
+	if err != nil {
+		return err
+	}
+	c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: ex})
+	err = c.Flush()
+	c.DelTable(t)
+	_ = c.Flush()
+	return err
 }

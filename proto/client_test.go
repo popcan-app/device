@@ -179,6 +179,25 @@ func TestRoundTrip(t *testing.T) {
 	if e := <-changed.C; e.Name != proto.EventNetChanged {
 		t.Fatalf("event %s", e.Name)
 	}
+	ns, err = c.NetDnsSet(x, proto.NetDNSSet{Port: proto.Some(7053)})
+	if err != nil || ns.DNS == nil || ns.DNS.Port != 7053 || !ns.DNS.All {
+		t.Fatalf("net.dns.set %+v %v", ns, err)
+	}
+	if e := <-changed.C; e.Name != proto.EventNetChanged {
+		t.Fatalf("event %s", e.Name)
+	}
+	ns, err = c.NetAppsSet(x, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: "app.example", Route: proto.Some("direct"), Mitm: proto.Some(false), DNS: proto.Some(true)}}})
+	if err != nil || !ns.Apps[0].DNS {
+		t.Fatalf("net.apps.set dns %+v %v", ns, err)
+	}
+	<-changed.C
+	if ns, err = c.NetDnsSet(x, proto.NetDNSSet{Port: proto.Clear[int]()}); err != nil || ns.DNS != nil || ns.Apps[0].DNS {
+		t.Fatalf("net.dns.set off %+v %v", ns, err)
+	}
+	<-changed.C
+	if _, err := c.NetDnsSet(x, proto.NetDNSSet{}); !proto.IsCode(err, proto.CodeBadParams) {
+		t.Fatalf("net.dns.set without port: %v", err)
+	}
 
 	if _, err := c.Raw(x, "no.such.method", nil); !proto.IsCode(err, proto.CodeUnknownMethod) {
 		t.Fatalf("unknown method: %v", err)

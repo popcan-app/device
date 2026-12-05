@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -148,6 +148,7 @@ Features and what they bring, beyond the methods named after them:
 | `browserClosed` | event `browser.closed` ([Browser per display](#browser-per-display)) |
 | `ready` | `ready` in `hello` and `DeviceState`, event `device.ready`, calls held until the device is ready instead of answering from a half-booted one ([Readiness](#readiness)) |
 | `managementNetworks` | container networks besides the uplink carry the sidecar's ports for root, system and shell and are guarded from apps, including ones connected later ([Transport](#transport)) |
+| `dnsSteering` | `net.dns.set`, `dns` in `net.apps.set`, `NetState` and `net.owner`, `available.dns`: DNS sent to a sidecar's listener without the rest of the traffic ([DNS steering](#dns-steering)) |
 
 ## Requests and replies
 
@@ -301,6 +302,7 @@ may change.
 | `appdata.query` | `{package, db, sql, readOnly?=true, maxRows?=500, maxBytes?=1048576, timeoutMs?=5000}` | `{columns, rows, truncated, immutable?}` |
 | `device.animations` | `{all?, window?, transition?, animator?}` | `{window, transition, animator}`: animation scales, 0 (off) to 10 |
 | `net.mitm.window` | `{packages?:[package], uids?:[uid], durationMs}` | `NetState`: opens (or with `durationMs:0` closes) a decryption window for those apps; see [Decryption windows](#decryption-windows) |
+| `net.dns.set` | `{port:port\|null, all?=true}` | `NetState`: sends DNS to `127.0.0.1:<port>`: every lookup through Android's resolver and every direct app's own DNS with `all`, else only the own DNS of direct apps with `dns:true`; `port:null` turns it off; see [DNS steering](#dns-steering) |
 | `ca.list` | | `{certificates:[CaCert]}`: user 0's added CAs; see [Runtime CAs](#runtime-cas) |
 | `ca.add` | `{pem}` | `CaCert`: adds one CA certificate to the user store, approved, without a reboot |
 | `ca.remove` | `{sha256}` | `CaCert`: removes a CA `ca.add` (or a user) added |
@@ -843,7 +845,7 @@ Any app can be sent through a route, a set of listener ports on the device's loo
 
 - `id` matches `[a-z0-9-]{1,32}` and isn't `direct`; at most 16 routes.
 - `tcp`: every TCP connection of the app is REDIRECTed to `127.0.0.1:<tcp>` (`[::1]` for IPv6). The listener reads the original destination with `SO_ORIGINAL_DST` (`IP6T_SO_ORIGINAL_DST`).
-- `udp`: every UDP datagram, DNS and QUIC included, is TPROXYed to `127.0.0.1:<udp>`; the listener needs `IP_TRANSPARENT` and reads the destination with `IP_RECVORIGDSTADDR`. Apps' DNS goes this way too: Android's resolver sends an app's queries from a socket owned by the app's uid.
+- `udp`: every UDP datagram, DNS and QUIC included, is TPROXYed to `127.0.0.1:<udp>`; the listener needs `IP_TRANSPARENT` and reads the destination with `IP_RECVORIGDSTADDR`. This covers DNS an app sends from its own sockets (Chromium's own resolver, for one), not lookups through Android's resolver: netd sends those from its own root-owned socket tagged with uid 1051 for every caller, so a route's uid rules don't see them and they go direct (or to the [DNS steering](#dns-steering) listener with `all`).
 - `dns`: used only when there is no `udp` or the kernel has no TPROXY. Then DNS (UDP and TCP port 53) is REDIRECTed to `127.0.0.1:<dns>` and every other UDP datagram is rejected, so QUIC falls back to TCP. A route with neither rejects all UDP.
 - `proxy`: opaque to the device (at most 256 characters), echoed back so a MITM knows which upstream serves the apps on that route.
 
@@ -854,12 +856,13 @@ A choice is `{route, mitm}` per uid, not per package: apps sharing a uid (`share
 `NetState`:
 
 ```json
-{"available":{"redirect":true,"tproxy":true,"ipv6":true},
+{"available":{"redirect":true,"tproxy":true,"ipv6":true,"dns":true},
  "helper":{"connected":true,"applied":true},
  "routes":[{"id":"pl","tcp":7102,"udp":7202,"proxy":"socks5://127.0.0.1:7301"}],
  "mitm":{"tcp":8181,"quic":"reject"},
  "default":{"route":"direct","mitm":false},
- "apps":[{"package":"org.chromium.chrome","uid":10112,"packages":["org.chromium.chrome"],"route":"pl","mitm":true}],
+ "dns":{"port":7053,"all":true},
+ "apps":[{"package":"org.chromium.chrome","uid":10112,"packages":["org.chromium.chrome"],"route":"pl","mitm":true,"dns":false}],
  "degraded":[],
  "privateDns":"off"}
 ```
@@ -873,6 +876,26 @@ A choice is `{route, mitm}` per uid, not per package: apps sharing a uid (`share
 `net.owner` answers which app owns a connection a listener accepted: `src`/`srcPort` is the peer the listener sees (the app's socket), `dst`/`dstPort` the original destination, all IP literals. It calls `ConnectivityManager.getConnectionOwnerUid` (a netlink sock_diag lookup; the app holds `NETWORK_STACK`) and returns `not_found` when the socket is gone or in TIME_WAIT, so look it up right after accept. `route` and `mitm` are the uid's current choice; a uid below 10000 is `direct`. A listener in the same network namespace can do the sock_diag lookup itself and map uids to packages from `net.uids` and its events, without a call per connection.
 
 `popcan-net`'s own socket, `@popcan.net`, is internal: only root and the system app may connect.
+
+### DNS steering
+
+Feature `dnsSteering`. A sidecar can filter apps' DNS without carrying the rest of their traffic: `net.dns.set {port, all?=true}` names a DNS listener the sidecar provides on `127.0.0.1:<port>` and `[::1]:<port>` (UDP and TCP, plain DNS). popcan-net REDIRECTs the covered queries, UDP and TCP to port 53 whatever the server, to that port, and rejects the same sources' TCP and UDP to port 853 (DNS over TLS and over QUIC), so resolvers fall back to port 53. Nothing else of any app changes. The listener sees each query as from any client (TCP ones can read the server asked with `SO_ORIGINAL_DST`, UDP ones can't), and its answers reach the asker as if that server had sent them.
+
+Android sends DNS two ways, and the kernel can tell them apart only partly:
+
+- **Resolver lookups** (`getaddrinfo`, `InetAddress`, most apps' DNS, Chromium's page loads): netd's resolver sends them from its own socket tagged with uid 1051 (`AID_DNS`) for every caller, apps, root and the system alike, so no rule can tell whose lookup a packet is. With `all:true` every resolver lookup goes to the listener, root's and the system's included; with `all:false` none does.
+- **Apps' own DNS sockets** (Chromium's own resolver, apps with a DNS library, raw port 53): these carry the app's uid. They are covered for every direct app with `all:true`, and for direct apps whose `net.apps.set` choice has `dns:true` with either setting. `dns:false` exempts a direct app's own sockets while `all` is on; it can't exempt its resolver lookups.
+
+popcan-net matches both with a small BPF program in `ip` and `ip6` nat tables (`popcan_dns`): the socket's tagged uid from netd's tag map, else its owner, against the covered set (1051 with `all:true`, plus the covered app uids).
+
+- Apps: only uids whose route is `direct` (with or without `mitm`), user 0's apps and their SDK sandboxes, as for routes. An app on a route sends its own DNS sockets through that route; its resolver lookups are netd's and follow `all` like everyone's. A `dns:true` choice for an app on a route has no effect until the app is direct again.
+- Never covered, whatever the setting: DNS that root, the system, shell, the system app, popcan's helpers and the sidecars send from their own sockets (the sidecar's upstream queries never come back to its listener). Their lookups through netd's resolver are covered with `all:true`.
+- `NetState.dns` is `{port, all}` or `null`; each app in `apps` has `dns`, true when its own DNS sockets go to the listener now. `net.owner` adds the same `dns` for the connection's uid.
+- `port:null` turns it off: DNS goes to the network's resolvers again; per-app `dns` choices stay stored and count again once a port is set. `net.reset` turns it off and clears them.
+- Private DNS is `off` while anything is covered (as while any app is on a route), since Android's DNS-over-TLS connections belong to the network and would bypass the listener; the previous mode comes back afterwards. After every change the resolver's cache is flushed.
+- Fail-closed: a covered query never falls back to the network's resolvers. While nothing listens on the port, covered queries get ICMP port unreachable (UDP) or a reset (TCP), so those lookups fail; IPv6 queries are rejected when the kernel lacks IPv6 NAT. `available.dns` in `NetState` says whether the kernel takes the rules (REDIRECT, `xt_bpf` through nf_tables' compat match, and netd's socket tag map, which netd's BPF loader pins a few seconds into boot); without it `net.dns.set` fails with `unsupported`.
+- The port is a listener port popcan-net knows, so app uids can't reach it directly ([App isolation](#app-isolation)); it stays guarded for the rest of the boot after it changes or is turned off.
+- Android's DNS cache is per network, not per app: with `all:false` an app may get an answer from a lookup made before steering or by another app, and a cache hit produces no query at all. The flush after each change starts from an empty cache. DNS over HTTPS an app does itself (port 443) is not DNS to the device and isn't covered.
 
 ### Decryption windows
 
@@ -893,7 +916,7 @@ Steering an app to the MITM listener (`mitm:true`) never changes while a task ru
 
 Apps must not reach what only the portal should: root adbd, the sidecars' listeners and the container's own network. From before Android starts, popcan-net's table `inet popcan_guard` rejects (TCP reset, ICMP unreachable otherwise) connections from every app uid (apps, SDK sandboxes and isolated processes, of every user and work profile) to:
 
-- port 5555 (adbd) and every listener port popcan-net knows (each route's `tcp`, `udp` and `dns`, the MITM port) on any of the device's own addresses, loopback included;
+- port 5555 (adbd) and every listener port popcan-net knows (each route's `tcp`, `udp` and `dns`, the MITM port, the [DNS steering](#dns-steering) port) on any of the device's own addresses, loopback included;
 - the extra ports set with `net.isolation.set`, such as a sidecar's API port, on the same addresses;
 - anything through the interfaces the container runtime created (every interface present before Android starts, such as `eth0` and `eth1`, and any `eth<N>` connected later) and anything in their subnets, except DNS (port 53) to the runtime's resolvers there;
 - `169.254.0.0/16` (cloud metadata services such as `169.254.169.254`), always;

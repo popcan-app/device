@@ -48,6 +48,7 @@ const (
 	FeatureBrowserClosed   = "browserClosed"
 	FeatureReady           = "ready"
 	FeatureMgmtNetworks    = "managementNetworks"
+	FeatureDNSSteering     = "dnsSteering"
 )
 
 var Features = []string{
@@ -58,6 +59,7 @@ var Features = []string{
 	FeatureLaunchURI, FeatureUIWatchDisplays, FeatureScreen, FeatureFiles, FeatureLogs, FeatureAppData,
 	FeatureAppsControl, FeatureAnimations, FeatureMitmWindows, FeatureCACerts, FeatureWeb,
 	FeaturePeerUID, FeatureIsolationNets, FeatureBrowserClosed, FeatureReady, FeatureMgmtNetworks,
+	FeatureDNSSteering,
 }
 
 type Image struct {

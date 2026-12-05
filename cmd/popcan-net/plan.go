@@ -12,12 +12,16 @@ const (
 	ctMarkStep = 0x01000000
 	rulePref   = 9600
 	routeTable = 9600
+	dnsTable   = "popcan_dns"
+	dnsPrio    = -110
+	dotPort    = 853
 )
 
 type Caps struct {
 	Redirect bool `json:"redirect"`
 	TProxy   bool `json:"tproxy"`
 	IPv6     bool `json:"ipv6"`
+	DNS      bool `json:"dns"`
 }
 
 type op int
@@ -44,6 +48,8 @@ const (
 	opAccept
 	opDrop
 	opJump
+	opDNSUID
+	opRejectPort
 )
 
 const (
@@ -87,9 +93,18 @@ type Ruleset struct {
 	Chains []chain
 	Policy bool
 	IPv6   bool
+	DNS    *DNSRules
 }
 
-func (r Ruleset) empty() bool { return len(r.Chains) == 0 }
+type DNSRules struct {
+	UIDs []uint32
+	V4   []rule
+	V6   []rule
+}
+
+func (r Ruleset) routed() bool { return len(r.Chains) > 0 }
+
+func (r Ruleset) empty() bool { return !r.routed() && r.DNS == nil }
 
 type udpMode int
 
@@ -128,11 +143,54 @@ func mitmChain(route, proto string) string {
 	return "m_" + route + "_" + proto
 }
 
-func compile(s State, caps Caps) Ruleset {
-	if len(s.UIDs) == 0 {
-		return Ruleset{}
+func dnsRules(port int, caps Caps, six bool) []rule {
+	fam := uint32(v4)
+	if six {
+		fam = v6
 	}
+	out := []rule{
+		{{op: opOifLo}, {op: opAccept}},
+		{{op: opL4proto, n: tcp}, {op: opDport, n: dotPort}, {op: opDNSUID}, {op: opRejectTCP}},
+		{{op: opL4proto, n: udp}, {op: opDport, n: dotPort}, {op: opDNSUID}, {op: opRejectPort, n: fam}},
+	}
+	for _, p := range []uint32{tcp, udp} {
+		r := rule{{op: opL4proto, n: p}, {op: opDport, n: 53}, {op: opDNSUID}}
+		switch {
+		case caps.Redirect && (!six || caps.IPv6):
+			r = append(r, stmt{op: opRedirect, n: uint32(port)})
+		case p == tcp:
+			r = append(r, stmt{op: opRejectTCP})
+		default:
+			r = append(r, stmt{op: opRejectPort, n: fam})
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func compile(s State, caps Caps) Ruleset {
 	rs := Ruleset{IPv6: caps.IPv6}
+	steered := State{Routes: s.Routes, Mitm: s.Mitm, UIDs: map[uint32]Choice{}}
+	var dnsUIDs []uint32
+	if s.DNS != nil && s.DNS.Resolver {
+		dnsUIDs = append(dnsUIDs, aidDNS)
+	}
+	for _, uid := range s.sortedUIDs() {
+		c := s.UIDs[uid]
+		if c.DNS {
+			dnsUIDs = append(dnsUIDs, uid)
+		}
+		if c.Route != direct || c.Mitm {
+			steered.UIDs[uid] = c
+		}
+	}
+	if len(dnsUIDs) > 0 {
+		rs.DNS = &DNSRules{UIDs: dnsUIDs, V4: dnsRules(s.DNS.Port, caps, false), V6: dnsRules(s.DNS.Port, caps, true)}
+	}
+	if len(steered.UIDs) == 0 {
+		return rs
+	}
+	s = steered
 	natOut := chain{name: "nat_out", kind: hNat, hook: "output", priority: -100, rules: []rule{
 		{{op: opOifLo}, {op: opAccept}},
 		{{op: opL4proto, n: tcp}, {op: opVmap, s: "tcp_policy"}},
@@ -271,15 +329,47 @@ func (s stmt) String() string {
 		return "drop"
 	case opJump:
 		return "jump " + s.s
+	case opDNSUID:
+		return `xt match "bpf"`
+	case opRejectPort:
+		if s.n == v6 {
+			return "reject with icmpv6 port-unreachable"
+		}
+		return "reject with icmp port-unreachable"
 	}
 	return "?"
 }
 
-func (r Ruleset) Text() string {
-	if r.empty() {
-		return ""
+func writeRules(b *strings.Builder, rules []rule) {
+	for _, rl := range rules {
+		parts := make([]string, len(rl))
+		for i, s := range rl {
+			parts[i] = s.String()
+		}
+		fmt.Fprintf(b, "\t\t%s\n", strings.Join(parts, " "))
 	}
+}
+
+func (r Ruleset) Text() string {
 	var b strings.Builder
+	if d := r.DNS; d != nil {
+		uids := make([]string, len(d.UIDs))
+		for i, u := range d.UIDs {
+			uids[i] = fmt.Sprint(u)
+		}
+		fmt.Fprintf(&b, "# bpf: the socket's traffic tag uid, else its owner, is one of { %s }\n", strings.Join(uids, ", "))
+		for _, t := range []struct {
+			fam   string
+			rules []rule
+		}{{"ip", d.V4}, {"ip6", d.V6}} {
+			fmt.Fprintf(&b, "table %s %s {\n\tchain out {\n\t\ttype nat hook output priority %d; policy accept;\n", t.fam, dnsTable, dnsPrio)
+			writeRules(&b, t.rules)
+			b.WriteString("\t}\n}\n")
+		}
+	}
+	if !r.routed() {
+		return b.String()
+	}
 	fmt.Fprintf(&b, "table inet %s {\n", tableName)
 	for _, m := range r.Maps {
 		fmt.Fprintf(&b, "\tmap %s {\n\t\ttype uid : verdict\n", m.name)
@@ -300,13 +390,7 @@ func (r Ruleset) Text() string {
 		if c.hook != "" {
 			fmt.Fprintf(&b, "\t\ttype %s hook %s priority %d; policy accept;\n", c.kind, c.hook, c.priority)
 		}
-		for _, rl := range c.rules {
-			parts := make([]string, len(rl))
-			for i, s := range rl {
-				parts[i] = s.String()
-			}
-			fmt.Fprintf(&b, "\t\t%s\n", strings.Join(parts, " "))
-		}
+		writeRules(&b, c.rules)
 		b.WriteString("\t}\n")
 	}
 	b.WriteString("}\n")
