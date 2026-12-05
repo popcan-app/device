@@ -2,8 +2,11 @@ FORMULA_DIR ?= ../formula
 PLATFORM ?= linux/arm64
 TAG ?= popcan-device:16
 ARGS ?=
+TRANSLATIONS_DIR ?= ../translations
+export TRANSLATIONS_TARGET = android
+export TRANSLATIONS_DEST = apps/device/res-translations
 
-.PHONY: check lint test image boot probe fixtures formula
+.PHONY: check lint test image boot probe fixtures formula translations translations-drift
 
 check: lint test formula
 
@@ -11,6 +14,7 @@ lint:
 	test -z "$$(gofmt -l cmd proto)"
 	python3 -m py_compile build/lpunpack.py
 	@for f in $$(find . -name '*.sh' -not -path './.git/*'); do bash -n "$$f" || exit 1; done
+	bash scripts/translations.sh check
 
 test:
 	go run ./cmd/pins versions/16.yaml >/dev/null
@@ -30,6 +34,12 @@ probe:
 
 fixtures:
 	docker buildx build --platform $(PLATFORM) --target fixtures -o bin/fixtures .
+
+translations:
+	bash scripts/translations.sh vendor $(TRANSLATIONS_DIR)
+
+translations-drift:
+	bash scripts/translations.sh drift $(TRANSLATIONS_DIR)
 
 formula:
 	@if command -v formula >/dev/null 2>&1; then formula check "$(CURDIR)"; \
