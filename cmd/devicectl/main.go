@@ -196,6 +196,12 @@ func run(addr string, timeout time.Duration, args []string) error {
 	case "install":
 		timeout = max(timeout, installWait)
 		return installUploads(sender(conn), next, inst, uploads, os.Stdout, os.Stderr)
+	case "web":
+		method, params, err := parseWeb(args[1:])
+		if err != nil {
+			return err
+		}
+		return webCall(sender(conn), next, method, params, os.Stdout)
 	case "uninstall":
 		params, err := parseUninstall(args[1:])
 		if err != nil {
