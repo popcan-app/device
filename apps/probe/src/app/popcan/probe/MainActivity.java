@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
         String cam = getIntent().getStringExtra("camera");
         if (cam != null) camera(cam);
         if (getIntent().hasExtra("record")) record();
+        if (getIntent().hasExtra("nfc")) readTags();
         String open = getIntent().getStringExtra("open");
         if (open != null) root.postDelayed(() -> open(open, getIntent().getStringExtra("via")), 1500);
         if (getIntent().hasExtra("sensors")) {
@@ -432,5 +433,50 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             log("open error " + e);
         }
+    }
+
+    private void readTags() {
+        android.nfc.NfcAdapter a = android.nfc.NfcAdapter.getDefaultAdapter(this);
+        if (a == null) {
+            log("nfc none");
+            return;
+        }
+        log("nfc enabled=" + a.isEnabled());
+        a.enableReaderMode(this, tag -> {
+            StringBuilder id = new StringBuilder();
+            for (byte b : tag.getId()) id.append(String.format("%02X", b));
+            StringBuilder line = new StringBuilder("nfc tag ").append(id).append(" ").append(String.join(",", tag.getTechList()));
+            try {
+                android.nfc.tech.Ndef n = android.nfc.tech.Ndef.get(tag);
+                if (n != null) {
+                    n.connect();
+                    android.nfc.NdefMessage m = n.getNdefMessage();
+                    if (m != null) for (android.nfc.NdefRecord r : m.getRecords()) {
+                        android.net.Uri u = r.toUri();
+                        line.append(" ndef=").append(u != null ? u.toString() : new String(r.getPayload(), java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    if (n.isWritable()) {
+                        n.writeNdefMessage(new android.nfc.NdefMessage(android.nfc.NdefRecord.createTextRecord("en", "written by probe")));
+                        line.append(" wrote");
+                    }
+                    n.close();
+                } else {
+                    android.nfc.tech.IsoDep d = android.nfc.tech.IsoDep.get(tag);
+                    if (d != null) {
+                        d.connect();
+                        d.setTimeout(3000);
+                        byte[] r = d.transceive(new byte[] {0x00, (byte) 0xA4, 0x04, 0x00, 0x07, (byte) 0xA0, 0x00, 0x00, 0x00, 0x03, 0x10, 0x10, 0x00});
+                        StringBuilder h = new StringBuilder();
+                        for (byte b : r) h.append(String.format("%02X", b));
+                        line.append(" isodep=").append(h);
+                        d.close();
+                    }
+                }
+            } catch (Exception e) {
+                line.append(" error=").append(e);
+            }
+            String done = line.toString();
+            runOnUiThread(() -> log(done));
+        }, android.nfc.NfcAdapter.FLAG_READER_NFC_A, null);
     }
 }
