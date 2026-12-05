@@ -1,6 +1,8 @@
 package app.popcan.device;
 
 import android.inputmethodservice.InputMethodService;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -9,6 +11,7 @@ import android.widget.FrameLayout;
 public class Keyboard extends InputMethodService {
     static volatile Keyboard current;
     private View inset;
+    private boolean wanted;
 
     @Override
     public void onCreate() {
@@ -41,7 +44,34 @@ public class Keyboard extends InputMethodService {
     @Override
     public boolean onEvaluateInputViewShown() {
         super.onEvaluateInputViewShown();
-        return true;
+        return !Ime.suppressed(this);
+    }
+
+    @Override
+    public boolean onShowInputRequested(int flags, boolean configChange) {
+        if (Ime.suppressed(this)) {
+            wanted = true;
+            new Handler(Looper.getMainLooper()).post(() -> requestHideSelf(0));
+            return false;
+        }
+        return super.onShowInputRequested(flags, configChange);
+    }
+
+    void suppress(boolean on) {
+        if (on) {
+            requestHideSelf(0);
+        } else if (wanted && getCurrentInputEditorInfo() != null && getCurrentInputEditorInfo().inputType != 0) {
+            requestShowSelf(0);
+        }
+        wanted = false;
+        updateInputViewShown();
+    }
+
+    @Override
+    public void onStartInput(EditorInfo info, boolean restarting) {
+        super.onStartInput(info, restarting);
+        if (!restarting) wanted = false;
+        if (Ime.suppressed(this) && info.inputType != 0) Ime.started(info, restarting);
     }
 
     @Override
@@ -59,6 +89,7 @@ public class Keyboard extends InputMethodService {
     @Override
     public void onFinishInput() {
         super.onFinishInput();
+        wanted = false;
         Ime.finished();
     }
 

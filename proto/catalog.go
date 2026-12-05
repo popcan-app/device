@@ -35,6 +35,8 @@ var Methods = []string{
 	"appdata.databases", "appdata.query",
 	"web.pages", "web.snapshot", "web.html", "web.markdown", "web.text", "web.links", "web.images", "web.dom", "web.forms", "web.navigate",
 	"web.cookies", "web.cookies.clear", "web.storage", "web.storage.clear", "web.eval", "web.eval.enable", "web.eval.state",
+	"apps.permissions", "apps.permissions.set", "apps.enabled.set", "apps.sizes", "apps.access", "apps.access.set",
+	"packages.export", "ime.suppress", "device.storage",
 }
 
 const (

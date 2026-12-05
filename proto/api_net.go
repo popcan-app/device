@@ -328,9 +328,11 @@ type PackageInfo struct {
 		Chosen  []SplitFile `json:"chosen"`
 		Skipped []SplitFile `json:"skipped"`
 	} `json:"splits"`
-	Obb       []ObbFile         `json:"obb"`
-	Installed *InstalledVersion `json:"installed,omitempty"`
-	Problems  []Problem         `json:"problems"`
+	Obb           []ObbFile         `json:"obb"`
+	Installed     *InstalledVersion `json:"installed,omitempty"`
+	Problems      []Problem         `json:"problems"`
+	Signers       []string          `json:"signers,omitempty"`
+	SignerLineage []string          `json:"signerLineage,omitempty"`
 }
 
 type PackagesList struct {
@@ -338,15 +340,17 @@ type PackagesList struct {
 }
 
 type InstalledPackage struct {
-	Package      string   `json:"package"`
-	VersionName  string   `json:"versionName,omitempty"`
-	VersionCode  int64    `json:"versionCode"`
-	Splits       []string `json:"splits"`
-	Installer    string   `json:"installer,omitempty"`
-	System       bool     `json:"system"`
-	Enabled      bool     `json:"enabled"`
-	FirstInstall int64    `json:"firstInstall"`
-	LastUpdate   int64    `json:"lastUpdate"`
+	Package       string   `json:"package"`
+	VersionName   string   `json:"versionName,omitempty"`
+	VersionCode   int64    `json:"versionCode"`
+	Splits        []string `json:"splits"`
+	Installer     string   `json:"installer,omitempty"`
+	System        bool     `json:"system"`
+	Enabled       bool     `json:"enabled"`
+	FirstInstall  int64    `json:"firstInstall"`
+	LastUpdate    int64    `json:"lastUpdate"`
+	Signers       []string `json:"signers,omitempty"`
+	SignerLineage []string `json:"signerLineage,omitempty"`
 }
 
 type InstalledPackages struct {

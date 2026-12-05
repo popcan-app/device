@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -152,6 +152,14 @@ Features and what they bring, beyond the methods named after them:
 | `contactsVisibility` | `contacts.visibility.*`, `groups` in `Contact` ([Contacts visibility](#contacts-visibility)) |
 | `audioOut` | `@popcan.audio`: the sound every app plays, as PCM or Opus ([Sound output](#sound-output)) |
 | `contactsGuard` | apps with a rule write only contacts they see, groups and their counts hidden from them, `created` and `forgetCreated` in `contacts.visibility.*`, `createdBy` in pulled contacts ([Contacts visibility](#contacts-visibility)) |
+| `appPermissions` | `apps.permissions`, `apps.permissions.set` ([App settings](#app-settings)) |
+| `appEnabled` | `apps.enabled.set`; `packages.list` lists disabled apps too ([App settings](#app-settings)) |
+| `appSizes` | `apps.sizes` ([App settings](#app-settings)) |
+| `appAccess` | `apps.access`, `apps.access.set` ([App settings](#app-settings)) |
+| `packageExport` | `packages.export` and `{"op":"export"}` on `@popcan.packages` ([Export](#export)) |
+| `packageSigners` | `signers` and `signerLineage` in `packages.list` items and `PackageInfo` ([Export](#export)) |
+| `imeSuppress` | `ime.suppress`, `suppressed` in `ime.state` ([App settings](#app-settings)) |
+| `deviceStorage` | `device.storage` ([App settings](#app-settings)) |
 
 ## Requests and replies
 
@@ -174,7 +182,7 @@ may change.
 | Method | Params | Result |
 |---|---|---|
 | `ping` | | `{version}` |
-| `ime.state` | | `{active, shown, editor?, insetPx, density}` |
+| `ime.state` | | `{active, shown, editor?, insetPx, suppressed, density}` |
 | `ime.setInset` | `{px}` or `{dp}` | `{insetPx}`: height the keyboard reserves, kept across restarts; 0 by default |
 | `ime.commit` | `{text, cursor?=1}` | `InputConnection.commitText` |
 | `ime.compose` | `{text, cursor?=1}` | `setComposingText` |
@@ -275,7 +283,7 @@ may change.
 | `net.uids` | | `{uids:[{uid, packages, sharedUserId?}]}`: every app uid |
 | `packages.install` | `{upload \| uploads:[id], splits?="device"\|"all", replace?=true, grant?=true, downgrade?=false, target?="user"}` | `{id, queued}`: queues the install and returns; the outcome comes as `packages.installed` or `packages.failed` with this `id` (the first upload's) |
 | `packages.info` | `{upload \| uploads:[id], splits?}` | `PackageInfo`: what `install` would do, without installing |
-| `packages.list` | `{thirdParty?=true}` | `{packages:[{package, versionName?, versionCode, splits, installer?, system, enabled, firstInstall, lastUpdate}]}`, sorted by package |
+| `packages.list` | `{thirdParty?=true}` | `{packages:[{package, versionName?, versionCode, splits, installer?, system, enabled, firstInstall, lastUpdate, signers, signerLineage?}]}`, sorted by package, disabled apps included |
 | `packages.uninstall` | `{package, keepData?=false}` | `{package, keptData}` |
 | `packages.uploads` | | `{uploads:[{id, name?, size, complete, busy, expiresAt?}]}` |
 | `packages.discard` | `{upload}` | `{upload}`: deletes a finished upload now |
@@ -311,6 +319,15 @@ may change.
 | `ca.list` | | `{certificates:[CaCert]}`: user 0's added CAs; see [Runtime CAs](#runtime-cas) |
 | `ca.add` | `{pem}` | `CaCert`: adds one CA certificate to the user store, approved, without a reboot |
 | `ca.remove` | `{sha256}` | `CaCert`: removes a CA `ca.add` (or a user) added |
+| `apps.permissions` | `{package}` | `AppPermissions`: the app's runtime permissions by group, as Settings shows them; see [App settings](#app-settings) |
+| `apps.permissions.set` | `{package, group, level}` | `AppPermissions` after the change |
+| `apps.enabled.set` | `{package, enabled}` | `{package, enabled}`: disables the app for user 0 (Settings' "Disable", `pm disable-user`) or enables it again |
+| `apps.sizes` | `{packages?:[package]}` | `{sizes:[{package, app, data, cache}]}`: bytes on internal storage, every installed package (at most 1000) when `packages` is omitted |
+| `apps.access` | `{package}` | `AppAccess`: battery use, background data, overlay, unknown sources, links |
+| `apps.access.set` | `{package, battery?, backgroundData?, overlay?, installUnknown?, openLinks?}` | `AppAccess` after the change; absent fields stay as they are |
+| `packages.export` | `{package}` | `PackageExport`: what an [export](#export) of the installed app would send |
+| `ime.suppress` | `{on}` | `{suppressed}`: keeps the keyboard hidden while typing through `ime.*` and `input.key` still works, kept across restarts |
+| `device.storage` | | `{dataBytes, dataTotal, dataFree}`: the data partition, in bytes |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -1185,6 +1202,26 @@ The system app installs apps itself, from the files the portal uploads: a plain 
 
 An upload with the id of a finished, idle one replaces it. A finished upload is kept 30 minutes after it was written or last used, then deleted; a successful install deletes it at once, a failed one keeps it for another try (with `downgrade`, say). Uploads don't survive a restart of the system app.
 
+### Export
+
+An installed app's APKs come out of the same socket (feature `packageExport`), so they can be installed again here or on another device:
+
+1. The client sends `{"op":"export","package":"com.example.app"}`. An upload's header has no `op` (or `"op":"upload"`).
+2. The server answers `{"ok":true}` plus `PackageExport`, or an error and closes: `bad_params`, `not_found` (not installed), `busy` (4 exports run already), `internal` (an APK can't be opened).
+3. The server sends the files' bytes back to back in the order of `files`, exactly `size` bytes each.
+4. The server sends `{"ok":true,"sha256":[…]}`, the SHA-256 of each file in the same order, and closes. A client that reads nothing for 60 s loses the connection.
+
+`PackageExport`:
+
+```json
+{"package":"com.example.app","versionCode":12,"versionName":"1.2","signers":["3f1c0e0b9d5a7e2c4b6a8d0f1e3c5a7b9d1f3e5c7a9b1d3f5e7c9a1b3d5f7e9c"],
+ "files":[{"name":"base.apk","size":5242880},{"name":"split_config.arm64_v8a.apk","split":"config.arm64_v8a","size":1048576}],"bytes":6291456}
+```
+
+The files are the APKs Android installed, byte for byte: `base.apk` and one `split_<split>.apk` per installed split (`split_<index>.apk` if the split name has characters outside `[A-Za-z0-9._-]`), never re-signed. To install them again, upload each file as its own upload and call `packages.install {uploads:[…]}` ([several uploads](#formats)); the usual checks apply, so an installed copy accepts them only with the same signer. OBB files and the app's data are not part of an export ([App data](#app-data) copies the data). `packages.export` on `@popcan.device` returns the same `PackageExport` without the bytes.
+
+`signers` (feature `packageSigners`, also in `packages.list` items and `PackageInfo`) holds the SHA-256 of each current signing certificate (its DER encoding), lowercase hex; `signerLineage` lists the certificates of a rotated key (APK Signature Scheme v3), oldest first and the current one last, and is absent when the key never rotated.
+
 ### Formats
 
 The format is detected from the content, never from the file name:
@@ -1232,6 +1269,7 @@ OBB files are written after the install to `/sdcard/Android/obb/<package>/`, whi
            "skipped":[{"name":"config.armeabi_v7a.apk","split":"config.armeabi_v7a","size":3500000,"reason":"abi"}]},
  "obb":[{"name":"main.2100.com.example.game.obb","size":1500000000}],
  "installed":{"versionCode":2000,"versionName":"2.0","signatureMatch":true},
+ "signers":["3f1c0e0b9d5a7e2c4b6a8d0f1e3c5a7b9d1f3e5c7a9b1d3f5e7c9a1b3d5f7e9c"],
  "problems":[]}
 ```
 
@@ -1371,6 +1409,76 @@ Backups and clones are tar streams over their own socket (the peer rule of `@pop
 
 `apps.launch` starts an app's launcher activity (or `activity`) on a display, the main screen by default, exactly as `display.launch`. `apps.stop` force-stops it. `apps.clearData` wipes its data and `apps.clearCache` only its caches, as Settings would; both act on installed apps and refuse the system app. `apps.list` items carry `running`; `apps.running` lists processes with their packages and `importance` (Android's `RunningAppProcessInfo` values: 100 foreground, 125 foreground service, 200 visible, 300 service, 400 cached). Installing, updating (an install over the installed app) and uninstalling are [Packages](#packages).
 
+
+## App settings
+
+What Settings' app info screen shows and changes, for user 0. Every call that changes an app refuses the system app itself (`rejected`) and acts on installed apps only (`not_found`).
+
+### Permissions
+
+`AppPermissions` (feature `appPermissions`):
+
+```json
+{"package":"com.example.app","permissions":[{"group":"camera","level":"use","levels":["use","ask","deny"]},
+ {"group":"location","level":"ask","levels":["allow","use","ask","deny"]},{"group":"contacts","level":"deny","levels":["allow","ask","deny"],"fixed":true}],
+ "notRequested":["phone","sms","calendar","mic","files","notifications","nearby"]}
+```
+
+A group is in `permissions` when the app requests at least one of its runtime (dangerous) permissions, otherwise in `notRequested`, in this order:
+
+| Group | Android permissions |
+|---|---|
+| `contacts` | `READ_CONTACTS`, `WRITE_CONTACTS`, `GET_ACCOUNTS` |
+| `phone` | `READ_PHONE_STATE`, `READ_PHONE_NUMBERS`, `CALL_PHONE`, `ANSWER_PHONE_CALLS`, `ADD_VOICEMAIL`, `USE_SIP`, `ACCEPT_HANDOVER`, `READ_CALL_LOG`, `WRITE_CALL_LOG`, `PROCESS_OUTGOING_CALLS` |
+| `sms` | `SEND_SMS`, `RECEIVE_SMS`, `READ_SMS`, `RECEIVE_WAP_PUSH`, `RECEIVE_MMS`, `READ_CELL_BROADCASTS` |
+| `calendar` | `READ_CALENDAR`, `WRITE_CALENDAR` |
+| `camera` | `CAMERA` |
+| `mic` | `RECORD_AUDIO` |
+| `location` | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`; `ACCESS_BACKGROUND_LOCATION` for `allow` |
+| `files` | `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO`, `READ_MEDIA_VISUAL_USER_SELECTED`, `ACCESS_MEDIA_LOCATION` |
+| `notifications` | `POST_NOTIFICATIONS` |
+| `nearby` | `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE`, `NEARBY_WIFI_DEVICES`, `UWB_RANGING`, `RANGING` |
+
+Call log permissions count as `phone`; physical activity and body sensors are not covered. A group counts as granted when any of its foreground permissions is granted. `level`:
+
+- `allow`: granted; for `location` also in the background.
+- `use`: granted while the app is in use: `camera` and `mic` when granted, `location` without background access.
+- `ask`: not granted and not denied for good, or granted only once (a one-time grant).
+- `deny`: not granted and fixed by the user (Settings' "Don't allow"; the app can't ask again).
+
+`levels` lists what the group can be set to: `use`, `ask`, `deny` for `camera` and `mic`; for `location` also `allow` when the app requests background location; `allow`, `ask`, `deny` for the rest. `fixed` marks a group that a device policy or the system holds; it can't be changed.
+
+`apps.permissions.set` sets one group as Settings does: `allow` and `use` grant the group's requested permissions (background location only for `allow`), allowlisting restricted ones; permissions Android won't grant to this app (storage permissions for apps targeting Android 13 or later) are skipped. `ask` revokes them and, for `camera`, `mic` and `location`, asks every time (one-time grants). `deny` revokes them and fixes the denial. Revoking a granted permission kills the app's processes, as Android always does. Errors: `bad_params` (unknown group or level, or a level not in `levels`), `not_found` (the app doesn't request the group), `rejected` (a `fixed` group, or the group didn't reach the level).
+
+### Enabled
+
+`apps.enabled.set {enabled:false}` disables the app for user 0 (`COMPONENT_ENABLED_STATE_DISABLED_USER`): it stops, leaves `apps.list` and can't be started, but stays installed with its data and stays in `packages.list` with `enabled:false`. `enabled:true` gives it back its default state, as Settings' "Enable" (or enables it outright when its manifest disables it). Disabling is refused (`rejected`) for the system app, `android`, SystemUI, the permission controller, the package installer, the WebView provider, Chromium, the network stack, telecom, the fused location provider, `com.android.providers.*`, persistent apps and apps with a system uid (below 10000, such as Settings and Phone); enabling never is (feature `appEnabled`).
+
+### Sizes
+
+`apps.sizes` (feature `appSizes`) reads `StorageStatsManager` for user 0 on internal storage: `app` is the code (APKs, native libraries, compiled code; for an app on the system image only an update installed over it counts), `data` the app's data without caches, `cache` its cache directories. Packages that aren't installed are left out; without `packages` (at most 500) it lists every installed package, at most 1000, sorted by package name. Android may compute sizes by walking the files, so a long list takes seconds.
+
+### Access
+
+`AppAccess` (feature `appAccess`):
+
+```json
+{"package":"com.example.app","battery":"optimized","backgroundData":true,"overlay":false,"installUnknown":false,
+ "openLinks":true,"verifiedDomains":["example.com"],"overlayRequested":true,"installUnknownRequested":false}
+```
+
+- `battery`: `unrestricted` when the app is on the power allowlist (Doze and App Standby don't hold it back, `dumpsys deviceidle whitelist`), `restricted` when the `RUN_ANY_IN_BACKGROUND` app op is ignored (no background work), `optimized` otherwise.
+- `backgroundData`: false when the app's uid policy rejects metered background data (Settings' "Background data", `POLICY_REJECT_METERED_BACKGROUND`); only metered networks are affected, and the simulated Wi-Fi is not metered.
+- `overlay`: the `SYSTEM_ALERT_WINDOW` app op ("Display over other apps"); `installUnknown`: the `REQUEST_INSTALL_PACKAGES` app op ("Install unknown apps"). `overlayRequested` and `installUnknownRequested` tell whether the app requests those permissions at all.
+- `openLinks`: whether the app may open the web links it declares (Settings' "Open supported links"); `verifiedDomains`: the hosts Android verified for it (App Links), sorted.
+
+`apps.access.set` changes the fields it is given: `battery` `unrestricted` puts the app on the power allowlist and allows background work, `optimized` takes it off and allows background work, `restricted` takes it off and stops background work; `overlay` and `installUnknown` set their app op to allowed or errored, as Settings does, and are refused (`rejected`) for an app that doesn't request the permission. An app the system keeps on its own power allowlist can't leave `unrestricted` (`rejected`, the other fields are applied).
+
+### Keyboard and storage
+
+`ime.suppress {on:true}` (feature `imeSuppress`) keeps the Popcan keyboard's window hidden: a focused editor still binds to it, so `ime.commit`, `ime.key` and the other `ime.*` calls, `input.key` and `ime.start`/`ime.finish` work as usual, while `ime.shown` never comes. Turning it on hides a visible keyboard; after `on:false` the focused editor gets the keyboard at once if it asked for it while it was suppressed, and any editor that asks later shows it as usual. The setting is kept across restarts, and `ime.state` reports it as `suppressed`.
+
+`device.storage` (feature `deviceStorage`) reports the data partition: `dataTotal` is its size, `dataFree` what apps can still use, `dataBytes` the rest (`dataTotal - dataFree`).
 
 ## Go client
 

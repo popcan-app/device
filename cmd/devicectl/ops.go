@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -203,4 +204,42 @@ func appdata(addr string, args []string) error {
 		return deviceErr(err)
 	}
 	return printJSON(r)
+}
+
+func exportPackage(addr string, args []string) error {
+	if len(args) != 2 {
+		return errors.New("export needs a package and a local directory")
+	}
+	e, err := proto.ExportPackage(context.Background(), dialer(addr), proto.PackageRef{Package: args[0]})
+	if err != nil {
+		return deviceErr(err)
+	}
+	defer e.Close()
+	if err := os.MkdirAll(args[1], 0o755); err != nil {
+		return err
+	}
+	for {
+		f, r, err := e.Next()
+		if errors.Is(err, io.EOF) {
+			return printJSON(e.Header)
+		}
+		if err != nil {
+			return deviceErr(err)
+		}
+		if err := writeExported(filepath.Join(args[1], f.Name), r); err != nil {
+			return err
+		}
+	}
+}
+
+func writeExported(path string, r io.Reader) error {
+	out, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, r); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }

@@ -161,7 +161,14 @@ final class Uploads {
             InputStream in = new BufferedInputStream(s.getInputStream(), 1 << 16);
             OutputStream out = s.getOutputStream();
             try {
-                u = reserve(new JSONObject(Camera.line(in)));
+                JSONObject h = new JSONObject(Camera.line(in));
+                String op = h.optString("op", "upload");
+                if (op.equals("export")) {
+                    Export.send(App.instance, out, h);
+                    return;
+                }
+                if (!op.equals("upload")) throw new Server.Failure("bad_params", "op must be upload or export");
+                u = reserve(h);
             } catch (Server.Failure f) {
                 reply(out, refusal(f.code, f.getMessage()));
                 return;

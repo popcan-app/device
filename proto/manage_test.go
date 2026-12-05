@@ -1,0 +1,235 @@
+package proto_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net"
+	"slices"
+	"testing"
+
+	"github.com/popcan-app/device/proto"
+	"github.com/popcan-app/device/proto/prototest"
+)
+
+func appState() prototest.State {
+	st := prototest.Default()
+	st.Packages[0].Signers = []string{"aa"}
+	st.Permissions = []proto.AppPermissions{{Package: "app.example", NotRequested: []string{"phone"}, Permissions: []proto.PermissionLevel{
+		{Group: "camera", Level: proto.PermissionAsk, Levels: []string{"use", "ask", "deny"}},
+		{Group: "contacts", Level: proto.PermissionDeny, Levels: []string{"allow", "ask", "deny"}, Fixed: true},
+	}}}
+	st.Access = []proto.AppAccess{{Package: "app.example", Battery: proto.BatteryOptimized, BackgroundData: true, OpenLinks: true,
+		VerifiedDomains: []string{"example.com"}, OverlayRequested: true}}
+	st.Sizes = []proto.AppSize{{Package: "app.example", App: 100, Data: 20, Cache: 3}, {Package: "app.gone", App: 1}}
+	st.APKs = map[string][]prototest.APK{"app.example": {{Name: "base.apk", Data: []byte("base bytes")}, {Name: "split_config.xxhdpi.apk", Split: "config.xxhdpi", Data: []byte("dpi")}}}
+	st.Core = []string{"android"}
+	st.Storage = proto.DeviceStorage{DataBytes: 3, DataTotal: 10, DataFree: 7}
+	return st
+}
+
+func TestAppSettings(t *testing.T) {
+	_, c := dial(t, appState())
+	x := ctx(t)
+	for _, f := range []string{proto.FeatureAppPermissions, proto.FeatureAppEnabled, proto.FeatureAppSizes, proto.FeatureAppAccess,
+		proto.FeaturePackageExport, proto.FeaturePackageSigners, proto.FeatureImeSuppress, proto.FeatureDeviceStorage} {
+		if !c.Hello().Has(f) {
+			t.Fatalf("no feature %s", f)
+		}
+	}
+	p, err := c.AppsPermissionsSet(x, proto.AppPermissionSet{Package: "app.example", Group: "camera", Level: proto.PermissionUse})
+	if err != nil || p.Permissions[0].Level != proto.PermissionUse || !slices.Equal(p.NotRequested, []string{"phone"}) {
+		t.Fatalf("permissions.set %+v %v", p, err)
+	}
+	for _, c2 := range []struct {
+		set  proto.AppPermissionSet
+		code string
+	}{
+		{proto.AppPermissionSet{Package: "app.example", Group: "camera", Level: proto.PermissionAllow}, proto.CodeBadParams},
+		{proto.AppPermissionSet{Package: "app.example", Group: "contacts", Level: proto.PermissionAllow}, proto.CodeRejected},
+		{proto.AppPermissionSet{Package: "app.example", Group: "sms", Level: proto.PermissionAllow}, proto.CodeNotFound},
+		{proto.AppPermissionSet{Package: "app.example", Group: "body", Level: proto.PermissionAllow}, proto.CodeBadParams},
+		{proto.AppPermissionSet{Package: "app.missing", Group: "camera", Level: proto.PermissionUse}, proto.CodeNotFound},
+	} {
+		if _, err := c.AppsPermissionsSet(x, c2.set); !proto.IsCode(err, c2.code) {
+			t.Fatalf("%+v: %v, want %s", c2.set, err, c2.code)
+		}
+	}
+	if p, err := c.AppsPermissions(x, proto.PackageRef{Package: "app.example"}); err != nil || p.Permissions[0].Level != proto.PermissionUse {
+		t.Fatalf("permissions %+v %v", p, err)
+	}
+
+	if e, err := c.AppsEnabledSet(x, proto.AppEnabled{Package: "app.example"}); err != nil || e.Enabled {
+		t.Fatalf("enabled.set %+v %v", e, err)
+	}
+	if l, err := c.PackagesList(x, proto.PackagesList{}); err != nil || l.Packages[0].Enabled || !slices.Equal(l.Packages[0].Signers, []string{"aa"}) {
+		t.Fatalf("packages.list %+v %v", l, err)
+	}
+
+	if s, err := c.AppsSizes(x, proto.AppsSizes{}); err != nil || len(s.Sizes) != 1 || s.Sizes[0].Data != 20 {
+		t.Fatalf("sizes %+v %v", s, err)
+	}
+
+	yes := true
+	a, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", Battery: proto.BatteryRestricted, Overlay: &yes})
+	if err != nil || a.Battery != proto.BatteryRestricted || !a.Overlay || !slices.Equal(a.VerifiedDomains, []string{"example.com"}) {
+		t.Fatalf("access.set %+v %v", a, err)
+	}
+	if _, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", InstallUnknown: &yes}); !proto.IsCode(err, proto.CodeRejected) {
+		t.Fatalf("installUnknown not requested: %v", err)
+	}
+	if _, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", Battery: "always"}); !proto.IsCode(err, proto.CodeBadParams) {
+		t.Fatalf("bad battery: %v", err)
+	}
+
+	if s, err := c.ImeSuppress(x, proto.ImeSuppress{On: true}); err != nil || !s.Suppressed {
+		t.Fatalf("ime.suppress %+v %v", s, err)
+	}
+	if s, err := c.ImeState(x); err != nil || !s.Suppressed {
+		t.Fatalf("ime.state %+v %v", s, err)
+	}
+	if s, err := c.DeviceStorage(x); err != nil || s.DataBytes+s.DataFree != s.DataTotal {
+		t.Fatalf("device.storage %+v %v", s, err)
+	}
+}
+
+func TestExportPackage(t *testing.T) {
+	st := appState()
+	_, c := dial(t, st)
+	x := ctx(t)
+	d, err := c.PackagesExport(x, proto.PackageRef{Package: "app.example"})
+	if err != nil || len(d.Files) != 2 || d.Bytes != 13 || d.Files[1].Split != "config.xxhdpi" {
+		t.Fatalf("packages.export %+v %v", d, err)
+	}
+	e, err := c.ExportPackage(x, proto.PackageRef{Package: "app.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	for i, want := range st.APKs["app.example"] {
+		f, r, err := e.Next()
+		if err != nil || f.Name != want.Name {
+			t.Fatalf("file %d %+v %v", i, f, err)
+		}
+		if i == 0 {
+			got, err := io.ReadAll(r)
+			if err != nil || !bytes.Equal(got, want.Data) {
+				t.Fatalf("file %d %q %v", i, got, err)
+			}
+		}
+	}
+	if _, _, err := e.Next(); !errors.Is(err, io.EOF) {
+		t.Fatalf("after the last file: %v", err)
+	}
+	if _, err := c.ExportPackage(x, proto.PackageRef{Package: "app.missing"}); !proto.IsCode(err, proto.CodeNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+}
+
+func scripted(head string, body []byte, tail string) proto.Dialer {
+	return proto.DialerFunc(func(context.Context, string) (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() {
+			defer b.Close()
+			if _, err := bufio.NewReader(b).ReadBytes('\n'); err != nil {
+				return
+			}
+			_, _ = b.Write([]byte(head + "\n"))
+			_, _ = b.Write(body)
+			_, _ = b.Write([]byte(tail + "\n"))
+		}()
+		return a, nil
+	})
+}
+
+func TestExportHostileDevice(t *testing.T) {
+	sum := sha256.Sum256([]byte("abc"))
+	good := `{"ok":true,"sha256":["` + hex.EncodeToString(sum[:]) + `"]}`
+	for _, c := range []struct {
+		name, head, tail string
+		body             []byte
+		open             error
+	}{
+		{"path name", `{"ok":true,"package":"a","files":[{"name":"../x.apk","size":3}],"bytes":3}`, good, []byte("abc"), proto.ErrProtocol},
+		{"wrong total", `{"ok":true,"package":"a","files":[{"name":"base.apk","size":3}],"bytes":4}`, good, []byte("abc"), proto.ErrProtocol},
+		{"negative", `{"ok":true,"package":"a","files":[{"name":"base.apk","size":-3}],"bytes":-3}`, good, nil, proto.ErrProtocol},
+		{"no files", `{"ok":true,"package":"a","files":[],"bytes":0}`, good, nil, proto.ErrProtocol},
+		{"bad sum", `{"ok":true,"package":"a","files":[{"name":"base.apk","size":3}],"bytes":3}`, `{"ok":true,"sha256":["00"]}`, []byte("abc"), nil},
+		{"short", `{"ok":true,"package":"a","files":[{"name":"base.apk","size":9}],"bytes":9}`, "", []byte("abc"), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, err := proto.ExportPackage(ctx(t), scripted(c.head, c.body, c.tail), proto.PackageRef{Package: "a"})
+			if c.open != nil {
+				if !errors.Is(err, c.open) {
+					t.Fatalf("open: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer e.Close()
+			var last error
+			for range 3 {
+				if _, r, err := e.Next(); err != nil {
+					last = err
+					break
+				} else {
+					_, _ = io.Copy(io.Discard, r)
+				}
+			}
+			if last == nil || errors.Is(last, io.EOF) {
+				t.Fatalf("accepted: %v", last)
+			}
+		})
+	}
+	sum2 := sha256.Sum256([]byte("abc"))
+	e, err := proto.ExportPackage(ctx(t), scripted(`{"ok":true,"package":"a","files":[{"name":"base.apk","size":3}],"bytes":3}`, []byte("abc"),
+		`{"ok":true,"sha256":["`+hex.EncodeToString(sum2[:])+`"]}`), proto.PackageRef{Package: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if _, _, err := e.Next(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Next(); !errors.Is(err, io.EOF) {
+		t.Fatalf("unread file not drained: %v", err)
+	}
+}
+
+func FuzzExportPackage(f *testing.F) {
+	sum := sha256.Sum256([]byte("abc"))
+	f.Add([]byte(`{"ok":true,"package":"a","files":[{"name":"base.apk","size":3}],"bytes":3}` + "\nabc" + `{"ok":true,"sha256":["` + hex.EncodeToString(sum[:]) + `"]}` + "\n"))
+	f.Add([]byte(`{"ok":false,"error":{"code":"not_found","message":"x"}}` + "\n"))
+	f.Add([]byte(`{"ok":true,"files":[{"name":"a","size":1},{"name":"b","size":2}],"bytes":3}` + "\nxyz\n"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		d := proto.DialerFunc(func(context.Context, string) (net.Conn, error) {
+			a, s := net.Pipe()
+			go func() {
+				defer s.Close()
+				if _, err := bufio.NewReader(s).ReadBytes('\n'); err == nil {
+					_, _ = s.Write(b)
+				}
+			}()
+			return a, nil
+		})
+		e, err := proto.ExportPackage(context.Background(), d, proto.PackageRef{Package: "a"})
+		if err != nil {
+			return
+		}
+		defer e.Close()
+		for range 600 {
+			_, r, err := e.Next()
+			if err != nil {
+				return
+			}
+			_, _ = io.Copy(io.Discard, r)
+		}
+		t.Fatal("more files than the header allows")
+	})
+}
