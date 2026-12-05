@@ -125,6 +125,7 @@ final class Server {
                 hello.put("version", VERSION);
                 hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser").put("net").put("packages").put("systemPackages").put("signatures"));
                 if (Nfc.available(app)) hello.getJSONArray("features").put("nfc");
+                hello.getJSONArray("features").put("web");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -194,6 +195,7 @@ final class Server {
     }
 
     private Handler handler(String method) {
+        if (method.startsWith("web.")) return Web.handler(app, method);
         switch (method) {
             case "ping":
                 return p -> new JSONObject().put("version", VERSION);

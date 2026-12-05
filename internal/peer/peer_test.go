@@ -1,0 +1,35 @@
+package peer
+
+import "testing"
+
+const list = `com.android.shell 2000 0 /data/user_de/0/com.android.shell platform:privapp:targetSdkVersion=36 3002,3003,3001
+app.popcan.device 10071 0 /data/user/0/app.popcan.device platform:privapp:targetSdkVersion=36 3003
+com.example.evil 10150 1 /data/user/0/com.example.evil default:targetSdkVersion=34 3003
+`
+
+func TestAllowed(t *testing.T) {
+	tests := []struct {
+		name string
+		uid  uint32
+		list string
+		want bool
+	}{
+		{"root", 0, "", true},
+		{"system app", 10071, list, true},
+		{"other app", 10150, list, false},
+		{"shell", 2000, list, false},
+		{"system", 1000, list, false},
+		{"system app without list", 10071, "", false},
+		{"prefix of the package name", 10072, "app.popcan.device.x 10072 0 /x default 3003\n", false},
+		{"uid not a number", 10071, "app.popcan.device 1007l 0 /x default\n", false},
+		{"uid below apps", 1000, "app.popcan.device 1000 0 /x default\n", false},
+		{"first line wins", 10150, "app.popcan.device 10071 0 /x\napp.popcan.device 10150 0 /x\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Allowed(tt.uid, []byte(tt.list)); got != tt.want {
+				t.Fatalf("Allowed(%d) = %t, want %t", tt.uid, got, tt.want)
+			}
+		})
+	}
+}
