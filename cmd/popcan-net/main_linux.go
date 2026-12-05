@@ -98,6 +98,7 @@ func main() {
 		d.g.cfg = cfg
 	}
 	d.mu.Lock()
+	d.g.refresh()
 	d.g.sync(d.state, true)
 	d.mu.Unlock()
 

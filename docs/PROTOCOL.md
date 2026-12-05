@@ -25,8 +25,33 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
   fresh device and refuses any other server of `@popcan.device` and the
   side sockets afterwards (`proto.PeerDialer`, `devicectl -peer-uid`).
 - The sidecar reaches the container network directly (other containers,
-  the Popcan server): traffic to `eth0`'s subnets uses the main routing
-  table, not Android's Wi-Fi, so no source address has to be bound.
+  the Popcan server): traffic to the subnets of every interface the
+  container runtime created uses the main routing table, not Android's
+  Wi-Fi, so no source address has to be bound, and replies from those
+  interfaces' addresses leave through them.
+- Container networks (feature `managementNetworks`): the uplink is the
+  network that holds the container's default route; Android's Wi-Fi (or
+  Ethernet) is NATed through it. Every other network is a management
+  network: root, system, shell and the sidecar listen and answer there (a
+  listener on `[::]:7300` is reachable at that interface's address), apps
+  can't reach it or answer from it (see [App isolation](#app-isolation)),
+  and Android's own networking never sees it. Popcan's Docker provider
+  creates the container on an internal bridge for its sidecars and connects
+  the uplink before starting it:
+
+  ```sh
+  docker network create --internal popcan-devices
+  docker network create popcan-uplink
+  docker create --name dev1 --network popcan-devices … ghcr.io/popcan-app/device:16 …
+  docker network connect popcan-uplink dev1
+  docker start dev1
+  ```
+
+  Docker numbers the interfaces in its own order (the uplink may be `eth0`
+  or `eth1`), which doesn't matter. Connect the uplink before the start;
+  a management network may also be connected while the device runs, and is
+  guarded within 2 seconds. Without any uplink the device has no internet,
+  and everything else works.
 - UTF-8 JSON, one object per line (`\n`). Several clients may be connected;
   events go to all of them.
 
@@ -36,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","managementNetworks"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026}}
 ```
 
@@ -99,6 +124,7 @@ Features and what they bring, beyond the methods named after them:
 | `peerUid` | `uid` in `hello`, to pin the server of every socket ([Transport](#transport)) |
 | `isolationSubnets` | `subnets` in `net.isolation.set`, `extraSubnets` in `Isolation`, `169.254.0.0/16` guarded ([App isolation](#app-isolation)) |
 | `browserClosed` | event `browser.closed` ([Browser per display](#browser-per-display)) |
+| `managementNetworks` | container networks besides the uplink carry the sidecar's ports for root, system and shell and are guarded from apps, including ones connected later ([Transport](#transport)) |
 
 ## Requests and replies
 
@@ -832,15 +858,15 @@ Apps must not reach what only the portal should: root adbd, the sidecars' listen
 
 - port 5555 (adbd) and every listener port popcan-net knows (each route's `tcp`, `udp` and `dns`, the MITM port) on any of the device's own addresses, loopback included;
 - the extra ports set with `net.isolation.set`, such as a sidecar's API port, on the same addresses;
-- anything through the interfaces the container runtime created (`eth0`) and anything in their subnets, except DNS (port 53) to the runtime's resolvers there;
+- anything through the interfaces the container runtime created (every interface present before Android starts, such as `eth0` and `eth1`, and any `eth<N>` connected later) and anything in their subnets, except DNS (port 53) to the runtime's resolvers there;
 - `169.254.0.0/16` (cloud metadata services such as `169.254.169.254`), always;
 - the extra subnets set with `net.isolation.set`: the Docker host's other addresses and the host's LAN, where the Popcan panel or other devices' published ports listen.
 
 A route's or the MITM's listener port stays guarded for the rest of the boot after the route goes away, and a new one is guarded before any app is steered to it. A sidecar port that serves no route, such as its API, belongs in `ports` before it starts listening.
 
-Root, system, shell and the sidecars are not app uids and reach everything. The system app is an app uid and is guarded too; it talks to the helpers and the sidecar over unix sockets only. Apps keep the internet through Wi-Fi (or `eth1`) and any loopback port not in the list. adbd also wants an authorized key (`ro.adb.secure=1`), so even a process that got past the table would need the key.
+Root, system, shell and the sidecars are not app uids and reach everything. The system app is an app uid and is guarded too; it talks to the helpers and the sidecar over unix sockets only. Apps keep the internet through Wi-Fi (or the Ethernet `uplink0`) and any loopback port not in the list. adbd also wants an authorized key (`ro.adb.secure=1`), so even a process that got past the table would need the key.
 
-`Isolation`: `{applied, error?, ports, extraPorts, extraSubnets, interfaces, subnets, dns}`. `ports` is every port protected now, `extraPorts` and `extraSubnets` those from `net.isolation.set`, `interfaces` and `dns` the container network as recorded at boot, `subnets` every guarded subnet (the container's, `169.254.0.0/16` and the extra ones). `applied:false` with `error` means the kernel refused the last rebuild; the previous table stays in place, and popcan-init stops the container if the first one fails, so the device never runs apps without it.
+`Isolation`: `{applied, error?, ports, extraPorts, extraSubnets, interfaces, subnets, dns}`. `ports` is every port protected now, `extraPorts` and `extraSubnets` those from `net.isolation.set`, `interfaces` the container runtime's interfaces (recorded at boot, plus any `eth<N>` connected since; a disconnected one stays listed), `dns` its resolvers as recorded at boot, `subnets` every guarded subnet (the container's, `169.254.0.0/16` and the extra ones). `applied:false` with `error` means the kernel refused the last rebuild; the previous table stays in place, and popcan-init stops the container if the first one fails, so the device never runs apps without it.
 
 ## UI tree
 
