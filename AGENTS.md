@@ -17,7 +17,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `internal/peer`: the SO_PEERCRED check helpers use to admit only root and the system app
 - `apps/device`: the Popcan system app `app.popcan.device` (Java, built with the SDK's `javac`, `d8` and `aapt2` by `apps/build.sh`); host tests of its plain-Java parts in `apps/device/test` run in the image build
 - `apps/device/res-translations`: the system app's strings vendored from popcan-app/translations by `make translations` (`scripts/translations.sh`); never edited by hand, `make check` verifies them
-- `apps/probe`: a test app with a text field, a `BiometricPrompt` and a WebView activity, built as the `probe` target, never shipped
+- `apps/probe`: a test app with a text field, a `BiometricPrompt`, a WebView activity, notifications and network checks run as an app uid (started by `popcanprobe://run?...` URIs, results in its log), built as the `probe` target, never shipped
 - `apps/fixtures`: test packages for the installer (split bundles in every format, packages the device must refuse), built as the `fixtures` target, never shipped
 - `build/biometrics`: fake AIDL fingerprint and face HALs (C++, NDK)
 - `build/camera`, `build/kernel-compat`, `build/caps`, `build/netd`, `build/servicemanager`: patches inherited from the redroid-derived base the repository started from
@@ -25,6 +25,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/prune/prune.sh`: the system apps removed before `FROM scratch`
 - `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards
 - `vendor/`: init scripts and shell services copied into `/vendor`
+- `it/`: the integration suite (`//go:build it`), driven by `scripts/it.sh` (on the machine running `make`) and `scripts/it-host.sh` (on the Docker host)
 - `scripts/boot.sh`: runs the image the way Popcan's Docker provider does; `check-fast.sh` and `fuzz.sh` come from `formula sync`
 
 ## Commands
@@ -34,6 +35,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `make boot`: `scripts/boot.sh` with the local image
 - `make probe`: builds `apps/probe` into `bin/probe.apk`
 - `make fixtures`: builds `apps/fixtures` into `bin/fixtures`
+- `make it`: the integration suite in `it/` against a booted image, from a sidecar through `proto` only ([README](README.md#integration-suite)); the Lima VM `$LIMA_INSTANCE` by default (`IT_HOST=lima:<vm>` names another), which waits for the boot lock `/tmp/popcan-lima-boot.lock`; `IMAGE=…` tests a published image, `IT_RUN=…` a subset, `IT_HOST=local` runs on a Linux Docker host with binder
 - `make translations`: vendors the system app's strings from `../translations`; `make translations-drift` reports upstream changes since the pinned commit
 
 ## Rules for this repository
