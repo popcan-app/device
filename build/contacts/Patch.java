@@ -34,6 +34,7 @@ import java.util.zip.ZipOutputStream;
 public final class Patch {
     static final String PROVIDER = "Lcom/android/providers/contacts/ContactsProvider2;";
     static final String HELPER = "Lcom/android/providers/contacts/ContactsDatabaseHelper;";
+    static final String CALLLOG = "Lcom/android/providers/contacts/CallLogProvider;";
     static final String VISIBILITY = "Lcom/android/providers/contacts/PopcanVisibility;";
     static final String DB = "Landroid/database/sqlite/SQLiteDatabase;";
 
@@ -43,12 +44,30 @@ public final class Patch {
         }
     }
 
+    static final String URI = "Landroid/net/Uri;";
+    static final String STR = "Ljava/lang/String;";
+    static final String STRS = "[Ljava/lang/String;";
+    static final String VALUES = "Landroid/content/ContentValues;";
+    static final String CURSOR = "Landroid/database/Cursor;";
+
     static final List<Hook> HOOKS = List.of(
             new Hook(PROVIDER, "onCreate", List.of(), "Z", false),
-            new Hook(PROVIDER, "call", List.of("Ljava/lang/String;", "Ljava/lang/String;", "Landroid/os/Bundle;"), "Landroid/os/Bundle;", false),
-            new Hook(PROVIDER, "openAssetFileLocal", List.of("Landroid/net/Uri;", "Ljava/lang/String;"), "Landroid/content/res/AssetFileDescriptor;", false),
+            new Hook(PROVIDER, "call", List.of(STR, STR, "Landroid/os/Bundle;"), "Landroid/os/Bundle;", false),
+            new Hook(PROVIDER, "openAssetFileLocal", List.of(URI, STR), "Landroid/content/res/AssetFileDescriptor;", false),
+            new Hook(PROVIDER, "query", List.of(URI, STRS, STR, STRS, STR, "Landroid/os/CancellationSignal;"), CURSOR, false),
+            new Hook(PROVIDER, "insertInTransaction", List.of(URI, VALUES), URI, false),
+            new Hook(PROVIDER, "updateInTransaction", List.of(URI, VALUES, STR, STRS), "I", false),
+            new Hook(PROVIDER, "deleteInTransaction", List.of(URI, STR, STRS), "I", false),
+            new Hook(PROVIDER, "updateRawContacts", List.of(VALUES, STR, STRS, "Z", "Z"), "I", false),
+            new Hook(PROVIDER, "deleteRawContact", List.of("J", "J", "Z"), "I", false),
             new Hook(HELPER, "onOpen", List.of(DB), "V", false),
-            new Hook(HELPER, "onConfigure", List.of(DB), "V", true));
+            new Hook(HELPER, "onConfigure", List.of(DB), "V", true),
+            new Hook(CALLLOG, "query", List.of(URI, STRS, STR, STRS, STR), CURSOR, false));
+
+    static boolean hooked(String type) {
+        for (Hook h : HOOKS) if (h.cls.equals(type)) return true;
+        return false;
+    }
 
     public static void main(String[] args) throws Exception {
         if (args.length != 3) fail("usage: Patch ContactsProvider.apk helper.dex out.apk");
@@ -77,7 +96,7 @@ public final class Patch {
             boolean touched = false;
             List<ClassDef> classes = new ArrayList<>();
             for (ClassDef c : dex.getClasses()) {
-                if (!c.getType().equals(PROVIDER) && !c.getType().equals(HELPER)) {
+                if (!hooked(c.getType())) {
                     classes.add(c);
                     continue;
                 }
@@ -132,8 +151,8 @@ public final class Patch {
     }
 
     static Method wrapper(Hook h, int flags) {
-        for (String p : h.params) if (p.equals("J") || p.equals("D")) fail(h.key() + ": wide parameters are not supported");
-        int ins = 1 + h.params.size();
+        int ins = 1;
+        for (String p : h.params) ins += p.equals("J") || p.equals("D") ? 2 : 1;
         List<String> helperParams = new ArrayList<>();
         helperParams.add(h.cls);
         helperParams.addAll(h.params);

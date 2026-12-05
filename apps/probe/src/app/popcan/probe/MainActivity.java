@@ -171,6 +171,13 @@ public class MainActivity extends Activity {
         }
         String passkey = getIntent().getStringExtra("passkey");
         if (passkey != null) passkey(passkey, getIntent().getStringExtra("rp"));
+        String cw = getIntent().getStringExtra("cw");
+        if (cw != null) {
+            android.content.Intent in = getIntent();
+            String max = in.getStringExtra("max");
+            ContactsWrite.run(this, in.getStringExtra("id") == null ? "-" : in.getStringExtra("id"), max == null ? 40 : Integer.parseInt(max),
+                    in.getStringExtra("hidden"), in.getStringExtra("hphone"), in.getStringExtra("label"), in.getStringExtra("name"));
+        }
         if (getIntent().hasExtra("contacts")) {
             android.content.Intent in = getIntent();
             new Thread(() -> contacts(in.getStringExtra("contacts"), in.getStringExtra("number"), in.getStringExtra("lookup"), in.getStringExtra("cid"))).start();

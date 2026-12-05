@@ -48,7 +48,7 @@ func TestServer(t *testing.T) {
 	if _, err := c.FilesDelete(ctx, proto.FileDelete{Path: "/a"}); err != nil {
 		t.Fatalf("empty tree: %v", err)
 	}
-	if r, err := c.ContactsVisibilitySet(ctx, proto.ContactsVisibility{Package: "app.example", Mode: proto.VisibilitySome, Groups: []string{"Family"}}); err != nil || r.Mode != proto.VisibilitySome || len(r.Groups) != 1 {
+	if r, err := c.ContactsVisibilitySet(ctx, proto.ContactsVisibility{Package: "app.example", Mode: proto.VisibilitySome, Groups: []string{"Family"}}); err != nil || r.Mode != proto.VisibilitySome || len(r.Groups) != 1 || r.Created == nil || *r.Created != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if _, err := c.ContactsVisibilitySet(ctx, proto.ContactsVisibility{Package: "app.example", Mode: proto.VisibilityNone, Contacts: []string{"c1"}}); !proto.IsCode(err, proto.CodeBadParams) {
