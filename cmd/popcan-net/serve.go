@@ -29,6 +29,7 @@ type daemon struct {
 	state State
 	err   error
 	logf  func(format string, a ...any)
+	g     *guardian
 }
 
 type request struct {
@@ -124,6 +125,13 @@ func (d *daemon) reconcile() {
 	} else if fixed {
 		d.logf("reconcile: restored rules")
 	}
+	d.syncGuard()
+}
+
+func (d *daemon) syncGuard() {
+	if d.g != nil {
+		d.g.sync(d.state, false)
+	}
 }
 
 func (d *daemon) call(req request) (any, *failure) {
@@ -146,7 +154,23 @@ func (d *daemon) call(req request) (any, *failure) {
 		}
 		d.state = s
 		d.err = d.k.apply(compile(s, d.caps))
+		d.syncGuard()
 		return d.status(), nil
+	case "guard", "guard.set", "guard.rules":
+		if d.g == nil {
+			return nil, &failure{"unavailable", "no guard"}
+		}
+		switch req.Method {
+		case "guard.set":
+			st, f := d.g.set(req.Params, d.state)
+			if f != nil {
+				return nil, f
+			}
+			return st, nil
+		case "guard.rules":
+			return map[string]string{"text": d.g.guard.Text()}, nil
+		}
+		return d.g.status(), nil
 	case "flushDns":
 		var p struct {
 			NetIDs []int `json:"netIds"`

@@ -40,9 +40,10 @@ final class Ui {
     private static Handler handler;
     private static UiAutomation automation;
     private static boolean watching;
+    private static java.util.Set<Integer> watched;
     private static final Runnable idle = Ui::disconnectIfIdle;
-    private static final Runnable changed = Ui::emitChanged;
-    private static JSONObject pendingChange;
+    private static final java.util.Map<Integer, JSONObject> pendingChanges = new java.util.HashMap<>();
+    private static final java.util.Map<Integer, Runnable> changeTimers = new java.util.HashMap<>();
     private static volatile boolean web;
 
     private Ui() {}
@@ -144,15 +145,36 @@ final class Ui {
 
     static JSONObject watch(JSONObject p) throws Exception {
         boolean on = p.optBoolean("on", true);
+        boolean one = p.has("display");
+        int display = p.optInt("display", -1);
+        if (one && display < 0) throw new Server.Failure("bad_params", "display must be a display id");
+        JSONObject r = new JSONObject();
         synchronized (Ui.class) {
-            watching = on;
+            if (!one) {
+                watched = null;
+                watching = on;
+            } else if (on) {
+                if (!watching) watched = new java.util.TreeSet<>();
+                if (watched != null) watched.add(display);
+                watching = true;
+            } else if (watching) {
+                if (watched == null) throw new Server.Failure("bad_params", "every display is watched; turn it off without display or watch displays one by one");
+                watched.remove(display);
+                if (watched.isEmpty()) {
+                    watched = null;
+                    watching = false;
+                }
+            }
+            r.put("watching", watching);
+            if (watching && watched != null) r.put("displays", new JSONArray(watched));
+            on = watching;
         }
         if (on) ui();
         else {
             handler.removeCallbacks(idle);
             handler.postDelayed(idle, IDLE_MS);
         }
-        return new JSONObject().put("watching", on);
+        return r;
     }
 
     private static void onEvent(AccessibilityEvent e) {
@@ -161,25 +183,29 @@ final class Ui {
                 && t != AccessibilityEvent.TYPE_WINDOWS_CHANGED && t != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             return;
         }
-        if (!watching) return;
+        int display = e.getDisplayId();
         try {
-            JSONObject d = new JSONObject().put("display", e.getDisplayId()).put("windowId", e.getWindowId())
+            JSONObject d = new JSONObject().put("display", display).put("windowId", e.getWindowId())
                     .put("kind", t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED ? "window" : "content");
             if (e.getPackageName() != null) d.put("package", e.getPackageName().toString());
             synchronized (Ui.class) {
-                if (pendingChange == null || "content".equals(pendingChange.optString("kind"))) pendingChange = d;
+                if (!watching || (watched != null && !watched.contains(display))) return;
+                JSONObject pending = pendingChanges.get(display);
+                if (pending == null || "content".equals(pending.optString("kind"))) pendingChanges.put(display, d);
+                if (changeTimers.containsKey(display)) return;
+                Runnable timer = () -> emitChanged(display);
+                changeTimers.put(display, timer);
+                handler.postDelayed(timer, 300);
             }
-            handler.removeCallbacks(changed);
-            handler.postDelayed(changed, 300);
         } catch (Exception ignored) {
         }
     }
 
-    private static void emitChanged() {
+    private static void emitChanged(int display) {
         JSONObject d;
         synchronized (Ui.class) {
-            d = pendingChange;
-            pendingChange = null;
+            d = pendingChanges.remove(display);
+            changeTimers.remove(display);
         }
         if (d != null) Server.emit("ui.changed", d);
     }
@@ -689,9 +715,7 @@ final class Ui {
         int pad = Math.max(0, Math.min(p.optInt("pad", 0), 500));
         r.inset(-pad, -pad);
         int display = m.node.getWindow() != null ? m.node.getWindow().getDisplayId() : 0;
-        Bitmap screen = display == 0 ? ui().takeScreenshot() : Displays.frame(display);
-        if (screen == null) throw new Server.Failure("not_ready", "no screenshot of display " + display);
-        if (screen.getConfig() == Bitmap.Config.HARDWARE) screen = screen.copy(Bitmap.Config.ARGB_8888, false);
+        Bitmap screen = Screenshots.capture(display);
         if (!r.intersect(0, 0, screen.getWidth(), screen.getHeight())) throw new Server.Failure("not_found", "the element is off screen");
         Bitmap b = Bitmap.createBitmap(screen, r.left, r.top, r.width(), r.height());
         int max = p.optInt("maxSize", 0);
@@ -703,6 +727,12 @@ final class Ui {
         b.compress(Bitmap.CompressFormat.PNG, 100, out);
         return new JSONObject().put("ref", m.ref).put("display", display).put("bounds", bounds(r))
                 .put("width", b.getWidth()).put("height", b.getHeight()).put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+    }
+
+    static Bitmap screenshot() throws Exception {
+        Bitmap b = ui().takeScreenshot();
+        if (b == null) throw new Server.Failure("not_ready", "no screenshot of display 0");
+        return b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b;
     }
 
     static JSONObject scrollTo(JSONObject p) throws Exception {

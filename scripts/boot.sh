@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Boots the image the way holtdroid's provider/docker runs redroid without --privileged:
+# Boots the image the way Popcan's Docker provider runs it, without --privileged:
 # every capability dropped but Android's list, the loop and binder device cgroup rules, a
 # private cgroup namespace and a fresh /data volume. Extra arguments go to /init after
 # the image's own boot arguments (popcan.model=..., androidboot.redroid_width=...).
+# adbd needs an authorized key (ro.adb.secure=1): ADB_KEY (default ~/.android/adbkey.pub,
+# created by adb if missing) is written to /data/misc/adb/adb_keys; ADB_KEY= skips it.
 set -euo pipefail
 
 image=${IMAGE:-popcan-device:16}
@@ -33,3 +35,13 @@ docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" "${args[@]}" "$image" \
   qemu=1 androidboot.hardware=redroid androidboot.redroid_gpu_mode=guest androidboot.use_memfd=true \
   androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420 androidboot.redroid_fps=60 "$@"
+
+key=${ADB_KEY-$HOME/.android/adbkey.pub}
+[ -z "$key" ] || [ -f "$key" ] || ! command -v adb >/dev/null || adb start-server >/dev/null 2>&1 || true
+if [ -n "$key" ] && [ -f "$key" ]; then
+  for _ in $(seq 120); do
+    docker exec "$name" /system/bin/sh -c 'test -d /data/misc/adb' 2>/dev/null && break
+    sleep 1
+  done
+  docker exec -i "$name" /system/bin/sh -c 'cat > /data/misc/adb/adb_keys && chown 1000:2000 /data/misc/adb/adb_keys && chmod 0640 /data/misc/adb/adb_keys' < "$key"
+fi

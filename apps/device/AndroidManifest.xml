@@ -62,6 +62,7 @@
     <uses-permission android:name="android.permission.ACCESS_MTP" />
     <uses-permission android:name="android.permission.WRITE_MEDIA_STORAGE" />
     <uses-permission android:name="android.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS" />
+    <uses-permission android:name="android.permission.READ_CLIPBOARD_IN_BACKGROUND" />
     <application android:name=".App" android:label="@string/app_name" android:icon="@drawable/logo"
         android:persistent="true" android:directBootAware="true" android:defaultToDeviceProtectedStorage="true"
         android:hasFragileUserData="false" android:allowBackup="false">

@@ -426,6 +426,7 @@ RUN set -eux; \
     sh /abi.sh "$TARGETARCH" "$NDK_TRANSLATION" /in/ndk_translation.prop /out/vendor/build.prop /out/odm/etc/build.prop /out/system/build.prop; \
     grep -qx 'ro.boot.use_redroid_c2=1' /out/vendor/build.prop; \
     echo 'service.adb.root=1' >> /out/vendor/build.prop; \
+    echo 'ro.adb.secure=1' >> /out/vendor/build.prop; \
     printf 'ro.logd.kernel=false\nro.logd.auditd=false\nro.camera.enableLazyHal=true\n' >> /out/vendor/build.prop; \
     sh /boot-props.sh /out/vendor/build.prop /in/system.prop
 
@@ -555,8 +556,13 @@ RUN sh /w/build.sh
 FROM scratch AS fixtures
 COPY --from=fixtures-build /out/ /
 
+FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS version
+ARG POPCAN_VERSION=dev
+RUN set -eu; mkdir /out; printf '%s\n' "$POPCAN_VERSION" | grep -qxE '[A-Za-z0-9._+-]{1,64}'; printf '%s\n' "$POPCAN_VERSION" > /out/version
+
 FROM scratch
 COPY --from=prune /rootfs/ /
+COPY --from=version --chown=0:0 --chmod=644 /out/version /system/etc/popcan/version
 ENTRYPOINT ["/popcan-init"]
 CMD ["qemu=1", "androidboot.hardware=redroid", "androidboot.redroid_gpu_mode=guest", "androidboot.use_memfd=true"]
 
