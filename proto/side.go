@@ -84,8 +84,9 @@ func openSide(ctx context.Context, d Dialer, socket string, header any, out any)
 	}
 	s := &sideConn{Conn: nc, r: bufio.NewReaderSize(nc, 64<<10), stop: stop}
 	if _, err := nc.Write(append(b, '\n')); err != nil {
+		err = s.copyErr(ctx, err)
 		_ = s.Close()
-		return nil, sideErr(ctx, err)
+		return nil, err
 	}
 	if err := s.readReply(ctx, out); err != nil {
 		_ = s.Close()
@@ -513,4 +514,91 @@ func (c *Client) OpenCameraFeed(ctx context.Context, req CameraFeed) (*CameraFee
 
 func (c *Client) OpenMicrophone(ctx context.Context, req MicrophoneFormat) (io.WriteCloser, error) {
 	return OpenMicrophone(ctx, c.d, req)
+}
+
+const (
+	AudioOpus = "opus"
+	AudioPCM  = "pcm"
+)
+
+type AudioRequest struct {
+	Format     string `json:"format"`
+	SampleRate int    `json:"sampleRate,omitempty"`
+	Channels   int    `json:"channels,omitempty"`
+	Bitrate    int    `json:"bitrate,omitempty"`
+}
+
+type AudioHeader struct {
+	Format     string `json:"format"`
+	Encoding   string `json:"encoding,omitempty"`
+	SampleRate int    `json:"sampleRate"`
+	Channels   int    `json:"channels"`
+	Bitrate    int    `json:"bitrate,omitempty"`
+	Framing    string `json:"framing,omitempty"`
+	PreSkip    int    `json:"preSkip,omitempty"`
+	OpusHead   []byte `json:"opusHead,omitempty"`
+}
+
+type AudioPacket struct {
+	PTS  time.Duration
+	Data []byte
+}
+
+const MaxAudioPacket = 64 << 10
+
+type AudioStream struct {
+	Header AudioHeader
+	s      *sideConn
+}
+
+func OpenAudio(ctx context.Context, d Dialer, req AudioRequest) (*AudioStream, error) {
+	if req.Format != AudioOpus && req.Format != AudioPCM {
+		return nil, ErrInvalid
+	}
+	var h AudioHeader
+	s, err := openSide(ctx, d, SocketAudio, req, &h)
+	if err != nil {
+		return nil, err
+	}
+	bad := h.Format != req.Format || h.SampleRate <= 0 || h.SampleRate > 48000 || h.Channels < 1 || h.Channels > 2
+	if h.Format == AudioOpus && (h.Framing != "length-pts" || len(h.OpusHead) < 19) {
+		bad = true
+	}
+	if bad {
+		_ = s.Close()
+		return nil, ErrProtocol
+	}
+	return &AudioStream{Header: h, s: s}, nil
+}
+
+func (a *AudioStream) Read(p []byte) (int, error) {
+	if a.Header.Format != AudioPCM {
+		return 0, ErrInvalid
+	}
+	return a.s.Read(p)
+}
+
+func (a *AudioStream) NextPacket() (AudioPacket, error) {
+	if a.Header.Format != AudioOpus {
+		return AudioPacket{}, ErrInvalid
+	}
+	var hdr [12]byte
+	if _, err := io.ReadFull(a.s, hdr[:]); err != nil {
+		return AudioPacket{}, ErrClosed
+	}
+	n := binary.BigEndian.Uint32(hdr[:4])
+	if n == 0 || n > MaxAudioPacket {
+		return AudioPacket{}, ErrProtocol
+	}
+	p := AudioPacket{PTS: time.Duration(int64(binary.BigEndian.Uint64(hdr[4:]))) * time.Microsecond, Data: make([]byte, n)}
+	if _, err := io.ReadFull(a.s, p.Data); err != nil {
+		return AudioPacket{}, ErrClosed
+	}
+	return p, nil
+}
+
+func (a *AudioStream) Close() error { return a.s.Close() }
+
+func (c *Client) OpenAudio(ctx context.Context, req AudioRequest) (*AudioStream, error) {
+	return OpenAudio(ctx, c.d, req)
 }

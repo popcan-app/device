@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -54,6 +55,8 @@ type State struct {
 	Visibility    []proto.ContactsVisibilityRule
 	Device        proto.DeviceState
 	Screen        []byte
+	AudioPCM      []byte
+	AudioPackets  [][]byte
 	ReadyWait     time.Duration
 }
 
@@ -309,6 +312,8 @@ func (s *Server) Serve(socket string, nc net.Conn) {
 		s.serveScreen(nc)
 	case proto.SocketLogs:
 		s.serveLogs(nc)
+	case proto.SocketAudio:
+		s.serveAudio(nc)
 	}
 }
 
@@ -1351,4 +1356,59 @@ func or3(v []string) []string {
 		return []string{}
 	}
 	return v
+}
+
+func (s *Server) serveAudio(nc net.Conn) {
+	br := bufio.NewReader(nc)
+	line, err := br.ReadBytes('\n')
+	if err != nil {
+		return
+	}
+	var req proto.AudioRequest
+	if json.Unmarshal(line, &req) != nil {
+		refuse(nc, proto.CodeBadParams)
+		return
+	}
+	if req.SampleRate == 0 {
+		req.SampleRate = 48000
+	}
+	if req.Channels == 0 {
+		req.Channels = 2
+	}
+	if req.Bitrate == 0 {
+		req.Bitrate = req.Channels * 64000
+	}
+	if (req.Format != proto.AudioOpus && req.Format != proto.AudioPCM) || !slices.Contains([]int{8000, 12000, 16000, 24000, 48000}, req.SampleRate) ||
+		req.Channels < 1 || req.Channels > 2 || req.Bitrate < 6000 || req.Bitrate > 510000 {
+		refuse(nc, proto.CodeBadParams)
+		return
+	}
+	s.mu.Lock()
+	pcm, packets := slices.Clone(s.st.AudioPCM), slices.Clone(s.st.AudioPackets)
+	s.mu.Unlock()
+	if req.Format == proto.AudioPCM {
+		if reply(nc, map[string]any{"ok": true, "format": "pcm", "encoding": "s16le", "sampleRate": req.SampleRate, "channels": req.Channels}) != nil {
+			return
+		}
+		go func() { _, _ = nc.Write(pcm) }()
+	} else {
+		head := []byte("OpusHead\x01\x00\x38\x01\x00\x00\x00\x00\x00\x00\x00")
+		head[9] = byte(req.Channels)
+		binary.LittleEndian.PutUint32(head[12:], uint32(req.SampleRate))
+		if reply(nc, map[string]any{"ok": true, "format": "opus", "sampleRate": req.SampleRate, "channels": req.Channels, "bitrate": req.Bitrate,
+			"framing": "length-pts", "preSkip": 312, "opusHead": head}) != nil {
+			return
+		}
+		go func() {
+			for i, p := range packets {
+				var h [12]byte
+				binary.BigEndian.PutUint32(h[:4], uint32(len(p)))
+				binary.BigEndian.PutUint64(h[4:], uint64(i)*20000)
+				if _, err := nc.Write(append(h[:], p...)); err != nil {
+					return
+				}
+			}
+		}()
+	}
+	_, _ = io.Copy(io.Discard, br)
 }
