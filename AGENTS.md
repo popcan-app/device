@@ -16,6 +16,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `cmd/popcan-web`: helper running as `shell` that reads Chromium's and debuggable WebViews' pages over their DevTools sockets (snapshot, Markdown, forms, cookies, storage), driven by the system app over `@popcan.web`
 - `internal/peer`: the SO_PEERCRED check helpers use to admit only root and the system app
 - `apps/device`: the Popcan system app `app.popcan.device` (Java, built with the SDK's `javac`, `d8` and `aapt2` by `apps/build.sh`); host tests of its plain-Java parts in `apps/device/test` run in the image build
+- `apps/device/res-translations`: the system app's strings vendored from popcan-app/translations by `make translations` (`scripts/translations.sh`); never edited by hand, `make check` verifies them
 - `apps/probe`: a test app with a text field, a `BiometricPrompt` and a WebView activity, built as the `probe` target, never shipped
 - `apps/fixtures`: test packages for the installer (split bundles in every format, packages the device must refuse), built as the `fixtures` target, never shipped
 - `build/biometrics`: fake AIDL fingerprint and face HALs (C++, NDK)
@@ -33,6 +34,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `make boot`: `scripts/boot.sh` with the local image
 - `make probe`: builds `apps/probe` into `bin/probe.apk`
 - `make fixtures`: builds `apps/fixtures` into `bin/fixtures`
+- `make translations`: vendors the system app's strings from `../translations`; `make translations-drift` reports upstream changes since the pinned commit
 
 ## Rules for this repository
 

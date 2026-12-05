@@ -18,7 +18,7 @@ init (Go) ── popcan-init, popcan-net (per-app routes), popcan-data, popcan-w
 assembled ─ compat ─ capped ─ full ─ prune ─ FROM scratch
 ```
 
-`apps-build` first compiles and runs the system app's host tests (`apps/device/test`, plain Java with no Android classes, such as the split selection of the installer), so a failing test fails the image build. Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fails when upstream changes instead of shipping a silently unpatched image. Toolchains and the SDK run on `linux/amd64` (Google ships them only for x86_64), so on an arm64 builder they run emulated; CI builds both architectures on amd64 runners and caches every stage in the registry (DECISIONS 13).
+`apps-build` compiles the system app's resources from `apps/device/res` and `apps/device/res-translations` (strings vendored from popcan-app/translations, DECISIONS 80) into one APK. It first compiles and runs the system app's host tests (`apps/device/test`, plain Java with no Android classes, such as the split selection of the installer), so a failing test fails the image build. Each patch of an upstream file is a `sed` guarded by a `grep`, so the build fails when upstream changes instead of shipping a silently unpatched image. Toolchains and the SDK run on `linux/amd64` (Google ships them only for x86_64), so on an arm64 builder they run emulated; CI builds both architectures on amd64 runners and caches every stage in the registry (DECISIONS 13).
 
 ## Boot
 

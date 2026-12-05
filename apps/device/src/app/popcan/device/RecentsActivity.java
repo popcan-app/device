@@ -57,7 +57,7 @@ public class RecentsActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
         ListView list = new ListView(this);
         empty = new TextView(this);
-        empty.setText(R.string.recents_empty);
+        empty.setText(R.string.device_recents_empty);
         empty.setGravity(Gravity.CENTER);
         empty.setTextColor(getColor(R.color.ink));
         adapter = new Adapter();
@@ -69,7 +69,7 @@ public class RecentsActivity extends Activity {
             return true;
         });
         Button clear = new Button(this);
-        clear.setText(R.string.recents_clear);
+        clear.setText(R.string.device_recents_clear_all);
         clear.setOnClickListener(v -> {
             for (ActivityManager.RecentTaskInfo t : new ArrayList<>(tasks)) remove(t.taskId);
             goHome();

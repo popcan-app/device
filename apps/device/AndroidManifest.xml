@@ -57,7 +57,7 @@
     <uses-permission android:name="android.permission.GRANT_RUNTIME_PERMISSIONS" />
     <uses-permission android:name="android.permission.REVOKE_RUNTIME_PERMISSIONS" />
     <permission android:name="android.permission.FAKE_PACKAGE_SIGNATURE" android:protectionLevel="signature|development"
-        android:label="@string/fake_signature_label" android:description="@string/fake_signature_description" />
+        android:label="@string/device_permission_fake_signature_label" android:description="@string/device_permission_fake_signature_description" />
     <uses-permission android:name="android.permission.WHITELIST_RESTRICTED_PERMISSIONS" />
     <uses-permission android:name="android.permission.ACCESS_MTP" />
     <uses-permission android:name="android.permission.WRITE_MEDIA_STORAGE" />
@@ -95,7 +95,7 @@
                 <action android:name="android.intent.action.QUICKSTEP_SERVICE" />
             </intent-filter>
         </service>
-        <service android:name=".Keyboard" android:exported="true" android:label="@string/keyboard_name"
+        <service android:name=".Keyboard" android:exported="true" android:label="@string/device_keyboard_name"
             android:permission="android.permission.BIND_INPUT_METHOD" android:directBootAware="true">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />
@@ -120,7 +120,7 @@
             </intent-filter>
             <meta-data android:name="android.content.SyncAdapter" android:resource="@xml/sync_calendar" />
         </service>
-        <service android:name=".Passkeys$Provider" android:exported="true" android:label="@string/passkeys_name"
+        <service android:name=".Passkeys$Provider" android:exported="true" android:label="@string/device_passkeys_name"
             android:icon="@drawable/logo" android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.credentials.system.CredentialProviderService" />
@@ -130,7 +130,7 @@
         <activity android:name=".ComposeActivity" android:exported="false" android:theme="@style/Invisible"
             android:excludeFromRecents="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode" />
         <activity-alias android:name=".Email" android:targetActivity=".ComposeActivity" android:exported="true"
-            android:label="@string/compose_email" android:icon="@drawable/logo">
+            android:label="@string/device_compose_email" android:icon="@drawable/logo">
             <intent-filter>
                 <action android:name="android.intent.action.SENDTO" />
                 <action android:name="android.intent.action.VIEW" />
@@ -146,7 +146,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".Messages" android:targetActivity=".ComposeActivity" android:exported="true"
-            android:label="@string/compose_sms" android:icon="@drawable/logo">
+            android:label="@string/device_compose_messages" android:icon="@drawable/logo">
             <intent-filter>
                 <action android:name="android.intent.action.SENDTO" />
                 <action android:name="android.intent.action.VIEW" />
@@ -159,7 +159,7 @@
             </intent-filter>
         </activity-alias>
         <activity-alias android:name=".Phone" android:targetActivity=".ComposeActivity" android:exported="true"
-            android:label="@string/compose_dial" android:icon="@drawable/logo">
+            android:label="@string/device_compose_phone" android:icon="@drawable/logo">
             <intent-filter>
                 <action android:name="android.intent.action.DIAL" />
                 <action android:name="android.intent.action.VIEW" />
