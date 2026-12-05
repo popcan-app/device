@@ -25,6 +25,8 @@ The first line the server sends on every connection:
 {"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures"]}}
 ```
 
+Images that carry the operations below also list `screen`, `files`, `logs`, `appdata`, `appsControl`, `animations`, `mitmWindows` and `caCerts`.
+
 A client checks `protocol` and `version` before sending anything. A
 compatible change adds methods, fields or features and keeps `version`; an
 incompatible one raises it.
@@ -158,6 +160,26 @@ may change.
 | `signatures.set` | `{enabled, packages?:[package]}` | `SignatureState`: turns the signature override on (granting it to `packages`) or off (revoking every grant) |
 | `signatures.grant` | `{package}` | `SignatureState` |
 | `signatures.revoke` | `{package}` | `SignatureState` |
+| `apps.launch` | `{package, display?=0, activity?, newTask?=false, url?}` | `{component, package, display}`: `display.launch` with the main screen as default |
+| `apps.stop` | `{package}` | `{package}`: force-stops the app (all its processes, alarms and jobs, as `am force-stop`) |
+| `apps.clearData` | `{package}` | `{package}`: deletes its data, as Settings' "Clear storage" (the app is stopped) |
+| `apps.clearCache` | `{package}` | `{package}`: deletes its cache directories only |
+| `apps.running` | `{package?}` | `{processes:[{process, pid, uid, packages, importance}]}`: every running app process, sorted by pid |
+| `display.keyframe` | `{display?=0}` | `{display, streams}`: every [screen stream](#screen-streams) of that display sends a keyframe next |
+| `display.streams` | | `{streams:[{display, width, height, bitRate, maxFps, frames, bytes, since}]}` |
+| `files.list` | `{path?="/", offset?=0, limit?=500}` | `{path, entries:[{name, type, size, mtime}], total}`: see [Shared storage](#shared-storage) |
+| `files.stat` | `{path}` | `{path, type, size, mtime}` |
+| `files.mkdir` | `{path}` | `{path, created}`: with parents; `created:false` if it was there |
+| `files.move` | `{from, to, overwrite?=false}` | `{from, to}`: renames a file or directory, creating `to`'s parents |
+| `files.delete` | `{path, recursive?=false}` | `{path, deleted}`: a file, an empty directory, or a tree with `recursive` |
+| `logs.read` | `{package?, uid?, pid?, since?, max?=500, level?="V", tag?\|tags?, buffers?}` | `{entries:[LogEntry], truncated}`: see [Logs](#logs) |
+| `appdata.databases` | `{package}` | `{package, databases:[{path, size, mtime, wal}]}`: see [App data](#app-data) |
+| `appdata.query` | `{package, db, sql, readOnly?=true, maxRows?=500, maxBytes?=1048576, timeoutMs?=5000}` | `{columns, rows, truncated, immutable?}` |
+| `device.animations` | `{all?, window?, transition?, animator?}` | `{window, transition, animator}`: animation scales, 0 (off) to 10 |
+| `net.mitm.window` | `{packages?:[package], uids?:[uid], durationMs}` | `NetState`: opens (or with `durationMs:0` closes) a decryption window for those apps; see [Decryption windows](#decryption-windows) |
+| `ca.list` | | `{certificates:[CaCert]}`: user 0's added CAs; see [Runtime CAs](#runtime-cas) |
+| `ca.add` | `{pem}` | `CaCert`: adds one CA certificate to the user store, approved, without a reboot |
+| `ca.remove` | `{sha256}` | `CaCert`: removes a CA `ca.add` (or a user) added |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -202,6 +224,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `signatures.changed` | `SignatureState`, after any change, including a chosen package installed again and re-granted |
 | `packages.failed` | `{id, package?, code, message, installed?}`: `installed` is true when only the OBB files failed |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
+| `appdata.audit` | `{op:"databases"\|"query"\|"export"\|"import", package?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, peerUid?}`: after every app data operation, successful or not |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
 untrusted display text.
@@ -537,6 +560,7 @@ true for an app that checks).
   and the clock is the host's.
 - `device.network` with `wifi: true` joins the simulated access point
   again.
+- `device.animations` sets the window, transition and animator duration scales (Developer options' three settings, 0 turns them off, 1 is normal); `all` sets the three at once and a named one wins over it. They stay across restarts. `DeviceState` has them as `animations: {window, transition, animator}`.
 
 ## Browser per display
 
@@ -597,6 +621,21 @@ A choice is `{route, mitm}` per uid, not per package: apps sharing a uid (`share
 `net.owner` answers which app owns a connection a listener accepted: `src`/`srcPort` is the peer the listener sees (the app's socket), `dst`/`dstPort` the original destination, all IP literals. It calls `ConnectivityManager.getConnectionOwnerUid` (a netlink sock_diag lookup; the app holds `NETWORK_STACK`) and returns `not_found` when the socket is gone or in TIME_WAIT, so look it up right after accept. `route` and `mitm` are the uid's current choice; a uid below 10000 is `direct`. A listener in the same network namespace can do the sock_diag lookup itself and map uids to packages from `net.uids` and its events, without a call per connection.
 
 `popcan-net`'s own socket, `@popcan.net`, is internal: only root and the system app may connect.
+
+### Decryption windows
+
+Steering an app to the MITM listener (`mitm:true`) never changes while a task runs, so connections are never stranded; what changes is whether the MITM decrypts them. The device keeps that decision and reports it, and the MITM asks at accept time (`net.owner`) or follows `net.changed`:
+
+- `net.apps.set` items take two more fields. `decrypt: "always"|"window"|null` is the app's policy, `always` by default: with `window` the MITM should decrypt the app's connections only while a window is open and pass the others through untouched. `mitmUntil` (ms since the epoch, in the future, or `null`) ends the app's own `mitm` choice at that time: the device drops it (the app follows the default again), saves, re-applies the rules and sends `net.changed`, also after a restart of the system app.
+- `net.mitm.window {packages|uids, durationMs}` opens a window for those apps' uids until now + `durationMs` (at most 30 minutes; call again to extend, `0` closes it). Windows live in the system app's memory: a restart of it closes them. Expiry sends `net.changed`.
+- In `NetState`, each app with a uid also has `decrypt` (the policy), `decrypting` (true when it is steered to the MITM and the policy is `always` or a window is open), `mitmUntil?` and `windowUntil?`; `windows: [{uid, packages, until}]` lists open windows.
+- `net.owner` adds the same `decrypt`, `decrypting`, `mitmUntil?` and `windowUntil?` for the connection's uid. A connection accepted while `decrypting` is false is one the MITM should tunnel as is.
+
+### Runtime CAs
+
+`ca.add` installs a CA certificate into user 0's added CAs (the user store, as Settings' "Install certificate" does) and approves it, so no "network may be monitored" notification appears. It acts at once for new TLS connections of apps that trust user CAs: Chromium, WebView, and apps whose network security config allows them (`<certificates src="user"/>`, or any app targeting API 23 or lower). Apps that trust only system CAs need `POPCAN_CA_CERTS`, which also writes the system stores and takes effect at boot (README, Certificates). A process that already cached its trust manager may need a restart (`apps.stop`).
+
+`CaCert`: `{sha256, subject, issuer, notBefore, notAfter, hash, source}`: `sha256` of the DER, `hash` OpenSSL's old subject hash (the store's file name), `source` `boot` for CAs from `POPCAN_CA_CERTS`, which `ca.remove` refuses (`rejected`), and `runtime` otherwise. `pem` holds exactly one certificate with CA basic constraints (`bad_params`); at most 64 user CAs. CAs added at runtime stay across restarts until removed.
 
 ## UI tree
 
@@ -782,3 +821,98 @@ Some apps (service frameworks that stand in for another vendor's, typically inst
 `signatures.set {enabled:true, packages}` sets the flag and grants the permission to each listed app, after checking that it is installed (`not_found`), requests the permission and declares the meta-data (`bad_params`, before any change); `unsupported` if the image has no override. Granted apps are remembered and granted again when they are reinstalled. `signatures.grant` and `signatures.revoke` change one app while the override is on. `signatures.set {enabled:false}` revokes every grant and clears the flag. Turning it on or off takes effect at the next boot (restart the container); grants and revokes act at once, but apps that cached package information may need a force-stop.
 
 `SignatureState`: `{available, enabled, active, restartRequired, packages:[{package, requested, declared, granted, chosen, installed?}]}`. `enabled` is the flag, `active` whether this boot runs the override, `restartRequired` when they differ. `packages` lists apps that request the permission or declare the meta-data, plus chosen ones (`installed:false` once removed).
+
+## Screen streams
+
+Any display, the main screen (0) included, can be streamed as H.264 from inside the device, without adb or scrcpy: the system app mirrors the display into a virtual display that feeds a MediaCodec encoder (`CAPTURE_VIDEO_OUTPUT`) and writes what it encodes to the socket. Each connection is one stream with its own encoder, so clients of one display can ask for different sizes and rates.
+
+### Socket: `@popcan.screen`
+
+Same peer rule as `@popcan.device` (root, shell, system). The client sends one JSON line:
+
+```json
+{"display":0,"maxSize":1280,"bitRate":4000000,"maxFps":30}
+```
+
+| Field | Default | |
+|---|---|---|
+| `display` | 0 | a display id from `display.list` |
+| `maxSize` | 0 | the longest side in pixels (0 to 4096); 0 keeps the display's size |
+| `bitRate` | 8000000 | bits per second, 100000 to 100000000 |
+| `maxFps` | 60 | 1 to 120; a still screen repeats its last frame every 100 ms |
+| `iFrameInterval` | 10 | seconds between keyframes, 1 to 3600 |
+| `codec` | `h264` | the only codec |
+
+The device answers with one JSON line, `{"ok":false,"error":{code,message}}` and closes (`bad_params`, `not_found` for an unknown display, `busy` beyond 8 streams, `rejected` when the display can't be mirrored), or
+
+```json
+{"ok":true,"width":1280,"height":576,"codec":"h264","format":"annexb","display":0}
+```
+
+followed by raw H.264 in Annex B byte-stream form (start codes, no length prefixes, no other framing): SPS and PPS first, then a keyframe, then frames as the encoder produces them. Width and height are multiples of 8 that keep the display's aspect ratio within the encoder's limits (the software encoder may scale a large display down further). The profile is Constrained Baseline.
+
+When the display changes size (the main screen rotates, a display is resized), the device restarts the encoder and the stream goes on with a new SPS, PPS and keyframe of the new size; no JSON line is sent again, so clients take sizes from the SPS (WebCodecs and ffmpeg do). When the display is removed the stream ends.
+
+While streaming, the client may send JSON lines on the same connection: `{"keyframe":true}` makes the encoder emit a keyframe next (after a decoder reset or a dropped frame). `display.keyframe {display}` on the control socket does the same for every stream of the display. Closing the connection stops the stream and its encoder.
+
+The mirror is a virtual display Android lists while the stream runs (named `popcan-screen`). Protected (`FLAG_SECURE`) windows show black in streams, as in screenshots. The encoder is software (Codec2's `c2.android.avc.encoder`); a 1080 × 2400 display at 60 fps uses about one CPU core, so lower `maxSize` and `maxFps` for many streams.
+
+## Shared storage
+
+The user's shared storage (`/sdcard`, the files apps see in Downloads, DCIM, Pictures and so on) is reached through the system app, which writes through Android's media storage like an app with all-files access does, so the media index sees new files at once. Paths are relative to the storage root: `/` is `/sdcard`, `/Download/a.pdf` a file in it. `..` is refused, links never lead outside the root, and `Android/data` and `Android/obb` (apps' own external storage) are refused (`rejected`): those go through [App data](#app-data), which audits them.
+
+`type` is `file`, `dir`, `link` or `other`; `size` is in bytes (0 for directories); `mtime` is ms since the epoch. Errors: `not_found`, `conflict` (the target exists, isn't empty or is a file where a directory was asked for), `rejected`, `storage`, `bad_params`.
+
+### Socket: `@popcan.files`
+
+File contents go over their own socket, one transfer per connection, with the peer rule of `@popcan.device`. The client sends a header line:
+
+- `{"op":"read","path":"/DCIM/a.jpg","offset"?:0,"size"?:…}`: the device answers `{"ok":true,"size":n,"total":t,"offset":o}` and sends exactly `n` bytes (the rest of the file from `offset`, or at most `size`), then closes.
+- `{"op":"write","path":"/Download/a.bin","size":n,"offset"?:o,"mkdirs"?:true}`: the device answers `{"ok":true}`, reads exactly `n` bytes, syncs and answers `{"ok":true,"path","size","total","sha256"}` (the SHA-256 of the bytes this call wrote), then closes. Without `offset` the file is created or truncated first; with `offset` (at most the file's current length) the bytes are written there and the rest is kept, so an interrupted upload resumes. Missing parent directories are created unless `mkdirs` is false. `storage` when the size plus 512 MiB would not fit.
+
+A refusal is `{"ok":false,"error":{code,message}}` before any byte. At most 4 transfers run at once; a connection silent for 60 s is closed.
+
+## Logs
+
+Android's log (logcat's `main`, `system` and `crash` buffers by default; `radio` and `kernel` on request) is read through the root helper `popcan-data`, which runs `logcat` as the `log` user. `LogEntry`:
+
+```json
+{"time":1733389203512,"pid":4211,"tid":4230,"uid":10112,"level":"I","tag":"chromium","message":"…","buffer":"main"}
+```
+
+`level` is `V`, `D`, `I`, `W`, `E` or `F`; `time` is ms since the epoch. `message` and `tag` come from apps and are untrusted display text.
+
+Filters: `package` (its uid, so every process of the app), `uid`, `pid`, `since` (ms since the epoch), `level` (the lowest level kept), `tag` or `tags` (exact tags, up to 32), `buffers` (`main`, `radio`, `system`, `crash`, `kernel`). `logs.read` returns the newest `max` matching entries (at most 5000 and about 4 MiB; `truncated` when more matched).
+
+### Socket: `@popcan.logs`
+
+Following the log is a stream: the client sends the same filters as one JSON line, plus `tail` (start with that many recent entries) or `since` (start there; otherwise from now). The device answers `{"ok":true}` and then one `LogEntry` per line as they are written, until the client closes. At most 4 followers.
+
+## App data
+
+An app's private data can be listed, queried and copied out or replaced without adb. The system app can't read other apps' files, so the root helper `popcan-data` ([cmd/popcan-data](../cmd/popcan-data/README.md)) does it, in a child process running as the app's own uid, never as root. Every operation is reported with `appdata.audit`, successful or not. The system app's own data is refused (`rejected`).
+
+`appdata.databases` lists SQLite files (by their header) in the app's data and device-protected data, six levels deep, at most 200: `path` is `data/<path>` or `user_de/<path>`, `wal` tells whether a `-wal` file is next to it.
+
+`appdata.query` runs `sql` on one of them with `sqlite3` as the app: `db` is a `path` from `appdata.databases` or a bare file name in `data/databases/`. The database is opened read-only with `PRAGMA query_only`, in sqlite3's safe mode (no `ATTACH`, no file functions, no extensions), and no dot commands: a write fails with `rejected`, and the app's file is never modified. Readers don't block a WAL database's writer; a database in rollback-journal mode is locked against writes for as long as the query runs (at most `timeoutMs`, 30 s), and a query waits up to 2 s for the app's own lock. `rows` are arrays in `columns` order (the columns of the first row); several statements append their rows. BLOBs come out as raw text, so select `hex(col)` instead. `truncated` when `maxRows` (at most 10000) or `maxBytes` (at most 8 MiB) cut it. A WAL database whose `-shm` file is missing (the app closed it cleanly) can't be opened read-only, and one the app holds with an exclusive lock (Chromium does while it runs) can't be read at all; both are then read with `immutable=1` and `immutable:true` in the reply, which reads the main file as it is: complete unless a `-wal` file holds unmerged changes, and possibly mid-write while the app runs (stop it with `apps.stop` for a consistent read). Errors: `not_found`, `rejected` (sqlite3's message), `timeout`.
+
+### Socket: `@popcan.appdata`
+
+Backups and clones are tar streams over their own socket (the peer rule of `@popcan.device`, at most 2 at once). The client sends a header line; the app is force-stopped first, and again after a restore.
+
+- `{"op":"export","package":"com.example.app","parts"?:["data","user_de"],"cache"?:false}`: the device answers `{"ok":true}` and sends a tar (POSIX/PAX) until it closes. A stream that ends without tar's end-of-archive blocks failed.
+- `{"op":"import","package":"com.example.app","size":n,"parts"?:["data","user_de"]}`: the device answers `{"ok":true}`, reads exactly `n` bytes of tar, and answers `{"ok":true,"entries","bytes","skipped"}` or an error, then closes.
+
+| Part | Directory | In the archive |
+|---|---|---|
+| `data` | `/data/user/0/<package>` (credential-protected data) | `data/…` |
+| `user_de` | `/data/user_de/0/<package>` (device-protected data) | `user_de/…` |
+| `external` | `/sdcard/Android/data/<package>` | `external/…` |
+| `obb` | `/sdcard/Android/obb/<package>` | `obb/…` |
+
+`parts` defaults to `data` and `user_de`. Export skips the contents of `cache/` and `code_cache/` unless `cache`, keeps symlinks as symlinks, and records modes, times, numeric owners and, where the kernel has them, SELinux labels. Import first empties every part it restores, then extracts: entries outside those parts, with `..` or absolute names, or under a symlink are refused (`invalid`, nothing outside the app's directories is touched), hard links and device files are skipped. Files belong to the app's uid (on another device, or after a reinstall, the new one), cache directories to its cache group; modes and times come from the archive. On a kernel with SELinux the parts are relabelled with `restorecon`. External parts' directories are created for the app if missing. Restoring a backup of another version of the app is the caller's choice; Android doesn't check it.
+
+## App control
+
+`apps.launch` starts an app's launcher activity (or `activity`) on a display, the main screen by default, exactly as `display.launch`. `apps.stop` force-stops it. `apps.clearData` wipes its data and `apps.clearCache` only its caches, as Settings would; both act on installed apps and refuse the system app. `apps.list` items carry `running`; `apps.running` lists processes with their packages and `importance` (Android's `RunningAppProcessInfo` values: 100 foreground, 125 foreground service, 200 visible, 300 service, 400 cached). Installing, updating (an install over the installed app) and uninstalling are [Packages](#packages).
+

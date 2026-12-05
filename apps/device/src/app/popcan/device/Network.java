@@ -82,6 +82,9 @@ final class Network {
     private static String dnsSaved;
     private static Map<Integer, Uid> uids = new TreeMap<>();
     private static JSONObject helper = new JSONObject();
+    private static final Map<Integer, Long> windows = new TreeMap<>();
+    private static final long MAX_WINDOW_MS = 30 * 60 * 1000;
+    private static final Runnable expire = Network::expire;
 
     private static final Object io = new Object();
     private static OutputStream out;
@@ -99,6 +102,7 @@ final class Network {
         synchronized (Network.class) {
             load();
             uids = snapshot();
+            schedule();
         }
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -213,9 +217,115 @@ final class Network {
         String route = defRoute;
         boolean m = defMitm;
         if (e != null && e.has("route")) route = e.optString("route", DIRECT);
-        if (e != null && e.has("mitm")) m = e.optBoolean("mitm", false);
+        if (e != null && e.has("mitm") && !expired(e)) m = e.optBoolean("mitm", false);
         if (base < FIRST_APP_UID || base > LAST_APP_UID || base == Process.myUid()) return new String[] {DIRECT, "false"};
         return new String[] {route, String.valueOf(m)};
+    }
+
+    private static boolean expired(JSONObject e) {
+        return e.has("mitmUntil") && e.optLong("mitmUntil") <= System.currentTimeMillis();
+    }
+
+    private static int baseUid(int uid) {
+        return uid > LAST_APP_UID ? uid - SDK_SANDBOX_OFFSET : uid;
+    }
+
+    private static JSONObject entry(int uid) {
+        Uid u = uids.get(baseUid(uid));
+        return u == null ? null : apps.get(u.key());
+    }
+
+    private static long windowUntil(int uid) {
+        Long t = windows.get(baseUid(uid));
+        return t != null && t > System.currentTimeMillis() ? t : 0;
+    }
+
+    private static String policy(int uid) {
+        JSONObject e = entry(uid);
+        return e != null ? e.optString("decrypt", "always") : "always";
+    }
+
+    private static boolean decrypting(int uid) {
+        if (!Boolean.parseBoolean(choice(uid)[1])) return false;
+        return policy(uid).equals("always") || windowUntil(uid) > 0;
+    }
+
+    private static void decision(JSONObject o, int uid) throws JSONException {
+        JSONObject e = entry(uid);
+        o.put("decrypt", policy(uid)).put("decrypting", decrypting(uid));
+        if (e != null && e.has("mitmUntil") && !expired(e)) o.put("mitmUntil", e.optLong("mitmUntil"));
+        long w = windowUntil(uid);
+        if (w > 0) o.put("windowUntil", w);
+    }
+
+    private static void schedule() {
+        long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
+        for (JSONObject e : apps.values()) if (e.has("mitmUntil")) next = Math.min(next, e.optLong("mitmUntil"));
+        for (long t : windows.values()) next = Math.min(next, t);
+        work.removeCallbacks(expire);
+        if (next != Long.MAX_VALUE) work.postDelayed(expire, Math.max(0, next - now) + 50);
+    }
+
+    private static void expire() {
+        synchronized (Network.class) {
+            long now = System.currentTimeMillis();
+            boolean steering = false, windowed = false;
+            for (java.util.Iterator<Map.Entry<String, JSONObject>> it = apps.entrySet().iterator(); it.hasNext(); ) {
+                JSONObject e = it.next().getValue();
+                if (e.has("mitmUntil") && e.optLong("mitmUntil") <= now) {
+                    e.remove("mitmUntil");
+                    e.remove("mitm");
+                    e.remove("decrypt");
+                    if (e.length() == 0) it.remove();
+                    steering = true;
+                }
+            }
+            windowed = windows.values().removeIf(t -> t <= now);
+            try {
+                if (steering) {
+                    save();
+                    push();
+                } else if (windowed) {
+                    Server.emit("net.changed", stateLocked());
+                }
+            } catch (Server.Failure | JSONException f) {
+                Log.w(App.TAG, "net expire: " + f.getMessage());
+            }
+            schedule();
+        }
+    }
+
+    static synchronized JSONObject window(JSONObject p) throws Exception {
+        Object d = p.opt("durationMs");
+        if (!(d instanceof Number) || ((Number) d).longValue() < 0 || ((Number) d).longValue() > MAX_WINDOW_MS) {
+            throw new Server.Failure("bad_params", "durationMs must be 0 to " + MAX_WINDOW_MS);
+        }
+        long ms = ((Number) d).longValue();
+        Set<Integer> targets = new java.util.TreeSet<>();
+        JSONArray pk = Limits.list(p, "packages");
+        for (int i = 0; i < pk.length(); i++) {
+            String pkg = pk.optString(i, "");
+            try {
+                targets.add(app.getPackageManager().getPackageUid(pkg, 0));
+            } catch (PackageManager.NameNotFoundException e) {
+                throw new Server.Failure("not_found", "no package " + pkg);
+            }
+        }
+        JSONArray us = Limits.list(p, "uids");
+        for (int i = 0; i < us.length(); i++) targets.add(us.optInt(i, -1));
+        if (targets.isEmpty()) throw new Server.Failure("bad_params", "name packages or uids");
+        for (int uid : targets) {
+            if (uid < FIRST_APP_UID || uid > LAST_APP_UID) throw new Server.Failure("bad_params", "uid " + uid + " is not an app uid");
+        }
+        long until = System.currentTimeMillis() + ms;
+        for (int uid : targets) {
+            if (ms == 0) windows.remove(uid);
+            else windows.put(uid, until);
+        }
+        schedule();
+        JSONObject st = stateLocked();
+        Server.emit("net.changed", st);
+        return st;
     }
 
     private static JSONObject compiled() throws JSONException {
@@ -395,6 +505,7 @@ final class Network {
                     if (u.getValue().shared != null) o.put("sharedUserId", u.getValue().shared);
                     String[] c = choice(u.getKey());
                     o.put("route", c[0]).put("mitm", Boolean.parseBoolean(c[1]));
+                    decision(o, u.getKey());
                 }
             }
             if (!o.has("uid")) {
@@ -406,7 +517,20 @@ final class Network {
         return new JSONObject().put("available", available()).put("helper", h).put("routes", routes)
                 .put("mitm", mitm == null ? JSONObject.NULL : mitm)
                 .put("default", new JSONObject().put("route", defRoute).put("mitm", defMitm))
-                .put("apps", list).put("degraded", degraded).put("privateDns", dns == null ? JSONObject.NULL : dns);
+                .put("apps", list).put("windows", windowList()).put("degraded", degraded).put("privateDns", dns == null ? JSONObject.NULL : dns);
+    }
+
+    private static JSONArray windowList() throws JSONException {
+        JSONArray a = new JSONArray();
+        long now = System.currentTimeMillis();
+        for (Map.Entry<Integer, Long> w : windows.entrySet()) {
+            if (w.getValue() <= now) continue;
+            Uid u = uids.get(w.getKey());
+            JSONObject o = new JSONObject().put("uid", w.getKey()).put("until", w.getValue());
+            if (u != null) o.put("packages", new JSONArray(u.packages));
+            a.put(o);
+        }
+        return a;
     }
 
     static synchronized JSONObject state() throws JSONException {
@@ -464,6 +588,7 @@ final class Network {
 
     private static JSONObject commit() throws Exception {
         save();
+        schedule();
         push();
         return stateLocked();
     }
@@ -554,6 +679,18 @@ final class Network {
                 else if (a.getBoolean("mitm") && mitm == null) throw new Server.Failure("bad_params", "no mitm listener; set it with net.routes.set");
                 else e.put("mitm", a.getBoolean("mitm"));
             }
+            if (a.has("mitmUntil")) {
+                if (a.isNull("mitmUntil")) e.remove("mitmUntil");
+                else if (!(a.get("mitmUntil") instanceof Number) || a.getLong("mitmUntil") <= System.currentTimeMillis()) {
+                    throw new Server.Failure("bad_params", "mitmUntil must be a time in the future, in ms since the epoch, or null");
+                } else e.put("mitmUntil", a.getLong("mitmUntil"));
+            }
+            if (a.has("decrypt")) {
+                if (a.isNull("decrypt")) e.remove("decrypt");
+                else if (!"always".equals(a.opt("decrypt")) && !"window".equals(a.opt("decrypt"))) throw new Server.Failure("bad_params", "decrypt must be always, window or null");
+                else e.put("decrypt", a.getString("decrypt"));
+            }
+            if (!e.has("mitm") || !e.optBoolean("mitm")) e.remove("mitmUntil");
             if (e.length() == 0) next.remove(u.key());
             else next.put(u.key(), e);
         }
@@ -615,6 +752,10 @@ final class Network {
         synchronized (Network.class) {
             c = choice(uid);
         }
-        return o.put("route", c[0]).put("mitm", Boolean.parseBoolean(c[1]));
+        o.put("route", c[0]).put("mitm", Boolean.parseBoolean(c[1]));
+        synchronized (Network.class) {
+            decision(o, uid);
+        }
+        return o;
     }
 }

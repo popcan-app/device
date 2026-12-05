@@ -1,0 +1,190 @@
+package app.popcan.device;
+
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.net.LocalSocket;
+import android.os.Environment;
+import android.os.SystemClock;
+import android.os.storage.StorageManager;
+import android.util.Log;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+final class AppData {
+    static final String SOCKET = "popcan.appdata";
+    private static final int MAX_SQL_AUDIT = 4096;
+    private static App app;
+
+    private AppData() {}
+
+    static void start(App a) {
+        app = a;
+        Ops.serve(SOCKET, 2, AppData::session);
+    }
+
+    private static String target(Context c, JSONObject p) throws Server.Failure {
+        String pkg = Limits.id(p, "package");
+        if (pkg.equals(c.getPackageName())) throw new Server.Failure("rejected", "the system app's own data is not exported or replaced");
+        try {
+            c.getPackageManager().getPackageUid(pkg, 0);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new Server.Failure("not_found", pkg + " is not installed");
+        }
+        return pkg;
+    }
+
+    private static void audit(JSONObject o, long started, Server.Failure f) {
+        try {
+            o.put("ok", f == null).put("ms", SystemClock.elapsedRealtime() - started);
+            if (f != null) o.put("code", f.code);
+            Server.emit("appdata.audit", o);
+        } catch (org.json.JSONException ignored) {
+        }
+    }
+
+    static JSONObject databases(Context c, JSONObject p) throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject().put("op", "databases");
+        Server.Failure fail = null;
+        try {
+            String pkg = target(c, p);
+            a.put("package", pkg);
+            JSONObject r = DataHelper.call(new JSONObject().put("op", "databases").put("package", pkg), 15000);
+            return r.put("package", pkg);
+        } catch (Server.Failure f) {
+            fail = f;
+            throw f;
+        } finally {
+            audit(a, t0, fail);
+        }
+    }
+
+    static JSONObject query(Context c, JSONObject p) throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject().put("op", "query");
+        Server.Failure fail = null;
+        try {
+            String pkg = target(c, p);
+            a.put("package", pkg);
+            if (p.has("readOnly") && !p.optBoolean("readOnly", false)) throw new Server.Failure("bad_params", "only read-only queries are supported");
+            String db = Limits.id(p, "db");
+            Object sql = p.opt("sql");
+            if (!(sql instanceof String)) throw new Server.Failure("bad_params", "sql must be a string");
+            String s = (String) sql;
+            a.put("db", db).put("sql", s.length() > MAX_SQL_AUDIT ? s.substring(0, MAX_SQL_AUDIT) : s);
+            JSONObject req = new JSONObject().put("op", "query").put("package", pkg).put("db", db).put("sql", s);
+            for (String k : new String[] {"maxRows", "maxBytes", "timeoutMs"}) {
+                if (p.has(k)) req.put(k, Math.max(1, p.optInt(k, 0)));
+            }
+            int timeout = Math.min(30000, Math.max(1000, p.optInt("timeoutMs", 5000))) + 10000;
+            JSONObject r = DataHelper.call(req, timeout);
+            a.put("rows", r.optJSONArray("rows") != null ? r.optJSONArray("rows").length() : 0);
+            return r;
+        } catch (Server.Failure f) {
+            fail = f;
+            throw f;
+        } finally {
+            audit(a, t0, fail);
+        }
+    }
+
+    private static void ensureExternal(String pkg, JSONArray parts) throws Server.Failure {
+        for (int i = 0; i < parts.length(); i++) {
+            String part = parts.optString(i);
+            String sub = part.equals("external") ? "Android/data/" : part.equals("obb") ? "Android/obb/" : null;
+            if (sub == null) continue;
+            File dir = new File(Environment.getExternalStorageDirectory(), sub + pkg);
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new Server.Failure("storage", "can't create " + sub + pkg);
+            try {
+                StorageManager sm = app.getSystemService(StorageManager.class);
+                sm.getClass().getMethod("fixupAppDir", File.class).invoke(sm, dir);
+            } catch (ReflectiveOperationException e) {
+                throw new Server.Failure("storage", "can't give " + sub + pkg + " to the app: " + e);
+            }
+        }
+    }
+
+    private static void session(LocalSocket s) {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject();
+        Server.Failure fail = null;
+        long bytes = 0;
+        OutputStream out = null;
+        try {
+            a.put("peerUid", Ops.peer(s));
+            s.setSoTimeout(60000);
+            InputStream in = new BufferedInputStream(s.getInputStream(), 1 << 16);
+            out = s.getOutputStream();
+            JSONObject h;
+            try {
+                h = new JSONObject(Camera.line(in));
+            } catch (org.json.JSONException e) {
+                throw new Server.Failure("bad_params", "the header is not a JSON object");
+            }
+            String op = h.optString("op", "");
+            a.put("op", op);
+            if (!op.equals("export") && !op.equals("import")) throw new Server.Failure("bad_params", "op must be export or import");
+            String pkg = target(app, h);
+            a.put("package", pkg);
+            JSONArray parts = h.optJSONArray("parts");
+            JSONObject req = new JSONObject().put("op", op).put("package", pkg).put("cache", h.optBoolean("cache", false));
+            if (parts != null) req.put("parts", parts);
+            a.put("parts", parts != null ? parts : new JSONArray().put("data").put("user_de"));
+            long size = 0;
+            if (op.equals("import")) {
+                if (!(h.opt("size") instanceof Number)) throw new Server.Failure("bad_params", "size must be a number");
+                size = h.getLong("size");
+                req.put("size", size);
+                if (parts != null) ensureExternal(pkg, parts);
+            }
+            Apps.forceStop(app, pkg);
+            try (DataHelper d = DataHelper.open(req, 120000)) {
+                Ops.reply(out, new JSONObject().put("ok", true));
+                byte[] buf = new byte[1 << 16];
+                if (op.equals("export")) {
+                    for (int n; (n = d.in.read(buf)) > 0;) {
+                        out.write(buf, 0, n);
+                        bytes += n;
+                    }
+                    out.flush();
+                } else {
+                    long left = size;
+                    while (left > 0) {
+                        int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                        if (n < 0) throw new Server.Failure("bad_params", "closed " + left + " bytes short");
+                        d.out.write(buf, 0, n);
+                        left -= n;
+                        bytes += n;
+                    }
+                    d.out.flush();
+                    JSONObject r = d.next();
+                    a.put("entries", r.optInt("entries"));
+                    Apps.forceStop(app, pkg);
+                    Ops.reply(out, r.put("ok", true));
+                }
+            }
+        } catch (Server.Failure f) {
+            fail = f;
+            if (out != null) {
+                try {
+                    Ops.reply(out, Ops.refusal(f.code, f.getMessage()));
+                } catch (IOException ignored) {
+                }
+            }
+        } catch (IOException | org.json.JSONException e) {
+            fail = new Server.Failure("aborted", String.valueOf(e));
+            Log.d(App.TAG, "appdata: " + e);
+        } finally {
+            try {
+                a.put("bytes", bytes);
+            } catch (org.json.JSONException ignored) {
+            }
+            if (a.has("op")) audit(a, t0, fail);
+        }
+    }
+}

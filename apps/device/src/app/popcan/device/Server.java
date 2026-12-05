@@ -125,6 +125,7 @@ final class Server {
                 hello.put("version", VERSION);
                 hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser").put("net").put("packages").put("systemPackages").put("signatures"));
                 if (Nfc.available(app)) hello.getJSONArray("features").put("nfc");
+                Ops.features(hello.getJSONArray("features"));
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -417,7 +418,7 @@ final class Server {
             case "nfc.transceive":
                 return Nfc::transceive;
             default:
-                return null;
+                return Ops.handler(app, method);
         }
     }
 }
