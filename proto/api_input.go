@@ -28,11 +28,12 @@ type Editor struct {
 }
 
 type ImeState struct {
-	Active  bool    `json:"active"`
-	Shown   bool    `json:"shown"`
-	Editor  *Editor `json:"editor,omitempty"`
-	InsetPx int     `json:"insetPx"`
-	Density float64 `json:"density"`
+	Active     bool    `json:"active"`
+	Shown      bool    `json:"shown"`
+	Editor     *Editor `json:"editor,omitempty"`
+	InsetPx    int     `json:"insetPx"`
+	Suppressed bool    `json:"suppressed"`
+	Density    float64 `json:"density"`
 }
 
 type ImeInset struct {

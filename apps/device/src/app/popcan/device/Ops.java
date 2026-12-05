@@ -72,7 +72,7 @@ final class Ops {
             case "ca.remove":
                 return p -> CaRuntime.remove(app, p);
             default:
-                return null;
+                return AppSettings.handler(app, method);
         }
     }
 
