@@ -21,6 +21,7 @@
 //	devicectl uninstall com.example.game
 //
 //	devicectl -addr @popcan.screen screen -display 0 out.h264
+//	devicectl -addr @popcan.audio audio -duration 5s out.ogg
 //	devicectl -addr @popcan.files push a.jpg /DCIM/a.jpg
 //	devicectl -addr @popcan.logs logs -package com.example.app
 //	devicectl -addr @popcan.appdata appdata export com.example.app app.tar
@@ -54,7 +55,7 @@ func main() {
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.IntVar(&peerUID, "peer-uid", -1, "with -addr @name, refuse a socket not served by this uid (the system app's, from hello's uid)")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port|@abstract] [-peer-uid n] [-timeout d] hello | call <method> [params JSON] | screenshot [-display n] [-format png|jpeg] [-quality q] [-max-side n] <file> | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] [-target user|system] <file>... | uninstall [-keep-data] <package> | screen [-display n] [-max-size n] [-bit-rate n] [-max-fps n] [-duration d] [-keyframe-every d] <out.h264> | pull <path> <file> | push <file> <path> | logs [-package p] [-level l] [-tag t] [-tail n] [-since ms] | appdata export|import [-parts p,...] [-cache] <package> <file.tar> | web pages [-display n] | web html-clean|markdown|text|links|images [-main=false] [-max-bytes n] <page>")
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port|@abstract] [-peer-uid n] [-timeout d] hello | call <method> [params JSON] | screenshot [-display n] [-format png|jpeg] [-quality q] [-max-side n] <file> | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] [-target user|system] <file>... | uninstall [-keep-data] <package> | screen [-display n] [-max-size n] [-bit-rate n] [-max-fps n] [-duration d] [-keyframe-every d] <out.h264> | audio [-format opus|pcm] [-rate n] [-channels n] [-bitrate n] [-duration d] <out.ogg|out.wav|out.pcm> | pull <path> <file> | push <file> <path> | logs [-package p] [-level l] [-tag t] [-tail n] [-since ms] | appdata export|import [-parts p,...] [-cache] <package> <file.tar> | web pages [-display n] | web html-clean|markdown|text|links|images [-main=false] [-max-bytes n] <page>")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -76,6 +77,8 @@ func run(addr string, timeout time.Duration, args []string) error {
 		return feedMicrophone(addr, args[1:])
 	case "screen":
 		return screen(addr, args[1:])
+	case "audio":
+		return audio(addr, args[1:])
 	case "pull":
 		return pull(addr, args[1:])
 	case "push":

@@ -19,5 +19,6 @@
         <permission name="android.permission.CLEAR_APP_USER_DATA" />
         <permission name="android.permission.DELETE_CACHE_FILES" />
         <permission name="android.permission.CAPTURE_VIDEO_OUTPUT" />
+        <permission name="android.permission.CAPTURE_AUDIO_OUTPUT" />
     </privapp-permissions>
 </permissions>

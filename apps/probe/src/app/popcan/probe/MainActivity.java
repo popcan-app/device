@@ -178,6 +178,12 @@ public class MainActivity extends Activity {
             ContactsWrite.run(this, in.getStringExtra("id") == null ? "-" : in.getStringExtra("id"), max == null ? 40 : Integer.parseInt(max),
                     in.getStringExtra("hidden"), in.getStringExtra("hphone"), in.getStringExtra("label"), in.getStringExtra("name"));
         }
+        String tone = getIntent().getStringExtra("tone");
+        if (tone != null) {
+            android.content.Intent in = getIntent();
+            Tone.play(in.getStringExtra("id") == null ? "-" : in.getStringExtra("id"), Double.parseDouble(tone), in.getIntExtra("seconds", 5),
+                    in.getStringExtra("usage"), in.getStringExtra("capture"));
+        }
         if (getIntent().hasExtra("contacts")) {
             android.content.Intent in = getIntent();
             new Thread(() -> contacts(in.getStringExtra("contacts"), in.getStringExtra("number"), in.getStringExtra("lookup"), in.getStringExtra("cid"))).start();
