@@ -486,15 +486,24 @@ void fillYuv(const Frame& src, const AHardwareBuffer_Planes& p, int w, int h) {
     plane(sv, src.w / 2, chroma, p.planes[2], w / 2, h / 2, same);
 }
 
+void toRgb(uint8_t y, uint8_t u, uint8_t v, uint8_t* px) {
+    float Yf = 1.164f * (y - 16), Uf = u - 128.0f, Vf = v - 128.0f;
+    px[0] = uint8_t(std::clamp(Yf + 1.596f * Vf, 0.0f, 255.0f));
+    px[1] = uint8_t(std::clamp(Yf - 0.392f * Uf - 0.813f * Vf, 0.0f, 255.0f));
+    px[2] = uint8_t(std::clamp(Yf + 2.017f * Uf, 0.0f, 255.0f));
+}
+
+void fillRgba(const Frame& src, uint8_t* dst, uint32_t stride, int w, int h) {
+    scale(src, w, h, [&](int r, int c, uint8_t y, uint8_t u, uint8_t v) {
+        uint8_t* px = dst + (size_t(r) * stride + c) * 4;
+        toRgb(y, u, v, px);
+        px[3] = 255;
+    });
+}
+
 std::vector<uint8_t> jpeg(const Frame& src, int w, int h, int quality) {
     std::vector<uint8_t> rgb(size_t(w) * h * 3);
-    scale(src, w, h, [&](int r, int c, uint8_t y, uint8_t u, uint8_t v) {
-        float Yf = 1.164f * (y - 16), Uf = u - 128.0f, Vf = v - 128.0f;
-        uint8_t* px = &rgb[(size_t(r) * w + c) * 3];
-        px[0] = uint8_t(std::clamp(Yf + 1.596f * Vf, 0.0f, 255.0f));
-        px[1] = uint8_t(std::clamp(Yf - 0.392f * Uf - 0.813f * Vf, 0.0f, 255.0f));
-        px[2] = uint8_t(std::clamp(Yf + 2.017f * Uf, 0.0f, 255.0f));
-    });
+    scale(src, w, h, [&](int r, int c, uint8_t y, uint8_t u, uint8_t v) { toRgb(y, u, v, &rgb[(size_t(r) * w + c) * 3]); });
     std::vector<uint8_t> out;
     stbi_write_jpg_to_func(
         [](void* ctx, void* data, int size) {
@@ -591,11 +600,16 @@ class Session : public device::BnCameraDeviceSession {
             if (!blob && s.format != PixelFormat::IMPLEMENTATION_DEFINED && s.format != PixelFormat::YCBCR_420_888) {
                 return error(common::Status::ILLEGAL_ARGUMENT);
             }
-            streams[s.id] = s;
+            auto gpu = int64_t(BufferUsage::GPU_TEXTURE) | int64_t(BufferUsage::GPU_RENDER_TARGET) | int64_t(BufferUsage::COMPOSER_OVERLAY);
+            bool rgba = s.format == PixelFormat::IMPLEMENTATION_DEFINED && (int64_t(s.usage) & gpu) != 0 &&
+                        (int64_t(s.usage) & int64_t(BufferUsage::VIDEO_ENCODER)) == 0;
+            device::Stream st = s;
+            st.format = rgba ? PixelFormat::RGBA_8888 : s.format == PixelFormat::IMPLEMENTATION_DEFINED ? PixelFormat::YCBCR_420_888 : s.format;
+            streams[s.id] = st;
             if (int64_t(s.width) * s.height > int64_t(fw) * fh) fw = s.width, fh = s.height;
             device::HalStream h;
             h.id = s.id;
-            h.overrideFormat = s.format == PixelFormat::IMPLEMENTATION_DEFINED ? PixelFormat::YCBCR_420_888 : s.format;
+            h.overrideFormat = st.format;
             h.producerUsage = BufferUsage(int64_t(BufferUsage::CPU_WRITE_OFTEN) | int64_t(BufferUsage::CPU_READ_OFTEN));
             h.maxBuffers = 4;
             h.overrideDataSpace = s.dataSpace;
@@ -740,7 +754,10 @@ class Session : public device::BnCameraDeviceSession {
         d.width = blob ? uint32_t(s.bufferSize > 0 ? s.bufferSize : kJpegMaxSize) : uint32_t(s.width);
         d.height = blob ? 1 : uint32_t(s.height);
         d.layers = 1;
-        d.format = blob ? AHARDWAREBUFFER_FORMAT_BLOB : AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420;
+        d.format = blob                                ? AHARDWAREBUFFER_FORMAT_BLOB
+                   : s.format == PixelFormat::RGBA_8888 ? AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM
+                                                        : AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420;
+        if (s.format == PixelFormat::RGBA_8888) d.stride = uint32_t(s.width);
         d.usage = uint64_t(s.usage) | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
         AHardwareBuffer* ahb = nullptr;
         int err = AHardwareBuffer_createFromHandle(&d, b.handle, AHARDWAREBUFFER_CREATE_FROM_HANDLE_METHOD_CLONE, &ahb);
@@ -781,6 +798,15 @@ class Session : public device::BnCameraDeviceSession {
             }
             AHardwareBuffer_unlock(ahb, nullptr);
             return ok;
+        }
+        if (s.format == PixelFormat::RGBA_8888) {
+            void* p = nullptr;
+            if (AHardwareBuffer_lock(ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, &p) != 0) return false;
+            AHardwareBuffer_Desc d;
+            AHardwareBuffer_describe(ahb, &d);
+            fillRgba(frame, static_cast<uint8_t*>(p), d.stride, s.width, s.height);
+            AHardwareBuffer_unlock(ahb, nullptr);
+            return true;
         }
         AHardwareBuffer_Planes planes;
         if (AHardwareBuffer_lockPlanes(ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, &planes) != 0) return false;

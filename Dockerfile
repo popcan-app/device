@@ -148,6 +148,14 @@ FROM scratch AS camera-off
 
 FROM camera-${CAMERA} AS camera
 
+FROM sdk AS gralloc-build
+ARG TARGETARCH
+COPY build/gralloc/gralloc.c build/gralloc/build.sh /w/
+RUN sh /w/build.sh
+
+FROM scratch AS gralloc
+COPY --from=gralloc-build /out/ /
+
 FROM aosp AS biometrics-build
 ARG TARGETARCH
 RUN rm -rf hardware-interfaces && mv hardware-interfaces-16 hardware-interfaces
@@ -441,6 +449,9 @@ RUN set -eux; \
     grep -q '^    setprop ro.hardware.gralloc gbm$' /in/gpu_config.sh; \
     sed "s/^    setprop ro.hardware.gralloc gbm\$/    setprop ro.hardware.gralloc cros/" /in/gpu_config.sh > /out/vendor/bin/gpu_config.sh; \
     grep -q "^    setprop ro.hardware.gralloc cros\$" /out/vendor/bin/gpu_config.sh; \
+    grep -q '^    setprop ro.hardware.gralloc redroid$' /out/vendor/bin/gpu_config.sh; \
+    sed -i "s/^    setprop ro.hardware.gralloc redroid\$/    setprop ro.hardware.gralloc popcan/" /out/vendor/bin/gpu_config.sh; \
+    grep -q "^    setprop ro.hardware.gralloc popcan\$" /out/vendor/bin/gpu_config.sh; \
     cp /in/build.prop /out/vendor/build.prop; cp /in/odm.prop /out/odm/etc/build.prop; cp /in/system.prop /out/system/build.prop; \
     sh /abi.sh "$TARGETARCH" "$NDK_TRANSLATION" /in/ndk_translation.prop /out/vendor/build.prop /out/odm/etc/build.prop /out/system/build.prop; \
     grep -qx 'ro.boot.use_redroid_c2=1' /out/vendor/build.prop; \
@@ -491,6 +502,7 @@ COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors.xml /vendor/
 COPY --from=vulkan --chown=0:0 --chmod=644 / /vendor/lib64/hw/
 COPY --from=bluetooth --chown=0:0 --chmod=644 / /vendor/etc/permissions/
 COPY --from=camera --chown=0:0 / /vendor/
+COPY --from=gralloc --chown=0:0 / /vendor/
 COPY --from=nfc --chown=0:0 / /vendor/
 COPY --from=wifi --chown=0:0 /out/vendor/ /vendor/
 COPY --chown=0:2000 --chmod=755 vendor/bin/popcan-wifi.sh /vendor/bin/popcan-wifi.sh

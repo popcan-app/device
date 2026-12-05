@@ -7,6 +7,7 @@ The `Dockerfile` is a chain of stages; what the image embeds (redroid, the emula
 ```
 redroid 16.0.0_64only ─┐
 sdk (NDK, build-tools, android.jar, aapt2) ─┬─ camera-build ── camera HAL
+                                            ├─ gralloc-build ── gralloc.popcan (YUV and BLOB buffers for software rendering)
                                             ├─ biometrics-build ── fingerprint and face HALs
                                             ├─ sensors-build ── sensors HAL
                                             ├─ apps-build ── app.popcan.device (platform test key)
@@ -41,6 +42,7 @@ assembled ─ compat ─ capped ─ full ─ prune ─ FROM scratch
 | Sensors HAL | `/vendor/bin/hw/android.hardware.sensors-service.popcan` | the framework's event FMQ, the system app over `@popcan.sensors` |
 | NFC HAL | `/vendor/bin/hw/android.hardware.nfc-service.popcan` (an NCI 2 controller simulator; `NFC=on`) | Android's NFC stack (`com.android.nfcservices`) over binder, the system app over `@popcan.nfc` |
 | Camera HAL | `/vendor/bin/hw/android.hardware.camera.provider-popcan` (back and front) | frames from the system app over `@popcan.camera` |
+| Gralloc | `/vendor/lib64/hw/gralloc.popcan.so`, chosen by `gpu_config.sh` in guest mode (`ro.hardware.gralloc=popcan`) | wraps `gralloc.redroid` in every process that allocates or maps buffers; allocates `YCbCr_420_888` and `BLOB` itself |
 | popcan-net | `/vendor/bin/popcan-net` (root, NET_ADMIN, NET_RAW and BPF), state in `/data/vendor/popcan-net/state.json` | the system app over `@popcan.net`; the kernel's nf_tables (tables `inet popcan_route`, `inet popcan_guard`, `ip`/`ip6 popcan_dns`), a socket-filter BPF program reading netd's socket tag map for DNS steering, and rtnetlink (ip rule pref 9600, table 9600) |
 | popcan-data | `/vendor/bin/popcan-data` (root with SETUID, SETGID, KILL and DAC_READ_SEARCH only; its workers run as the app or as `log`, without capabilities) | the system app over `@popcan.data`; logd through `logcat -B`, `/system/bin/sqlite3`, apps' data directories |
 | Wi-Fi | `/vendor/bin/popcan-wifi.sh`, hostapd, dnsmasq, nft in `/vendor/popcan-net` | the kernel's `mac80211_hwsim` |

@@ -110,7 +110,7 @@ public class MainActivity extends Activity {
         String compose = getIntent().getStringExtra("compose");
         if (compose != null) compose(compose, getIntent().getBooleanExtra("result", false));
         String cam = getIntent().getStringExtra("camera");
-        if (cam != null) camera(cam);
+        if (cam != null) withPreview(getIntent().getStringExtra("preview"), surface -> camera(cam, surface));
         if (getIntent().hasExtra("record")) record();
         if (getIntent().hasExtra("nfc")) readTags();
         String open = getIntent().getStringExtra("open");
@@ -266,7 +266,50 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void camera(String facing) {
+    private void withPreview(String kind, java.util.function.Consumer<android.view.Surface> run) {
+        if ("surface".equals(kind)) {
+            android.view.SurfaceView v = new android.view.SurfaceView(this);
+            v.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
+                @Override
+                public void surfaceCreated(android.view.SurfaceHolder holder) {
+                    holder.setFixedSize(640, 480);
+                    run.accept(holder.getSurface());
+                }
+
+                @Override
+                public void surfaceChanged(android.view.SurfaceHolder holder, int format, int width, int height) {}
+
+                @Override
+                public void surfaceDestroyed(android.view.SurfaceHolder holder) {}
+            });
+            root.addView(v, new LinearLayout.LayoutParams(640, 480));
+        } else if ("texture".equals(kind)) {
+            android.view.TextureView v = new android.view.TextureView(this);
+            v.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener() {
+                @Override
+                public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int width, int height) {
+                    st.setDefaultBufferSize(640, 480);
+                    run.accept(new android.view.Surface(st));
+                }
+
+                @Override
+                public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int width, int height) {}
+
+                @Override
+                public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) {
+                    return true;
+                }
+
+                @Override
+                public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) {}
+            });
+            root.addView(v, new LinearLayout.LayoutParams(640, 480));
+        } else {
+            run.accept(null);
+        }
+    }
+
+    private void camera(String facing, android.view.Surface preview) {
         android.hardware.camera2.CameraManager cm = getSystemService(android.hardware.camera2.CameraManager.class);
         android.os.HandlerThread t = new android.os.HandlerThread("probe-camera");
         t.start();
@@ -294,9 +337,14 @@ public class MainActivity extends Activity {
                     try {
                         android.hardware.camera2.CaptureRequest.Builder b = d.createCaptureRequest(android.hardware.camera2.CameraDevice.TEMPLATE_PREVIEW);
                         b.addTarget(r.getSurface());
+                        java.util.List<android.hardware.camera2.params.OutputConfiguration> outs = new java.util.ArrayList<>();
+                        outs.add(new android.hardware.camera2.params.OutputConfiguration(r.getSurface()));
+                        if (preview != null) {
+                            b.addTarget(preview);
+                            outs.add(new android.hardware.camera2.params.OutputConfiguration(preview));
+                        }
                         d.createCaptureSession(new android.hardware.camera2.params.SessionConfiguration(
-                                android.hardware.camera2.params.SessionConfiguration.SESSION_REGULAR,
-                                java.util.List.of(new android.hardware.camera2.params.OutputConfiguration(r.getSurface())), getMainExecutor(),
+                                android.hardware.camera2.params.SessionConfiguration.SESSION_REGULAR, outs, getMainExecutor(),
                                 new android.hardware.camera2.CameraCaptureSession.StateCallback() {
                                     @Override
                                     public void onConfigured(android.hardware.camera2.CameraCaptureSession s) {
