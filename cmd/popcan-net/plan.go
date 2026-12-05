@@ -48,7 +48,7 @@ const (
 	opAccept
 	opDrop
 	opJump
-	opDNSUID
+	opBPF
 	opRejectPort
 )
 
@@ -94,12 +94,34 @@ type Ruleset struct {
 	Policy bool
 	IPv6   bool
 	DNS    *DNSRules
+	Progs  []Prog
 }
 
 type DNSRules struct {
-	UIDs []uint32
-	V4   []rule
-	V6   []rule
+	V4 []rule
+	V6 []rule
+}
+
+type Prog struct {
+	Name   string
+	UIDs   []uint32
+	Tagged bool
+}
+
+const (
+	progDNS  = "dns"
+	progLeak = "resolver"
+)
+
+func routeProg(id string) string { return "route_" + id }
+
+func (r Ruleset) prog(name string) (Prog, bool) {
+	for _, p := range r.Progs {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Prog{}, false
 }
 
 func (r Ruleset) routed() bool { return len(r.Chains) > 0 }
@@ -148,13 +170,14 @@ func dnsRules(port int, caps Caps, six bool) []rule {
 	if six {
 		fam = v6
 	}
+	match := stmt{op: opBPF, s: progDNS}
 	out := []rule{
 		{{op: opOifLo}, {op: opAccept}},
-		{{op: opL4proto, n: tcp}, {op: opDport, n: dotPort}, {op: opDNSUID}, {op: opRejectTCP}},
-		{{op: opL4proto, n: udp}, {op: opDport, n: dotPort}, {op: opDNSUID}, {op: opRejectPort, n: fam}},
+		{{op: opL4proto, n: tcp}, {op: opDport, n: dotPort}, match, {op: opRejectTCP}},
+		{{op: opL4proto, n: udp}, {op: opDport, n: dotPort}, match, {op: opRejectPort, n: fam}},
 	}
 	for _, p := range []uint32{tcp, udp} {
-		r := rule{{op: opL4proto, n: p}, {op: opDport, n: 53}, {op: opDNSUID}}
+		r := rule{{op: opL4proto, n: p}, {op: opDport, n: 53}, match}
 		switch {
 		case caps.Redirect && (!six || caps.IPv6):
 			r = append(r, stmt{op: opRedirect, n: uint32(port)})
@@ -171,35 +194,61 @@ func dnsRules(port int, caps Caps, six bool) []rule {
 func compile(s State, caps Caps) Ruleset {
 	rs := Ruleset{IPv6: caps.IPv6}
 	steered := State{Routes: s.Routes, Mitm: s.Mitm, UIDs: map[uint32]Choice{}}
+	resolver := s.DNS != nil && s.DNS.Resolver
 	var dnsUIDs []uint32
-	if s.DNS != nil && s.DNS.Resolver {
+	if resolver {
 		dnsUIDs = append(dnsUIDs, aidDNS)
 	}
+	routeUIDs := map[string][]uint32{}
 	for _, uid := range s.sortedUIDs() {
 		c := s.UIDs[uid]
 		if c.DNS {
 			dnsUIDs = append(dnsUIDs, uid)
+		}
+		if c.Route != direct {
+			routeUIDs[c.Route] = append(routeUIDs[c.Route], uid)
 		}
 		if c.Route != direct || c.Mitm {
 			steered.UIDs[uid] = c
 		}
 	}
 	if len(dnsUIDs) > 0 {
-		rs.DNS = &DNSRules{UIDs: dnsUIDs, V4: dnsRules(s.DNS.Port, caps, false), V6: dnsRules(s.DNS.Port, caps, true)}
+		rs.DNS = &DNSRules{V4: dnsRules(s.DNS.Port, caps, false), V6: dnsRules(s.DNS.Port, caps, true)}
+		rs.Progs = append(rs.Progs, Prog{Name: progDNS, UIDs: dnsUIDs, Tagged: resolver})
 	}
 	if len(steered.UIDs) == 0 {
 		return rs
 	}
 	s = steered
-	natOut := chain{name: "nat_out", kind: hNat, hook: "output", priority: -100, rules: []rule{
-		{{op: opOifLo}, {op: opAccept}},
-		{{op: opL4proto, n: tcp}, {op: opVmap, s: "tcp_policy"}},
-		{{op: opL4proto, n: udp}, {op: opDport, n: 53}, {op: opVmap, s: "dns_policy"}},
-	}}
-	mangleOut := chain{name: "mangle_out", kind: hMgl, hook: "output", priority: -150, rules: []rule{
-		{{op: opOifLo}, {op: opAccept}},
-		{{op: opL4proto, n: udp}, {op: opVmap, s: "udp_policy"}},
-	}}
+	natOut := chain{name: "nat_out", kind: hNat, hook: "output", priority: -100, rules: []rule{{{op: opOifLo}, {op: opAccept}}}}
+	mangleOut := chain{name: "mangle_out", kind: hMgl, hook: "output", priority: -150, rules: []rule{{{op: opOifLo}, {op: opAccept}}}}
+	for _, r := range s.Routes {
+		uids := routeUIDs[r.ID]
+		if len(uids) == 0 || !caps.DNS {
+			continue
+		}
+		name := routeProg(r.ID)
+		rs.Progs = append(rs.Progs, Prog{Name: name, UIDs: uids})
+		match := stmt{op: opBPF, s: name}
+		natOut.rules = append(natOut.rules, rule{{op: opL4proto, n: tcp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "tcp")}})
+		if caps.udpMode(r) == udpDNS {
+			natOut.rules = append(natOut.rules, rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "dns")}})
+		}
+		mangleOut.rules = append(mangleOut.rules, rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "udp")}})
+	}
+	if len(routeUIDs) > 0 && !resolver && caps.DNS {
+		rs.Progs = append(rs.Progs, Prog{Name: progLeak, UIDs: []uint32{aidDNS}})
+		leak := stmt{op: opBPF, s: progLeak}
+		for _, p := range []uint32{53, dotPort} {
+			mangleOut.rules = append(mangleOut.rules,
+				rule{{op: opL4proto, n: tcp}, {op: opDport, n: p}, leak, {op: opRejectTCP}},
+				rule{{op: opL4proto, n: udp}, {op: opDport, n: p}, leak, {op: opReject}})
+		}
+	}
+	natOut.rules = append(natOut.rules,
+		rule{{op: opL4proto, n: tcp}, {op: opVmap, s: "tcp_policy"}},
+		rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, {op: opVmap, s: "dns_policy"}})
+	mangleOut.rules = append(mangleOut.rules, rule{{op: opL4proto, n: udp}, {op: opVmap, s: "udp_policy"}})
 	pre := chain{name: "pre", kind: hFlt, hook: "prerouting", priority: -150}
 	var routes []chain
 	for i, r := range s.Routes {
@@ -329,8 +378,8 @@ func (s stmt) String() string {
 		return "drop"
 	case opJump:
 		return "jump " + s.s
-	case opDNSUID:
-		return `xt match "bpf"`
+	case opBPF:
+		return `xt match "bpf" @` + s.s
 	case opRejectPort:
 		if s.n == v6 {
 			return "reject with icmpv6 port-unreachable"
@@ -352,12 +401,18 @@ func writeRules(b *strings.Builder, rules []rule) {
 
 func (r Ruleset) Text() string {
 	var b strings.Builder
-	if d := r.DNS; d != nil {
-		uids := make([]string, len(d.UIDs))
-		for i, u := range d.UIDs {
+	for _, p := range r.Progs {
+		uids := make([]string, len(p.UIDs))
+		for i, u := range p.UIDs {
 			uids[i] = fmt.Sprint(u)
 		}
-		fmt.Fprintf(&b, "# bpf: the socket's traffic tag uid, else its owner, is one of { %s }\n", strings.Join(uids, ", "))
+		how := "the socket's owner"
+		if p.Tagged {
+			how = "the socket's owner, or for owners below 10000 its traffic tag uid,"
+		}
+		fmt.Fprintf(&b, "# bpf @%s: %s is one of { %s }\n", p.Name, how, strings.Join(uids, ", "))
+	}
+	if d := r.DNS; d != nil {
 		for _, t := range []struct {
 			fam   string
 			rules []rule
