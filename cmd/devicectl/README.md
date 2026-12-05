@@ -27,3 +27,12 @@ devicectl -addr 127.0.0.1:7102 microphone -channels 2 speech-48k-stereo.s16le
 
 - `camera` sends the images in turn at `-fps`, as JPEG frames, until interrupted or `-duration` passes.
 - `microphone` plays raw 48 kHz signed 16-bit little-endian PCM from a file, or a sine tone, at real-time pace.
+
+Answering an NFC card's APDUs (PROTOCOL.md, NFC):
+
+```sh
+echo '{"00A4040007A0000000041010": "6F098407A00000000410109000", "": "6A82"}' > apdus.json
+devicectl card -uid 08112233 apdus.json
+```
+
+- `card` holds an ISO-DEP card to the phone with `nfc.card` and answers each `nfc.apdu` with the response whose command prefix (hex) matches longest, `6A82` when none does; it prints each exchange and exits when the card is removed.

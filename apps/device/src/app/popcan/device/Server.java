@@ -124,6 +124,7 @@ final class Server {
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
                 hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser").put("net"));
+                if (Nfc.available(app)) hello.getJSONArray("features").put("nfc");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -375,6 +376,22 @@ final class Server {
                 return p -> Passkeys.list(app);
             case "passkey.respond":
                 return Passkeys::respond;
+            case "nfc.state":
+                return p -> Nfc.state(app);
+            case "nfc.enable":
+                return p -> Nfc.enable(app, p);
+            case "nfc.tag":
+                return Nfc::tag;
+            case "nfc.card":
+                return Nfc::card;
+            case "nfc.respond":
+                return Nfc::respond;
+            case "nfc.remove":
+                return Nfc::remove;
+            case "nfc.reader":
+                return Nfc::reader;
+            case "nfc.transceive":
+                return Nfc::transceive;
             default:
                 return null;
         }

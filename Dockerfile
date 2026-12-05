@@ -10,6 +10,7 @@ ARG REDROID_IMAGE=docker.io/redroid/redroid:16.0.0_64only-latest@sha256:7b1e389b
 ARG GPU=stock
 ARG BLUETOOTH=auto
 ARG CAMERA=on
+ARG NFC=on
 ARG NDK_TRANSLATION=off
 ARG GO_IMAGE=docker.io/library/golang:1.27.2-bookworm@sha256:5cf287a799e6b94384bad13d16b14904c531f51ba65792237e122ce42b392f61
 ARG ALPINE_IMAGE=docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f
@@ -61,7 +62,7 @@ RUN set -eux; \
     git clone -q --depth 1 --filter=blob:none --sparse --branch "$AOSP16_TAG" https://android.googlesource.com/platform/hardware/interfaces hardware-interfaces-16; \
     test "$(git -C hardware-interfaces-16 rev-parse HEAD)" = "$INTERFACES16_COMMIT"; \
     git -C hardware-interfaces-16 sparse-checkout set biometrics/fingerprint/aidl biometrics/face/aidl biometrics/common/aidl \
-      keymaster/aidl common/aidl sensors/aidl common/fmq/aidl; \
+      keymaster/aidl common/aidl sensors/aidl common/fmq/aidl nfc/aidl; \
     git clone -q --depth 1 --filter=blob:none --sparse --branch "$AOSP_TAG" https://android.googlesource.com/platform/system/media media; \
     test "$(git -C media rev-parse HEAD)" = "$MEDIA_COMMIT"; \
     git -C media sparse-checkout set camera private/camera; \
@@ -163,6 +164,33 @@ COPY build/camera/include/ /w/src/include/
 COPY build/sensors/sensors.cpp /w/src/
 COPY build/sensors/build.sh /w/
 RUN sh /w/build.sh
+
+FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS nfc-test
+RUN apt-get update && apt-get install -y --no-install-recommends g++ && rm -rf /var/lib/apt/lists/*
+COPY build/nfc/controller.h build/nfc/controller.cpp build/nfc/controller_test.cpp /src/
+RUN g++ -std=c++20 -O1 -Wall -Wextra -Werror -o /nfc-test /src/controller.cpp /src/controller_test.cpp && /nfc-test > /passed
+
+FROM aosp AS nfc-build
+ARG TARGETARCH
+RUN rm -rf hardware-interfaces && mv hardware-interfaces-16 hardware-interfaces
+COPY --from=nfc-test /passed /w/nfc-test-passed
+RUN --mount=type=bind,from=redroid,source=/system/apex,target=/apex ls /apex | grep -qE '^com\.android\.nfcservices(\.c?apex)?$'
+COPY --from=redroid /system/lib64/libbinder_ndk.so /system/lib64/liblog.so /w/lib/
+COPY build/camera/include/ /w/src/include/
+COPY build/nfc/nfc.cpp build/nfc/controller.h build/nfc/controller.cpp /w/src/
+COPY build/nfc/build.sh /w/
+RUN sh /w/build.sh
+
+FROM scratch AS nfc-on
+COPY --from=nfc-build /out/bin/ /bin/
+COPY build/nfc/android.hardware.nfc-popcan.rc /etc/init/
+COPY build/nfc/android.hardware.nfc-popcan.xml /etc/vintf/manifest/
+COPY build/nfc/android.hardware.nfc.xml /etc/permissions/
+COPY build/nfc/libnfc-nci.conf /etc/
+
+FROM scratch AS nfc-off
+
+FROM nfc-${NFC} AS nfc
 
 FROM sdk AS apps-build
 ARG AOSP_BUILD_TAG=android-16.0.0_r1
@@ -423,6 +451,7 @@ COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors.xml /vendor/
 COPY --from=vulkan --chown=0:0 --chmod=644 / /vendor/lib64/hw/
 COPY --from=bluetooth --chown=0:0 --chmod=644 / /vendor/etc/permissions/
 COPY --from=camera --chown=0:0 / /vendor/
+COPY --from=nfc --chown=0:0 / /vendor/
 COPY --from=wifi --chown=0:0 /out/vendor/ /vendor/
 COPY --chown=0:2000 --chmod=755 vendor/bin/popcan-wifi.sh /vendor/bin/popcan-wifi.sh
 COPY --from=net --chown=0:0 /out/ /vendor/popcan-net/

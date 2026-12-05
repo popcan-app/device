@@ -11,6 +11,7 @@ What it adds to redroid:
 - **Email, SMS and calls handed to the portal**: `mailto:`, `sms:` and `tel:` requests from apps and links arrive in the portal with recipients, subject, body and attachments, and the portal's answer goes back to an app that waits for one; the device has no mail, messaging or dialer app of its own.
 - **Camera and microphone from the portal**: a back and a front camera show the portal's stream (JPEG frames, raw I420 or H.264) or a still picture, and every recording hears the portal's audio; events say when an app opens a camera or starts recording, so the portal streams only then.
 - **Sensors, location and settings from the portal**: an accelerometer, magnetometer, gyroscope, light, barometer, proximity and step counter whose readings the portal sets (Android fuses rotation and orientation from them), a location reported by every provider, and the screen rotation, battery, languages, time zone, 12/24-hour clock, dark theme, Material You accent, airplane mode and Wi-Fi, all over the control socket.
+- **NFC from the portal**: NDEF tags (NTAG213/215/216 and Type 4) held to the phone, read and written by apps, ISO-DEP cards whose APDUs the portal answers, and a reader that talks to apps' host card emulation services, through a simulated NCI controller Android's own NFC stack drives.
 - **One UI tree for native screens and the web**: the accessibility tree of every window and display, with WebView and Chromium pages in it, found by role and name or by what surrounds them (inside a card that says "Sale", next to a price), captured as PNG, and acted on by element (click, text, scroll into view) with waiting for a settled element on the device, plus `ui.changed` events; no adb or uiautomator process.
 - **Per-app network routes**: any app can be sent through a VPN location or a MITM while the others stay direct, decided by the socket's uid in Android's own kernel rules (no VpnService, no visible tun), with QUIC and DNS following the app and `net.owner` naming the app behind any connection a listener accepted (see [docs/PROTOCOL.md](docs/PROTOCOL.md#network-routes)). The listeners come from a sidecar in the container's network namespace.
 - **Virtual displays with parallel input**: the portal creates extra screens, launches an app on each and drives them at once with taps, swipes, multi-touch gestures and keys, each display with its own focus and input queue.
@@ -122,8 +123,9 @@ On 2026-12-04 the arm64 image was built and booted in a Lima VM (Ubuntu, kernel 
 - UI tree: in the probe app `ui.find {role:"textbox", name:"Message"}` finds the field and `ui.act … setText` fills it in about 120 ms; in Chromium, on a local test page, the same calls find the email field and the "Войти" button by role and name (HTML ids as `id`), fill and click them, `ui.wait` sees the button's new text, and `ui.scrollTo` reaches item 150 of 200 in two scrolls. On a page of three product cards made of `<div>`s, `{role:"image", near:{text:"−30%"}}` ranks the discounted product's image first, `above:{text:"Миксер"}` the mixer's, `rightOf` an image finds the next column's price, and `ui.capture` returns the 311×311 image (64 px with `maxSize`); a first call 20 seconds after the client disconnected still finds page text, in 0.7 s. The marker service is in the enabled list only while that happens and is gone 15 seconds later; `ui.changed` arrives for window and content changes.
 
 - Browser per display: the system app holds the browser role and is the only `VIEW https` handler besides Chromium; with Chromium open on display 0 and the probe app on displays 2 and 3, a link from each opens a Chromium window on its own display (display 0's stays), a second link on display 2 reuses its window, a link from the probe's application context lands on the probe's display, Back returns to the probe, a Custom Tab sits in the probe's task, and `display.remove` closes that display's window.
+- NFC: the HAL's NCI state machine passes its host tests in the image build and the arm64 HAL compiles; nothing has run on a device yet.
 
-Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, same stages with x86_64 artifacts), Bluetooth (off on arm64, DECISIONS 11), GPU rendering, camera frames reaching an app (see Known limits).
+Not verified here: NFC on a device (Android's NFC stack against the simulated controller, tag reads and writes from apps, card APDUs, HCE through `nfc.reader`), passkeys in Chromium's WebAuthn, amd64 (built only in CI, same stages with x86_64 artifacts), Bluetooth (off on arm64, DECISIONS 11), GPU rendering, camera frames reaching an app (see Known limits).
 
 ## Known limits
 
@@ -142,7 +144,7 @@ Not verified here: passkeys in Chromium's WebAuthn, amd64 (built only in CI, sam
 
 ## Building
 
-`make image` builds one platform (`PLATFORM=linux/arm64` by default) with the pins from `versions/16.yaml` (see [Versions](#versions)); build arguments `GPU=mesa` (amd64 Vulkan drivers), `NDK_TRANSLATION=on` (amd64 runs arm64 apps, Android SDK licence), `BLUETOOTH=on|off|auto`, `CAMERA=on|off`. The Android SDK tools run as `linux/amd64`, emulated on an arm64 builder.
+`make image` builds one platform (`PLATFORM=linux/arm64` by default) with the pins from `versions/16.yaml` (see [Versions](#versions)); build arguments `GPU=mesa` (amd64 Vulkan drivers), `NDK_TRANSLATION=on` (amd64 runs arm64 apps, Android SDK licence), `BLUETOOTH=on|off|auto`, `CAMERA=on|off`, `NFC=on|off`. The Android SDK tools run as `linux/amd64`, emulated on an arm64 builder.
 
 ## Licences
 

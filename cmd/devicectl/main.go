@@ -6,6 +6,7 @@
 //	devicectl wait biometric.prompt
 //	devicectl events
 //	devicectl authenticator passkeys.json
+//	devicectl card -uid 08112233 apdus.json
 //
 //	adb forward tcp:7101 localabstract:popcan.camera.feed
 //	devicectl -addr 127.0.0.1:7101 camera -camera front a.jpg b.jpg
@@ -40,7 +41,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7100", "forwarded control socket")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le]")
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -152,18 +153,45 @@ func run(addr string, timeout time.Duration, args []string) error {
 		if len(args) < 2 {
 			return errors.New("authenticator needs a key file")
 		}
-		id := int64(0)
-		send := func(method string, params any) error {
-			id++
-			req, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
-			if err != nil {
-				return err
-			}
-			_, err = conn.Write(append(req, '\n'))
+		return authenticate(sender(conn), next, args[1], deny)
+	case "card":
+		_ = conn.SetReadDeadline(time.Time{})
+		timeout = 0
+		fs := flag.NewFlagSet("card", flag.ContinueOnError)
+		uid := fs.String("uid", "", "UID in hex: 4, 7 or 10 bytes")
+		historical := fs.String("historical", "", "ATS historical bytes in hex")
+		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		return authenticate(send, next, args[1], deny)
+		if fs.NArg() != 1 {
+			return errors.New("card needs an APDU script")
+		}
+		script, err := openCardScript(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		params := map[string]any{}
+		if *uid != "" {
+			params["uid"] = *uid
+		}
+		if *historical != "" {
+			params["historical"] = *historical
+		}
+		return emulateCard(sender(conn), next, script, params)
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
+	}
+}
+
+func sender(conn net.Conn) func(method string, params any) error {
+	id := int64(0)
+	return func(method string, params any) error {
+		id++
+		req, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
+		if err != nil {
+			return err
+		}
+		_, err = conn.Write(append(req, '\n'))
+		return err
 	}
 }

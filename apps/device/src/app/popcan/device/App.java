@@ -46,6 +46,7 @@ public class App extends Application {
         Camera.start();
         Microphone.start(this);
         Sensors.start();
+        Nfc.start(this);
         DeviceControl.start(this);
         Ui.start(this);
         Browser.start(this);
