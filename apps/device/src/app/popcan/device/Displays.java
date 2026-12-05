@@ -13,14 +13,13 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.view.Display;
-import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -49,6 +48,7 @@ final class Displays {
     }
 
     private static final Map<Integer, Owned> owned = new ConcurrentHashMap<>();
+    private static final AtomicInteger names = new AtomicInteger();
 
     static JSONObject create(Context c, JSONObject p) throws Exception {
         int w = p.optInt("width", 1080), h = p.optInt("height", 2400), dpi = p.optInt("dpi", 420);
@@ -56,7 +56,7 @@ final class Displays {
             throw new Server.Failure("bad_params", "width and height 64 to " + MAX_SIDE + ", dpi 72 to 960");
         }
         if (owned.size() >= MAX_DISPLAYS) throw new Server.Failure("rejected", "at most " + MAX_DISPLAYS + " displays");
-        String name = p.has("name") ? Limits.text(p, "name") : "popcan-" + (owned.size() + 1);
+        String name = p.has("name") ? Limits.text(p, "name") : "popcan-" + names.incrementAndGet();
         int flags = FLAG_PUBLIC | FLAG_OWN_CONTENT_ONLY | FLAG_SUPPORTS_TOUCH | FLAG_DESTROY_CONTENT_ON_REMOVAL | FLAG_TRUSTED | FLAG_OWN_FOCUS;
         if (p.optBoolean("decorations")) flags |= FLAG_SYSTEM_DECORATIONS;
         HandlerThread t = new HandlerThread("popcan-display");
@@ -120,6 +120,7 @@ final class Displays {
     static JSONObject launch(Context c, JSONObject p) throws Exception {
         int id = p.optInt("display", -1);
         if (c.getSystemService(DisplayManager.class).getDisplay(id) == null) throw new Server.Failure("not_found", "no display " + id);
+        if (p.has("uri")) return Intents.view(c, id, p);
         String pkg = Limits.id(p, "package");
         if (pkg.equals(Browser.CHROMIUM) && !p.has("activity")) {
             String url = p.has("url") ? Limits.text(p, "url") : "about:blank";
@@ -145,22 +146,16 @@ final class Displays {
     }
 
     static JSONObject screenshot(JSONObject p) throws Exception {
-        int id = p.optInt("id", -1);
-        Bitmap b = frame(id);
-        int max = p.optInt("maxSize", 0);
-        if (max > 0 && Math.max(b.getWidth(), b.getHeight()) > max) {
-            float k = (float) max / Math.max(b.getWidth(), b.getHeight());
-            b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * k), Math.round(b.getHeight() * k), true);
-        }
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        b.compress(Bitmap.CompressFormat.PNG, 100, out);
-        return new JSONObject().put("id", id).put("width", b.getWidth()).put("height", b.getHeight())
-                .put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+        return Screenshots.take(p);
+    }
+
+    static boolean owns(int id) {
+        return owned.containsKey(id);
     }
 
     static Bitmap frame(int id) throws Exception {
         Owned o = owned.get(id);
-        if (o == null) throw new Server.Failure("not_found", "screenshots are taken of Popcan displays only");
+        if (o == null) throw new Server.Failure("not_found", "no Popcan display " + id);
         Bitmap b;
         synchronized (o) {
             if (o.last == null) throw new Server.Failure("not_ready", "no frame yet");

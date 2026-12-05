@@ -1,0 +1,228 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+var testContainer = Container{
+	Interfaces: []Iface{
+		{Name: "eth0", Prefixes: []string{"172.18.0.5/16", "fd00:18::5/64", "fe80::42:acff:fe12:5/64"}},
+		{Name: "eth1", Prefixes: []string{"10.10.0.7/24"}},
+	},
+	DNS: []string{"172.18.0.1", "192.168.5.3"},
+}
+
+func TestGuardGolden(t *testing.T) {
+	s := State{Routes: []Route{{ID: "pl", TCP: 7102, UDP: 7202, DNS: 7302}}, Mitm: &Mitm{TCP: 8181, Ports: []int{80, 443}}}
+	g, err := buildGuard(testContainer, GuardConfig{Ports: []int{9000, 7102}}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := g.Text()
+	path := filepath.Join("testdata", "guard.nft")
+	if *update {
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Fatalf("%s differs; run go test ./cmd/popcan-net -update\n%s", path, got)
+	}
+}
+
+func TestBuildGuard(t *testing.T) {
+	tests := []struct {
+		name    string
+		c       Container
+		cfg     GuardConfig
+		s       State
+		ports   []int
+		nets    []string
+		dns     []string
+		wantErr bool
+	}{
+		{name: "nothing configured", ports: []int{5555}},
+		{name: "listeners and extra ports", cfg: GuardConfig{Ports: []int{9000}}, s: State{Routes: []Route{{ID: "a", TCP: 7000, UDP: 7001}}, Mitm: &Mitm{TCP: 8000}},
+			ports: []int{5555, 7000, 7001, 8000, 9000}},
+		{name: "subnets without link-local, resolvers only inside them", c: testContainer, ports: []int{5555},
+			nets: []string{"10.10.0.0/24", "172.18.0.0/16", "fd00:18::/64"}, dns: []string{"172.18.0.1"}},
+		{name: "overlapping prefixes merge", c: Container{Interfaces: []Iface{{Name: "eth0", Prefixes: []string{"10.0.0.1/24", "10.0.0.9/16"}}}},
+			ports: []int{5555}, nets: []string{"10.0.0.0/16"}},
+		{name: "bad interface name", c: Container{Interfaces: []Iface{{Name: "eth0\"; drop"}}}, wantErr: true},
+		{name: "lo is not a container interface", c: Container{Interfaces: []Iface{{Name: "lo"}}}, wantErr: true},
+		{name: "bad prefix", c: Container{Interfaces: []Iface{{Name: "eth0", Prefixes: []string{"nope"}}}}, wantErr: true},
+		{name: "bad resolver", c: Container{DNS: []string{"x"}}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g, err := buildGuard(tt.c, tt.cfg, tt.s)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("want an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(g.Ports, tt.ports) {
+				t.Errorf("ports %v, want %v", g.Ports, tt.ports)
+			}
+			if nets := append(strs(g.Nets4), strs(g.Nets6)...); !slices.Equal(nets, tt.nets) && (len(nets) > 0 || len(tt.nets) > 0) {
+				t.Errorf("nets %v, want %v", nets, tt.nets)
+			}
+			if dns := append(strs(g.DNS4), strs(g.DNS6)...); !slices.Equal(dns, tt.dns) && (len(dns) > 0 || len(tt.dns) > 0) {
+				t.Errorf("dns %v, want %v", dns, tt.dns)
+			}
+		})
+	}
+}
+
+func TestAppUIDs(t *testing.T) {
+	tests := []struct {
+		uid  uint32
+		want bool
+	}{
+		{0, false}, {1000, false}, {2000, false}, {9999, false}, {65532, false}, {65534, false},
+		{10000, true}, {19999, true}, {20000, true}, {29999, true}, {30000, false}, {89999, false},
+		{90000, true}, {99999, true}, {100000, false}, {101000, false},
+		{110057, true}, {1010057, true}, {1099001, true}, {9929999, true}, {9930000, false},
+		{10000000, true}, {2147483647, true}, {0xfffffffe, true},
+	}
+	for _, tt := range tests {
+		if got := isAppUID(tt.uid); got != tt.want {
+			t.Errorf("isAppUID(%d) = %t, want %t", tt.uid, got, tt.want)
+		}
+	}
+	rs := appUIDRanges()
+	for i := 1; i < len(rs); i++ {
+		if rs[i][0] <= rs[i-1][1] {
+			t.Fatalf("ranges overlap or are unsorted at %d", i)
+		}
+	}
+}
+
+func TestDecodeGuardConfig(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    []int
+		wantErr bool
+	}{
+		{in: `{"ports":[]}`, want: []int{}},
+		{in: `{"ports":[9000,80,9000]}`, want: []int{80, 9000}},
+		{in: `{"ports":[0]}`, wantErr: true},
+		{in: `{"ports":[65536]}`, wantErr: true},
+		{in: `{"ports":[1],"x":1}`, wantErr: true},
+		{in: `[]`, wantErr: true},
+		{in: `{"ports":[` + strings.Repeat("1,", 64) + `1]}`, wantErr: true},
+	}
+	for _, tt := range tests {
+		c, err := decodeGuardConfig([]byte(tt.in))
+		if tt.wantErr != (err != nil) {
+			t.Errorf("%s: err %v", tt.in, err)
+			continue
+		}
+		if err == nil && !slices.Equal(c.Ports, tt.want) {
+			t.Errorf("%s: ports %v, want %v", tt.in, c.Ports, tt.want)
+		}
+	}
+}
+
+func TestParseResolvConf(t *testing.T) {
+	got := parseResolvConf([]byte("# docker\nnameserver 127.0.0.11\nnameserver 172.18.0.1\noptions ndots:0\nnameserver ::ffff:10.0.0.2\nnameserver bogus\n"))
+	if want := []string{"172.18.0.1", "10.0.0.2"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+type fakeGuard struct {
+	applied []Guard
+	present bool
+	fail    error
+}
+
+func (k *fakeGuard) applyGuard(g Guard) error {
+	k.applied = append(k.applied, g)
+	k.present = k.fail == nil
+	return k.fail
+}
+
+func (k *fakeGuard) guardPresent() (bool, error) { return k.present, nil }
+
+func TestGuardianFollowsStateAndRestores(t *testing.T) {
+	d, _ := newDaemon(t)
+	k := &fakeGuard{}
+	d.g = &guardian{k: k, path: filepath.Join(t.TempDir(), "guard.json"), container: testContainer, cfg: GuardConfig{Ports: []int{}}, logf: t.Logf}
+	d.g.sync(d.state, true)
+	if len(k.applied) != 1 || !slices.Equal(k.applied[0].Ports, []int{5555}) {
+		t.Fatalf("applied %+v", k.applied)
+	}
+	d.reconcile()
+	if len(k.applied) != 1 {
+		t.Fatal("reconcile reapplied an unchanged guard")
+	}
+	k.present = false
+	d.reconcile()
+	if len(k.applied) != 2 {
+		t.Fatal("reconcile did not restore a missing table")
+	}
+	r := call(t, d, `{"id":1,"method":"apply","params":{"routes":[{"id":"pl","tcp":7102}],"uids":{"10057":{"route":"pl"}}}}`)
+	if !r.OK {
+		t.Fatalf("apply: %+v", r.Error)
+	}
+	if last := k.applied[len(k.applied)-1]; !slices.Equal(last.Ports, []int{5555, 7102}) {
+		t.Fatalf("route listener not protected: %v", last.Ports)
+	}
+	r = call(t, d, `{"id":2,"method":"guard.set","params":{"ports":[9000]}}`)
+	if !r.OK {
+		t.Fatalf("guard.set: %+v", r.Error)
+	}
+	var st guardStatus
+	if err := json.Unmarshal(r.Result.(json.RawMessage), &st); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Applied || !slices.Equal(st.Ports, []int{5555, 7102, 9000}) || !slices.Equal(st.ExtraPorts, []int{9000}) || !slices.Equal(st.Interfaces, []string{"eth0", "eth1"}) {
+		t.Fatalf("status %+v", st)
+	}
+	cfg, err := loadGuardConfig(d.g.path)
+	if err != nil || !slices.Equal(cfg.Ports, []int{9000}) {
+		t.Fatalf("persisted %+v, %v", cfg, err)
+	}
+	if r := call(t, d, `{"id":3,"method":"guard.set","params":{"ports":[0]}}`); r.OK || r.Error.Code != "bad_params" {
+		t.Fatalf("bad port accepted: %+v", r)
+	}
+	k.fail = errors.New("no fib")
+	d.g.sync(d.state, true)
+	if r := call(t, d, `{"id":4,"method":"guard"}`); !r.OK || !strings.Contains(string(r.Result.(json.RawMessage)), `"applied":false`) {
+		t.Fatalf("failure not reported: %+v", r)
+	}
+}
+
+func FuzzDecodeContainer(f *testing.F) {
+	b, _ := json.Marshal(testContainer)
+	f.Add(b)
+	f.Add([]byte(`{"interfaces":[{"name":"eth0","prefixes":["::/0"]}]}`))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		c, err := decodeContainer(b)
+		if err != nil {
+			return
+		}
+		g, err := buildGuard(c, GuardConfig{}, State{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(g.Text(), "table inet popcan_guard") {
+			t.Fatal("no table")
+		}
+	})
+}

@@ -7,9 +7,13 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
 
 ## Transport
 
-- Abstract unix socket `@popcan.device` inside Android. From the host:
-  `adb forward tcp:7100 localabstract:popcan.device`, then TCP to
-  `127.0.0.1:7100`. Holtdroid's agent can reach it the same way.
+- Abstract unix socket `@popcan.device` inside Android's network
+  namespace. Popcan's server reaches it, and every other socket in this
+  document, from a sidecar container that shares that namespace (Docker
+  `--network container:<android>`) and runs as uid 0: abstract sockets
+  belong to the network namespace, so a plain `connect()` works and no adb
+  is involved. For debugging, `adb forward tcp:7100
+  localabstract:popcan.device` and TCP to `127.0.0.1:7100` work too.
 - Only peers whose uid is root (0), shell (2000) or system (1000) are
   accepted; any other app's connection is closed at once. adbd's forward
   connects as shell. This is the channel's authentication (RULES SEC-7):
@@ -22,12 +26,56 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays"],
+ "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36}}}
 ```
 
-A client checks `protocol` and `version` before sending anything. A
-compatible change adds methods, fields or features and keeps `version`; an
-incompatible one raises it.
+- `protocol` is always `popcan.device`; `version` is the protocol version, an
+  integer (1).
+- `features` names what this device offers; `nfc` appears only when the
+  image was built with NFC. The methods, events and sockets of each feature
+  are listed with it below.
+- `image.version` is the image the device runs: `16-<commit sha>` for the
+  published images, `dev` for a local build (`POPCAN_VERSION` build
+  argument). `image.android` and `image.sdk` are Android's release and API
+  level. They are for display and bug reports; a client never decides what
+  to call from them.
+
+A client checks `protocol` and `version` before sending anything (see
+[Versioning](#versioning)).
+
+## Versioning
+
+The protocol version changes only for an incompatible change; everything
+else is a new feature flag.
+
+- **New feature flag, same `version`:** a new method, event or socket; a new
+  optional parameter whose default keeps the old behaviour; a new field in a
+  result or event; a new value of a field this document marks as open (an
+  error code, a `kind`, a `reason`). Each addition names the feature that
+  brings it, and a feature, once shipped, keeps its name and meaning for the
+  rest of that version.
+- **New `version`:** removing or renaming a method, event, field, socket or
+  feature; changing a field's type, unit or meaning; making an optional
+  parameter required or changing its default; a different framing,
+  transport or peer rule; a different error code for a failure that already
+  had one.
+- **Clients** ignore fields and events they don't know, use a method only
+  when its feature is in `hello`, and refuse a `version` they don't support
+  (close the connection without sending anything, report the device as
+  incompatible). A device answers one `version`; there is no negotiation.
+- **Devices** never send a field or event of a feature they don't list.
+
+Features and what they bring, beyond the methods named after them:
+
+| Feature | Brings |
+|---|---|
+| `clipboard` | `clipboard.*`, event `clipboard.changed` |
+| `isolation` | `net.isolation.*`; app uids can't reach adbd, the listener ports or the container's network ([App isolation](#app-isolation)) |
+| `screenshots` | `display.screenshot` of display 0, `format`, `quality` and `maxSide` |
+| `launchUri` | `display.launch` with `uri`, `action` and `type` |
+| `uiWatchDisplays` | `ui.watch {display}` and `ui.changed` coalesced per display |
 
 ## Requests and replies
 
@@ -97,11 +145,12 @@ may change.
 | `display.list` | | `{displays:[Display]}`: every display, Popcan's and Android's (0 is the main screen) |
 | `display.remove` | `{id}` | removes a Popcan display; its Chromium window is closed and its activities are destroyed |
 | `display.launch` | `{display, package, activity?, newTask?=false, url?}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere. For `org.chromium.chrome` it opens the display's Chromium window (see `browser.open`) at `url` |
+| `display.launch` | `{display, uri, action?="android.intent.action.VIEW", type?, package?, newTask?=false}` | `{component, chooser}` (or `browser.open`'s result plus `component`): an intent with `action`, `uri` as its data (and MIME `type`) started on the display, as a link or a calendar entry is opened (`content://com.android.calendar/events/<id>`, `geo:`, `market:`, `mailto:`). A `http` or `https` VIEW without another `package` opens the display's Chromium window like `browser.open`; anything else starts the activity Android resolves, limited to `package` if given: `not_found` when none handles it, `chooser:true` when Android shows its chooser on that display. Feature `launchUri` |
 | `browser.open` | `{display?=0, url?="about:blank", newWindow?=false}` | `{display, taskId, created}`: the URL in that display's Chromium window, created if the display has none |
 | `browser.close` | `{display?=0}` | closes that display's Chromium window |
 | `browser.list` | | `{windows:[{display, taskId, routed}]}`: every Chromium window; `routed` for the one Popcan opened for its display |
 | `tasks.list` | `{display?}` | `{tasks:[{taskId, display, package?, component?, top?}]}`: running tasks and the display each is on |
-| `display.screenshot` | `{id, maxSize?}` | `{id, width, height, png}`: the last frame of a Popcan display, base64 |
+| `display.screenshot` | `{id, format?="png"\|"jpeg", quality?=80, maxSide?}` | `{id, width, height, format, png\|jpeg}`: the screen of display 0 or the last frame of a Popcan display, base64 under the key named by `format`; `quality` (1 to 100) is JPEG's, `maxSide` (or `maxSize`, as in `ui.capture`; at most 4096) scales the longer side down. `unsupported` for Android's other displays. Feature `screenshots` for display 0 and the options |
 | `camera.image` | `{camera?="both"\|"back"\|"front", data}` | `{width, height}`: a still picture (JPEG, PNG, WebP; base64, up to 16 MiB) the camera shows while no stream feeds it |
 | `camera.clear` | `{camera?="both"}` | removes the still picture; without a stream the camera shows color bars |
 | `camera.status` | | `{cameras:[{camera, open, width?, height?, fps?, source:"stream"\|"image"\|"none"}]}` |
@@ -131,7 +180,7 @@ may change.
 | `ui.act` | `(Selector \| {ref}) & {action?="click", value?, timeoutMs?=5000}` | `{ref, via:"accessibility"\|"tap"}` |
 | `ui.wait` | `Selector & {gone?=false, timeoutMs?=5000}` | `{match?}` |
 | `ui.scrollTo` | `Selector & {container?, maxScrolls?=20}` | `{match, scrolls}` |
-| `ui.watch` | `{on?=true}` | `{watching}`: `ui.changed` events while on |
+| `ui.watch` | `{on?=true, display?}` | `{watching, displays?}`: `ui.changed` events while on. Without `display` it watches every display (or stops); with it, it adds or removes that display (`displays` lists them), and removing one while every display is watched is `bad_params`. Global, not per connection. `display`: feature `uiWatchDisplays` |
 | `ui.capture` | `(Selector \| {ref}) & {pad?=0, maxSize?, timeoutMs?=5000}` | `{ref, display, bounds, width, height, png}`: the screen cropped to the element (base64 PNG) |
 | `ui.views` | | `{text}`: the focused activity's View hierarchy (`dumpsys activity top`) |
 | `input.tap` | `{display?=0, x, y, ms?=50, wait?=true}` | |
@@ -158,6 +207,11 @@ may change.
 | `signatures.set` | `{enabled, packages?:[package]}` | `SignatureState`: turns the signature override on (granting it to `packages`) or off (revoking every grant) |
 | `signatures.grant` | `{package}` | `SignatureState` |
 | `signatures.revoke` | `{package}` | `SignatureState` |
+| `clipboard.get` | | `Clip` |
+| `clipboard.set` | `{text, html?, label?="Popcan", sensitive?=false}` | `Clip`: replaces the primary clip; `text` and `html` at most 131072 characters each |
+| `clipboard.clear` | | `{empty:true}` |
+| `net.isolation.state` | | `Isolation`; `helper_unavailable` while popcan-net is down |
+| `net.isolation.set` | `{ports:[port]}` | `Isolation`: replaces the extra ports app uids may not reach on the device's own addresses (at most 64), kept across boots |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -196,7 +250,9 @@ as the current input method; otherwise they fail with `no_editor`.
 | `nfc.removed` | `{id, kind, reason:"portal"\|"replaced"\|"timeout"\|"hal"}` |
 | `nfc.apdu` | `{id, seq, data}`: a command APDU for the card; answer with `nfc.respond` |
 | `nfc.tag.written` | `{id, ndef, records}`: an app wrote the tag's NDEF message |
-| `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: at most one per 300 ms, while `ui.watch` is on |
+| `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: per display at most one per 300 ms, sent 300 ms after the first change it covers (a `window` change wins over `content` ones), while `ui.watch` covers that display |
+| `browser.opened` | `{display, taskId, created, url, from?}`: a link was routed to a display's Chromium window ([Browser per display](#browser-per-display)); `url` and `from` come from the app and are untrusted |
+| `clipboard.changed` | `Clip`: the primary clip changed, from an app or from `clipboard.set` |
 | `packages.progress` | `{id, stage:"inspecting"\|"writing"\|"committing"\|"obb", bytes?, total?}`: at most two a second while writing |
 | `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}`; for `target:"system"` also `{target, systemId, rebootRequired}` |
 | `signatures.changed` | `SignatureState`, after any change, including a chosen package installed again and re-granted |
@@ -363,9 +419,16 @@ Displays are trusted and own their content: nothing mirrors onto them and
 the main screen's apps stay where they are. `decorations` adds the system
 bars and lets the home app show on the display. Displays live as long as
 the system app; after a restart of it (or of the device) they are gone and
-`display.list` shows only Android's. `display.screenshot` reads frames the
-system app receives itself; the main screen and Android's own displays are
-captured through scrcpy or `screencap` as before.
+`display.list` shows only Android's. Each display created gets a new name
+(`popcan-<n>`, counting from 1 since the system app started), so a name is
+never reused for another display while the system app runs.
+`display.screenshot` reads frames the system app receives itself for Popcan
+displays; display 0 is captured through the UI tree's `UiAutomation` client
+(`takeScreenshot()`), which connects it as any `ui.*` call does (see
+[UI tree](#ui-tree)), so for the next 15 seconds Android reports an
+accessibility client to apps that ask. Prefer JPEG with `maxSide` for
+frequent screenshots: a 1080×2400 PNG is several MB of base64 on a JSON
+connection whose replies come in order.
 
 Coordinates are pixels of the display. Each display has its own input
 queue: gestures on one display run in order, gestures on different displays
@@ -561,7 +624,7 @@ routed link; `url` is the app's and untrusted.
 
 ## Network routes
 
-Any app can be sent through a route, a set of listener ports on the device's loopback that a sidecar sharing the container's network namespace provides (holtdroid's sing-box, a VPN client), or through a MITM listener, while every other app stays direct. Nothing changes in Android's view of the network: no VPN, no new interface. The root helper `popcan-net` ([cmd/popcan-net](../cmd/popcan-net/README.md)) keys kernel rules on the socket's uid; the system app turns packages into uids and tells it.
+Any app can be sent through a route, a set of listener ports on the device's loopback that a sidecar sharing the container's network namespace provides (a proxy such as sing-box, a VPN client), or through a MITM listener, while every other app stays direct. Nothing changes in Android's view of the network: no VPN, no new interface. The root helper `popcan-net` ([cmd/popcan-net](../cmd/popcan-net/README.md)) keys kernel rules on the socket's uid; the system app turns packages into uids and tells it.
 
 `Route`: `{id, tcp, udp?, dns?, proxy?}`
 
@@ -597,6 +660,18 @@ A choice is `{route, mitm}` per uid, not per package: apps sharing a uid (`share
 `net.owner` answers which app owns a connection a listener accepted: `src`/`srcPort` is the peer the listener sees (the app's socket), `dst`/`dstPort` the original destination, all IP literals. It calls `ConnectivityManager.getConnectionOwnerUid` (a netlink sock_diag lookup; the app holds `NETWORK_STACK`) and returns `not_found` when the socket is gone or in TIME_WAIT, so look it up right after accept. `route` and `mitm` are the uid's current choice; a uid below 10000 is `direct`. A listener in the same network namespace can do the sock_diag lookup itself and map uids to packages from `net.uids` and its events, without a call per connection.
 
 `popcan-net`'s own socket, `@popcan.net`, is internal: only root and the system app may connect.
+
+## App isolation
+
+Apps must not reach what only the portal should: root adbd, the sidecars' listeners and the container's own network. From before Android starts, popcan-net's table `inet popcan_guard` rejects (TCP reset, ICMP unreachable otherwise) connections from every app uid (apps, SDK sandboxes and isolated processes, of every user and work profile) to:
+
+- port 5555 (adbd) and every listener port popcan-net knows (each route's `tcp`, `udp` and `dns`, the MITM port) on any of the device's own addresses, loopback included;
+- the extra ports set with `net.isolation.set`, such as a sidecar's API port, on the same addresses;
+- anything through the interfaces the container runtime created (`eth0`) and anything in their subnets, except DNS (port 53) to the runtime's resolvers there.
+
+Root, system, shell and the sidecars are not app uids and reach everything. Apps keep the internet through Wi-Fi (or `eth1`) and any loopback port not in the list. adbd also wants an authorized key (`ro.adb.secure=1`), so even a process that got past the table would need the key.
+
+`Isolation`: `{applied, error?, ports, extraPorts, interfaces, subnets, dns}`. `ports` is every port protected now, `extraPorts` those from `net.isolation.set`, `interfaces`, `subnets` and `dns` the container network as recorded at boot. `applied:false` with `error` means the kernel refused the last rebuild; the previous table stays in place, and popcan-init stops the container if the first one fails, so the device never runs apps without it.
 
 ## UI tree
 
@@ -782,3 +857,12 @@ Some apps (service frameworks that stand in for another vendor's, typically inst
 `signatures.set {enabled:true, packages}` sets the flag and grants the permission to each listed app, after checking that it is installed (`not_found`), requests the permission and declares the meta-data (`bad_params`, before any change); `unsupported` if the image has no override. Granted apps are remembered and granted again when they are reinstalled. `signatures.grant` and `signatures.revoke` change one app while the override is on. `signatures.set {enabled:false}` revokes every grant and clears the flag. Turning it on or off takes effect at the next boot (restart the container); grants and revokes act at once, but apps that cached package information may need a force-stop.
 
 `SignatureState`: `{available, enabled, active, restartRequired, packages:[{package, requested, declared, granted, chosen, installed?}]}`. `enabled` is the flag, `active` whether this boot runs the override, `restartRequired` when they differ. `packages` lists apps that request the permission or declare the meta-data, plus chosen ones (`installed:false` once removed).
+
+## Clipboard
+
+The primary clip, read and written by the system app with no app in the foreground (it holds `READ_CLIPBOARD_IN_BACKGROUND` through the platform signature and is the default input method, the two ways Android lets an app read the clipboard in the background).
+
+`Clip`: `{empty, mimeTypes?, label?, sensitive?, text?, html?, uri?, truncated?, items?, source?:"device"|"set"}`. `text` and `html` are the first item's, cut at 131072 characters (`truncated`); `items` counts the items when there are several; `sensitive` is Android's `EXTRA_IS_SENSITIVE` (passwords from a password manager). `source` is `set` for the clip `clipboard.set` wrote in the last 5 s, `device` otherwise. Clip contents come from apps and are untrusted.
+
+`clipboard.changed` fires on every change of the primary clip, the portal's own included (`source:"set"`); an identical clip within 5 s is reported once.
+

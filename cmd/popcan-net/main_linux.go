@@ -72,14 +72,34 @@ func main() {
 	socket := flag.String("socket", "popcan.net", "abstract socket name")
 	packages := flag.String("packages", "/data/system/packages.list", "package list naming the system app's uid")
 	interval := flag.Duration("interval", 2*time.Second, "how often rules netd flushed are restored")
+	guardOnly := flag.Bool("guard", false, "record the container's network, apply the app guard and exit (popcan-init, before Android)")
+	guardConfig := flag.String("guard-config", "/data/vendor/popcan-net/guard.json", "extra ports the guard protects, kept across boots")
+	containerPath := flag.String("container", "/dev/.popcan-guard.json", "the container's network as recorded before Android started")
+	resolvConf := flag.String("resolv", "/etc/resolv.conf", "the container runtime's resolver list")
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("popcan-net: ")
+	if *guardOnly {
+		if err := guardOnce(*containerPath, *resolvConf, *guardConfig, *statePath); err != nil {
+			log.Fatalf("guard: %v", err)
+		}
+		return
+	}
 
 	d := &daemon{k: linuxKernel{}, path: *statePath, logf: log.Printf}
 	d.caps = probe()
 	log.Printf("available: redirect=%t tproxy=%t ipv6=%t", d.caps.Redirect, d.caps.TProxy, d.caps.IPv6)
 	d.load()
+	d.g = &guardian{k: linuxGuard{}, path: *guardConfig, container: loadContainer(*containerPath, *resolvConf, log.Printf), logf: log.Printf}
+	if cfg, err := loadGuardConfig(*guardConfig); err != nil {
+		log.Printf("guard: ignoring %s: %v", *guardConfig, err)
+		d.g.cfg = GuardConfig{Ports: []int{}}
+	} else {
+		d.g.cfg = cfg
+	}
+	d.mu.Lock()
+	d.g.sync(d.state, true)
+	d.mu.Unlock()
 
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: "@" + *socket, Net: "unix"})
 	if err != nil {

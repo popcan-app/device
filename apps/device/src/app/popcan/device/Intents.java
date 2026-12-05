@@ -1,0 +1,44 @@
+package app.popcan.device;
+
+import android.app.ActivityOptions;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.net.Uri;
+import java.util.Locale;
+import org.json.JSONObject;
+
+final class Intents {
+    private Intents() {}
+
+    static JSONObject view(Context c, int display, JSONObject p) throws Exception {
+        String uri = Limits.text(p, "uri");
+        Uri u = Uri.parse(uri);
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+        if (scheme.isEmpty()) throw new Server.Failure("bad_params", "uri needs a scheme");
+        String action = p.has("action") ? Limits.id(p, "action") : Intent.ACTION_VIEW;
+        Intent i = new Intent(action);
+        if (p.has("type")) i.setDataAndType(u, Limits.id(p, "type"));
+        else i.setData(u);
+        if (p.has("package")) i.setPackage(Limits.id(p, "package"));
+        boolean web = scheme.equals("http") || scheme.equals("https");
+        if (web && action.equals(Intent.ACTION_VIEW) && (!p.has("package") || Browser.CHROMIUM.equals(i.getPackage()))) {
+            JSONObject r = Browser.open(c, display, new Intent(Intent.ACTION_VIEW, u), null, p.optBoolean("newTask"));
+            return r.put("component", Browser.WINDOW.flattenToShortString());
+        }
+        ResolveInfo r = c.getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+        if (r == null || r.activityInfo == null) throw new Server.Failure("not_found", "no activity handles " + action + " for " + scheme + ":");
+        ComponentName target = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (p.optBoolean("newTask")) i.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
+        Browser.sawApp(r.activityInfo.packageName, display);
+        try {
+            c.startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle());
+        } catch (RuntimeException e) {
+            throw new Server.Failure("rejected", e.toString());
+        }
+        return new JSONObject().put("component", target.flattenToShortString()).put("chooser", "android".equals(target.getPackageName()));
+    }
+}
