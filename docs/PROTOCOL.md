@@ -36,7 +36,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026}}
 ```
 
@@ -96,6 +96,9 @@ Features and what they bring, beyond the methods named after them:
 | `mitmWindows` | `net.mitm.window`, `decrypt` and `mitmUntil` in `net.apps.set`, the decryption fields of `NetState` and `net.owner` ([Decryption windows](#decryption-windows)) |
 | `caCerts` | `ca.*` ([Runtime CAs](#runtime-cas)) |
 | `web` | `web.*`, events `web.evaluated` and `web.evalPolicy` ([Web content](#web-content)) |
+| `peerUid` | `uid` in `hello`, to pin the server of every socket ([Transport](#transport)) |
+| `isolationSubnets` | `subnets` in `net.isolation.set`, `extraSubnets` in `Isolation`, `169.254.0.0/16` guarded ([App isolation](#app-isolation)) |
+| `browserClosed` | event `browser.closed` ([Browser per display](#browser-per-display)) |
 
 ## Requests and replies
 
