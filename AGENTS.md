@@ -17,10 +17,11 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `internal/peer`: the SO_PEERCRED check helpers use to admit only root and the system app
 - `apps/device`: the Popcan system app `app.popcan.device` (Java, built with the SDK's `javac`, `d8` and `aapt2` by `apps/build.sh`); host tests of its plain-Java parts in `apps/device/test` run in the image build
 - `apps/device/res-translations`: the system app's strings vendored from popcan-app/translations by `make translations` (`scripts/translations.sh`); never edited by hand, `make check` verifies them
-- `apps/probe`: a test app with a text field, a `BiometricPrompt` and a WebView activity, built as the `probe` target, never shipped
+- `apps/probe`: a test app with a text field, a `BiometricPrompt`, a WebView activity and a contacts reader (`--es contacts <query>`), built as the `probe` target, never shipped
 - `apps/fixtures`: test packages for the installer (split bundles in every format, packages the device must refuse), built as the `fixtures` target, never shipped
 - `build/biometrics`: fake AIDL fingerprint and face HALs (C++, NDK)
 - `build/camera`, `build/kernel-compat`, `build/caps`, `build/netd`, `build/servicemanager`: patches inherited from the redroid-derived base the repository started from
+- `build/contacts`: the ContactsProvider rewrite that filters what each app reads (`PopcanVisibility`, DECISIONS 90)
 - `build/rro`, `build/sysconfig`, `build/permissions`: static overlays, package allowlists, privileged permissions
 - `build/prune/prune.sh`: the system apps removed before `FROM scratch`
 - `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards

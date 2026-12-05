@@ -144,6 +144,99 @@ public class MainActivity extends Activity {
         }
         String passkey = getIntent().getStringExtra("passkey");
         if (passkey != null) passkey(passkey, getIntent().getStringExtra("rp"));
+        if (getIntent().hasExtra("contacts")) {
+            android.content.Intent in = getIntent();
+            new Thread(() -> contacts(in.getStringExtra("contacts"), in.getStringExtra("number"), in.getStringExtra("lookup"), in.getStringExtra("cid"))).start();
+        }
+    }
+
+    private void contacts(String q, String number, String lookup, String cid) {
+        android.net.Uri c = android.provider.ContactsContract.AUTHORITY_URI;
+        String term = android.net.Uri.encode(q == null || q.isEmpty() ? "a" : q);
+        java.util.List<String[]> uris = new java.util.ArrayList<>();
+        uris.add(new String[] {"contacts", "content://com.android.contacts/contacts", "display_name"});
+        uris.add(new String[] {"raw", "content://com.android.contacts/raw_contacts", "display_name"});
+        uris.add(new String[] {"data", "content://com.android.contacts/data", "data1"});
+        uris.add(new String[] {"phones", "content://com.android.contacts/data/phones", "data1"});
+        uris.add(new String[] {"emails", "content://com.android.contacts/data/emails", "data1"});
+        uris.add(new String[] {"entities", "content://com.android.contacts/raw_contact_entities", "data1"});
+        uris.add(new String[] {"filter", "content://com.android.contacts/contacts/filter/" + term, "display_name"});
+        uris.add(new String[] {"phonefilter", "content://com.android.contacts/data/phones/filter/" + term, "display_name"});
+        uris.add(new String[] {"emailfilter", "content://com.android.contacts/data/emails/filter/" + term, "display_name"});
+        uris.add(new String[] {"strequent", "content://com.android.contacts/contacts/strequent", "display_name"});
+        uris.add(new String[] {"suggest", "content://com.android.contacts/search_suggest_query/" + term, "suggest_text_1"});
+        uris.add(new String[] {"groups", "content://com.android.contacts/groups_summary", "summ_count"});
+        uris.add(new String[] {"people", "content://contacts/people", "name"});
+        uris.add(new String[] {"legacyphones", "content://contacts/phones", "number"});
+        if (number != null) uris.add(new String[] {"phonelookup", "content://com.android.contacts/phone_lookup/" + android.net.Uri.encode(number), "display_name"});
+        if (number != null) uris.add(new String[] {"enterpriselookup", "content://com.android.contacts/phone_lookup_enterprise/" + android.net.Uri.encode(number), "display_name"});
+        if (cid != null) uris.add(new String[] {"byid", "content://com.android.contacts/contacts/" + cid, "display_name"});
+        if (cid != null) uris.add(new String[] {"entity", "content://com.android.contacts/contacts/" + cid + "/entities", "data1"});
+        if (lookup != null) uris.add(new String[] {"bylookup", "content://com.android.contacts/contacts/lookup/" + lookup, "display_name"});
+        for (String[] u : uris) {
+            StringBuilder sb = new StringBuilder("contacts " + u[0]);
+            try (android.database.Cursor cur = getContentResolver().query(android.net.Uri.parse(u[1]), null, null, null, null)) {
+                if (cur == null) {
+                    sb.append(" null");
+                } else {
+                    sb.append(" n=").append(cur.getCount());
+                    int i = cur.getColumnIndex(u[2]);
+                    java.util.TreeSet<String> vals = new java.util.TreeSet<>();
+                    while (i >= 0 && cur.moveToNext()) vals.add(String.valueOf(cur.getString(i)));
+                    sb.append(" ").append(String.join("|", vals));
+                }
+            } catch (Exception e) {
+                sb.append(" error ").append(e);
+            }
+            log(sb.toString());
+        }
+        if (lookup != null) vcard("vcard", android.net.Uri.withAppendedPath(android.provider.ContactsContract.Contacts.CONTENT_VCARD_URI, lookup));
+        vcard("multivcard", android.net.Uri.withAppendedPath(android.provider.ContactsContract.Contacts.CONTENT_MULTI_VCARD_URI, android.net.Uri.encode(lookup == null ? "x" : lookup)));
+        if (cid != null) vcard("photo", android.net.Uri.parse("content://com.android.contacts/contacts/" + cid + "/photo"));
+        appsearch(q == null || q.isEmpty() ? "a" : q);
+        log("contacts done");
+    }
+
+    private void appsearch(String q) {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Executor ex = Runnable::run;
+        getSystemService(android.app.appsearch.AppSearchManager.class).createGlobalSearchSession(ex, r -> {
+            if (!r.isSuccess()) {
+                log("contacts appsearch error " + r.getErrorMessage());
+                done.countDown();
+                return;
+            }
+            android.app.appsearch.SearchResults res = r.getResultValue().search(q, new android.app.appsearch.SearchSpec.Builder().setResultCountPerPage(50).build());
+            res.getNextPage(ex, page -> {
+                StringBuilder sb = new StringBuilder("contacts appsearch");
+                if (!page.isSuccess()) {
+                    sb.append(" error ").append(page.getErrorMessage());
+                } else {
+                    sb.append(" n=").append(page.getResultValue().size());
+                    for (android.app.appsearch.SearchResult x : page.getResultValue()) {
+                        android.app.appsearch.GenericDocument d = x.getGenericDocument();
+                        sb.append(" ").append(x.getPackageName()).append("/").append(d.getSchemaType()).append(":").append(d.getPropertyString("name"));
+                    }
+                }
+                log(sb.toString());
+                done.countDown();
+            });
+        });
+        try {
+            done.await(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    private void vcard(String label, android.net.Uri u) {
+        try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+            String body = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            StringBuilder names = new StringBuilder();
+            for (String line : body.split("\r?\n")) if (line.startsWith("FN")) names.append(line.substring(line.indexOf(':') + 1)).append('|');
+            log("contacts " + label + " bytes=" + body.length() + " " + names);
+        } catch (Exception e) {
+            log("contacts " + label + " error " + e.getClass().getSimpleName());
+        }
     }
 
     private void camera(String facing) {

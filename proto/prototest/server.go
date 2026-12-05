@@ -51,6 +51,7 @@ type State struct {
 	Files         map[string][]byte
 	Logs          []proto.LogEntry
 	Clip          proto.Clip
+	Visibility    []proto.ContactsVisibilityRule
 	Device        proto.DeviceState
 	Screen        []byte
 	ReadyWait     time.Duration
@@ -984,6 +985,39 @@ func (s *Server) builtin() {
 		c.After(func() { s.Emit(proto.EventClipboardChanged, clip) })
 		return clip, nil
 	}
+	h["contacts.visibility.set"] = func(c *Call) (any, error) {
+		var p proto.ContactsVisibility
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		if p.Package == "" || !strings.Contains(p.Package, ".") {
+			return nil, &proto.Error{Code: proto.CodeBadParams}
+		}
+		rule := proto.ContactsVisibilityRule{Package: p.Package, Mode: p.Mode, Installed: true}
+		switch p.Mode {
+		case proto.VisibilityAll, proto.VisibilityNone:
+			if len(p.Contacts) > 0 || len(p.Groups) > 0 {
+				return nil, &proto.Error{Code: proto.CodeBadParams}
+			}
+		case proto.VisibilitySome:
+			rule.Contacts, rule.Groups = or3(p.Contacts), or3(p.Groups)
+		default:
+			return nil, &proto.Error{Code: proto.CodeBadParams}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.st.Visibility = slices.DeleteFunc(s.st.Visibility, func(r proto.ContactsVisibilityRule) bool { return r.Package == p.Package })
+		if p.Mode != proto.VisibilityAll {
+			s.st.Visibility = append(s.st.Visibility, rule)
+			sort.Slice(s.st.Visibility, func(i, j int) bool { return s.st.Visibility[i].Package < s.st.Visibility[j].Package })
+		}
+		return rule, nil
+	}
+	h["contacts.visibility.list"] = func(*Call) (any, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return proto.ContactsVisibilityList{Apps: append([]proto.ContactsVisibilityRule{}, s.st.Visibility...), Ready: true}, nil
+	}
 	h["files.list"] = func(c *Call) (any, error) {
 		var p proto.FilesList
 		if err := c.Decode(&p); err != nil {
@@ -1260,6 +1294,13 @@ func or(v, d int) int {
 func or2(v, d string) string {
 	if v == "" {
 		return d
+	}
+	return v
+}
+
+func or3(v []string) []string {
+	if v == nil {
+		return []string{}
 	}
 	return v
 }
