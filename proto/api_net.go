@@ -139,17 +139,19 @@ type MitmWindowOpen struct {
 }
 
 type Isolation struct {
-	Applied    bool     `json:"applied"`
-	Error      string   `json:"error,omitempty"`
-	Ports      []int    `json:"ports"`
-	ExtraPorts []int    `json:"extraPorts"`
-	Interfaces []string `json:"interfaces"`
-	Subnets    []string `json:"subnets"`
-	DNS        []string `json:"dns"`
+	Applied      bool     `json:"applied"`
+	Error        string   `json:"error,omitempty"`
+	Ports        []int    `json:"ports"`
+	ExtraPorts   []int    `json:"extraPorts"`
+	ExtraSubnets []string `json:"extraSubnets,omitempty"`
+	Interfaces   []string `json:"interfaces"`
+	Subnets      []string `json:"subnets"`
+	DNS          []string `json:"dns"`
 }
 
 type IsolationSet struct {
-	Ports []int `json:"ports"`
+	Ports   []int    `json:"ports"`
+	Subnets []string `json:"subnets,omitempty"`
 }
 
 type CaCert struct {
