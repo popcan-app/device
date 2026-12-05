@@ -76,7 +76,6 @@ final class Server {
                     continue;
                 }
                 Client c = new Client(s);
-                clients.add(c);
                 Thread t = new Thread(c::run, "popcan-client");
                 t.setDaemon(true);
                 t.start();
@@ -123,11 +122,15 @@ final class Server {
                 hello.put("image", Version.describe());
                 hello.put("uid", Process.myUid());
                 Ops.features(hello.getJSONArray("features"));
-                hello.getJSONArray("features").put("web").put("peerUid").put("isolationSubnets").put("browserClosed");
+                hello.getJSONArray("features").put("web").put("peerUid").put("isolationSubnets").put("browserClosed").put("ready");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
-                send(msg);
+                synchronized (Ready.class) {
+                    hello.put("ready", Ready.get());
+                    send(msg);
+                    clients.add(this);
+                }
                 BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
                 String line;
                 while ((line = in.readLine()) != null) {
@@ -157,6 +160,7 @@ final class Server {
             if (params == null) params = new JSONObject();
             Handler h = handler(method);
             if (h == null) throw new Failure("unknown_method", method);
+            if (Ready.gated(method)) Ready.await();
             JSONObject result = h.handle(params);
             res.put("ok", true);
             res.put("result", result == null ? new JSONObject() : result);

@@ -87,6 +87,32 @@ func (c *Client) Hello() Hello {
 	return c.hello
 }
 
+func (c *Client) WaitReady(ctx context.Context) error {
+	sub := c.Subscribe(1, EventDeviceReady)
+	defer sub.Close()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		h := c.Hello()
+		if !h.Has(FeatureReady) || h.Ready {
+			return nil
+		}
+		if st, err := c.DeviceState(ctx); err == nil && st.Ready {
+			return nil
+		}
+		select {
+		case _, ok := <-sub.C:
+			if !ok {
+				return ErrClosed
+			}
+			return nil
+		case <-tick.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 func (c *Client) Subscribe(buffer int, names ...string) *Subscription {
 	return c.hub.Subscribe(buffer, names...)
 }
