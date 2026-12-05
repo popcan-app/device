@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,55 +9,30 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/popcan-app/device/proto"
 )
 
-type header struct {
-	OK    bool `json:"ok"`
-	Error *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-}
-
-func readHeader(r *bufio.Reader) ([]byte, error) {
-	line, err := r.ReadBytes('\n')
-	if err != nil {
-		return nil, fmt.Errorf("no reply: %w", err)
-	}
-	var h header
-	if err := json.Unmarshal(line, &h); err != nil {
-		return nil, fmt.Errorf("bad reply %q", line)
-	}
-	if !h.OK {
-		if h.Error != nil {
-			return line, fmt.Errorf("%s: %s", h.Error.Code, h.Error.Message)
+func deviceErr(err error) error {
+	if e, ok := errors.AsType[*proto.Error](err); ok {
+		if e.Message != "" {
+			return fmt.Errorf("%s: %s", e.Code, e.Message)
 		}
-		return line, errors.New("refused")
+		return errors.New(e.Code)
 	}
-	return line, nil
+	return err
 }
 
-func open(addr string, req any) (net.Conn, *bufio.Reader, []byte, error) {
-	conn, err := dial(addr)
+func printJSON(v any) error {
+	b, err := json.Marshal(v)
 	if err != nil {
-		return nil, nil, nil, err
+		return err
 	}
-	b, _ := json.Marshal(req)
-	if _, err := conn.Write(append(b, '\n')); err != nil {
-		conn.Close()
-		return nil, nil, nil, err
-	}
-	r := bufio.NewReaderSize(conn, 1<<16)
-	line, err := readHeader(r)
-	if err != nil {
-		conn.Close()
-		return nil, nil, nil, err
-	}
-	return conn, r, line, nil
+	fmt.Println(string(b))
+	return nil
 }
 
 func screen(addr string, args []string) error {
@@ -74,30 +49,33 @@ func screen(addr string, args []string) error {
 	if fs.NArg() != 1 {
 		return errors.New("screen needs an output file")
 	}
-	conn, r, line, err := open(addr, map[string]any{"display": *display, "maxSize": *maxSize, "bitRate": *bitRate, "maxFps": *maxFps})
+	ctx, cancel := context.WithTimeout(context.Background(), *duration)
+	defer cancel()
+	st, err := proto.OpenScreen(ctx, dialer(addr), proto.ScreenRequest{Display: *display, MaxSize: *maxSize, BitRate: *bitRate, MaxFps: *maxFps})
 	if err != nil {
-		return err
+		return deviceErr(err)
 	}
-	defer conn.Close()
-	fmt.Fprint(os.Stderr, string(line))
+	defer st.Close()
+	b, _ := json.Marshal(st.Header)
+	fmt.Fprintln(os.Stderr, string(b))
 	f, err := os.Create(fs.Arg(0))
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	_ = conn.SetReadDeadline(time.Now().Add(*duration))
 	if *every > 0 {
 		go func() {
-			for range time.Tick(*every) {
-				if _, err := conn.Write([]byte("{\"keyframe\":true}\n")); err != nil {
+			t := time.NewTicker(*every)
+			defer t.Stop()
+			for range t.C {
+				if st.Keyframe() != nil {
 					return
 				}
 			}
 		}()
 	}
-	n, err := io.Copy(f, r)
-	var ne net.Error
-	if errors.As(err, &ne) && ne.Timeout() {
+	n, err := io.Copy(f, st)
+	if ctx.Err() != nil {
 		err = nil
 	}
 	fmt.Fprintf(os.Stderr, "%d bytes\n", n)
@@ -108,27 +86,22 @@ func pull(addr string, args []string) error {
 	if len(args) != 2 {
 		return errors.New("pull needs a device path and a local file")
 	}
-	conn, r, line, err := open(addr, map[string]any{"op": "read", "path": args[0]})
+	r, err := proto.ReadFile(context.Background(), dialer(addr), proto.FileRead{Path: args[0]})
 	if err != nil {
-		return err
+		return deviceErr(err)
 	}
-	defer conn.Close()
-	var h struct {
-		Size int64 `json:"size"`
-	}
-	_ = json.Unmarshal(line, &h)
+	defer r.Close()
 	f, err := os.Create(args[1])
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	sum := sha256.New()
-	n, err := io.CopyN(io.MultiWriter(f, sum), r, h.Size)
+	n, err := io.Copy(io.MultiWriter(f, sum), r)
 	if err != nil {
-		return fmt.Errorf("after %d of %d bytes: %w", n, h.Size, err)
+		return fmt.Errorf("after %d of %d bytes: %w", n, r.Header.Size, err)
 	}
-	fmt.Printf("{\"size\":%d,\"sha256\":%q}\n", n, hex.EncodeToString(sum.Sum(nil)))
-	return nil
+	return printJSON(map[string]any{"size": n, "sha256": hex.EncodeToString(sum.Sum(nil))})
 }
 
 func push(addr string, args []string) error {
@@ -144,20 +117,11 @@ func push(addr string, args []string) error {
 	if err != nil {
 		return err
 	}
-	conn, r, _, err := open(addr, map[string]any{"op": "write", "path": args[1], "size": st.Size()})
+	w, err := proto.WriteFile(context.Background(), dialer(addr), proto.FileWrite{Path: args[1], Size: st.Size()}, f)
 	if err != nil {
-		return err
+		return deviceErr(err)
 	}
-	defer conn.Close()
-	if _, err := io.Copy(conn, f); err != nil {
-		return err
-	}
-	line, err := readHeader(r)
-	if err != nil {
-		return err
-	}
-	fmt.Print(string(line))
-	return nil
+	return printJSON(w)
 }
 
 func logs(addr string, args []string) error {
@@ -170,29 +134,26 @@ func logs(addr string, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	req := map[string]any{}
-	if *pkg != "" {
-		req["package"] = *pkg
-	}
-	if *level != "" {
-		req["level"] = *level
-	}
-	if *tag != "" {
-		req["tag"] = *tag
-	}
-	if *tail > 0 {
-		req["tail"] = *tail
-	}
-	if *since > 0 {
-		req["since"] = *since
-	}
-	conn, r, _, err := open(addr, req)
+	l, err := proto.FollowLogs(context.Background(), dialer(addr), proto.LogFollow{
+		LogFilter: proto.LogFilter{Package: *pkg, Level: *level, Tag: *tag, Since: *since},
+		Tail:      *tail,
+	})
 	if err != nil {
-		return err
+		return deviceErr(err)
 	}
-	defer conn.Close()
-	_, err = io.Copy(os.Stdout, r)
-	return err
+	defer l.Close()
+	for {
+		e, err := l.Next()
+		if errors.Is(err, proto.ErrClosed) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := printJSON(e); err != nil {
+			return err
+		}
+	}
 }
 
 func appdata(addr string, args []string) error {
@@ -209,17 +170,16 @@ func appdata(addr string, args []string) error {
 	if fs.NArg() != 2 {
 		return fmt.Errorf("appdata %s needs a package and a file", op)
 	}
-	req := map[string]any{"op": op, "package": fs.Arg(0)}
+	var p []string
 	if *parts != "" {
-		req["parts"] = strings.Split(*parts, ",")
+		p = strings.Split(*parts, ",")
 	}
 	if op == "export" {
-		req["cache"] = *cache
-		conn, r, _, err := open(addr, req)
+		r, err := proto.ExportAppData(context.Background(), dialer(addr), proto.AppDataExport{Package: fs.Arg(0), Parts: p, Cache: *cache})
 		if err != nil {
-			return err
+			return deviceErr(err)
 		}
-		defer conn.Close()
+		defer r.Close()
 		f, err := os.Create(fs.Arg(1))
 		if err != nil {
 			return err
@@ -238,19 +198,9 @@ func appdata(addr string, args []string) error {
 	if err != nil {
 		return err
 	}
-	req["size"] = st.Size()
-	conn, r, _, err := open(addr, req)
+	r, err := proto.ImportAppData(context.Background(), dialer(addr), proto.AppDataImport{Package: fs.Arg(0), Size: st.Size(), Parts: p}, f)
 	if err != nil {
-		return err
+		return deviceErr(err)
 	}
-	defer conn.Close()
-	if _, err := io.Copy(conn, f); err != nil {
-		return err
-	}
-	line, err := readHeader(r)
-	if err != nil {
-		return err
-	}
-	fmt.Print(string(line))
-	return nil
+	return printJSON(r)
 }

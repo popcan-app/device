@@ -1,0 +1,293 @@
+package proto_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/popcan-app/device/proto"
+	"github.com/popcan-app/device/proto/prototest"
+)
+
+func dial(t *testing.T, st prototest.State) (*prototest.Server, *proto.Client) {
+	t.Helper()
+	srv := prototest.New(st)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := proto.Dial(ctx, srv.Dialer(), proto.Options{Conns: 2, Backoff: func(int) time.Duration { return time.Millisecond }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		c.Close()
+		srv.Close()
+	})
+	return srv, c
+}
+
+func ctx(t *testing.T) context.Context {
+	c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	return c
+}
+
+func TestRoundTrip(t *testing.T) {
+	st := prototest.Default()
+	st.Logs = []proto.LogEntry{
+		{Time: 1, PID: 10, UID: 10100, Level: "I", Tag: "app", Message: "one", Buffer: "main"},
+		{Time: 2, PID: 11, UID: 10101, Level: "E", Tag: "other", Message: "two", Buffer: "main"},
+	}
+	st.Screen = []byte{0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0, 0, 0, 1, 0x65}
+	srv, c := dial(t, st)
+	x := ctx(t)
+
+	h := c.Hello()
+	if h.Check() != nil || !h.Has(proto.FeatureWeb) || h.Image == nil || h.Image.SDK != 36 {
+		t.Fatalf("hello %+v", h)
+	}
+	if p, err := c.Ping(x); err != nil || p.Version != proto.Version {
+		t.Fatalf("ping %+v %v", p, err)
+	}
+
+	m, err := c.UiFind(x, proto.UIFind{Selector: proto.Selector{Role: "button", Name: "send"}})
+	if err != nil || len(m.Matches) != 1 || m.Matches[0].Ref != "w1:0.1" {
+		t.Fatalf("ui.find %+v %v", m, err)
+	}
+	if a, err := c.UiAct(x, proto.UIAct{Selector: proto.Selector{Role: "textbox"}, Action: "setText", Value: "hi"}); err != nil || a.Ref != "w1:0.0" {
+		t.Fatalf("ui.act %+v %v", a, err)
+	}
+	if _, err := c.UiFind(x, proto.UIFind{Selector: proto.Selector{Near: &proto.Selector{}, Above: &proto.Selector{}}}); !errors.Is(err, proto.ErrInvalid) {
+		t.Fatalf("two positional keys: %v", err)
+	}
+
+	d, err := c.DisplayCreate(x, proto.DisplayCreate{Width: 720, Height: 1280, DPI: 320})
+	if err != nil || !d.Popcan || d.Width != 720 {
+		t.Fatalf("display.create %+v %v", d, err)
+	}
+	shot, err := c.DisplayScreenshot(x, proto.Screenshot{ID: d.ID, Format: "jpeg", MaxSide: 640})
+	if err != nil || shot.Height != 640 || len(shot.Image()) == 0 || shot.PNG != nil {
+		t.Fatalf("screenshot %dx%d %v", shot.Width, shot.Height, err)
+	}
+	if _, err := c.DisplayScreenshot(x, proto.Screenshot{ID: 99}); !proto.IsCode(err, proto.CodeNotFound) {
+		t.Fatalf("unknown display: %v", err)
+	}
+	if q, err := c.Lane(d.ID).InputTap(x, proto.Tap{Display: d.ID, X: 1, Y: 2, Wait: proto.Bool(false)}); err != nil || !q.Queued {
+		t.Fatalf("wait:false %+v %v", q, err)
+	}
+
+	installed := c.Subscribe(4, proto.EventPackagesInstalled)
+	body := bytes.Repeat([]byte("apk"), 1000)
+	if up, err := c.Upload(x, proto.UploadHeader{ID: "game", Name: "game.apk", Size: int64(len(body))}, bytes.NewReader(body)); err != nil || up.Size != int64(len(body)) {
+		t.Fatalf("upload %+v %v", up, err)
+	}
+	if _, err := c.PackagesInstall(x, proto.InstallRequest{Upload: "game"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case e := <-installed.C:
+		p, err := proto.DecodeEvent[proto.PackagesInstalled](e)
+		if err != nil || p.ID != "game" {
+			t.Fatalf("installed %+v %v", p, err)
+		}
+	case <-x.Done():
+		t.Fatal("no packages.installed")
+	}
+	if _, err := c.Upload(x, proto.UploadHeader{ID: "bad id", Size: 1}, strings.NewReader("x")); !errors.Is(err, proto.ErrInvalid) {
+		t.Fatalf("bad upload id: %v", err)
+	}
+
+	content := bytes.Repeat([]byte("0123456789"), 5000)
+	w, err := c.WriteFile(x, proto.FileWrite{Path: "/Download/a.bin", Size: int64(len(content))}, bytes.NewReader(content))
+	if err != nil || w.Size != int64(len(content)) {
+		t.Fatalf("write %+v %v", w, err)
+	}
+	r, err := c.ReadFile(x, proto.FileRead{Path: "/Download/a.bin", Offset: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	r.Close()
+	if err != nil || !bytes.Equal(got, content[10:]) || r.Header.Total != int64(len(content)) {
+		t.Fatalf("read %d bytes, %v", len(got), err)
+	}
+	if l, err := c.FilesList(x, proto.FilesList{Path: "/Download"}); err != nil || l.Total != 1 || l.Entries[0].Name != "a.bin" {
+		t.Fatalf("files.list %+v %v", l, err)
+	}
+	if _, err := c.ReadFile(x, proto.FileRead{Path: "/Android/data/x"}); !proto.IsCode(err, proto.CodeRejected) {
+		t.Fatalf("app-private path: %v", err)
+	}
+
+	logs, err := c.LogsRead(x, proto.LogFilter{Level: "W"})
+	if err != nil || len(logs.Entries) != 1 || logs.Entries[0].Message != "two" {
+		t.Fatalf("logs.read %+v %v", logs, err)
+	}
+	follow, err := c.FollowLogs(x, proto.LogFollow{LogFilter: proto.LogFilter{Tag: "app"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, err := follow.Next(); err != nil || e.Message != "one" {
+		t.Fatalf("follow %+v %v", e, err)
+	}
+	follow.Close()
+
+	screen, err := c.OpenScreen(x, proto.ScreenRequest{Display: 0, MaxSize: 1280})
+	if err != nil || screen.Header.Codec != "h264" || screen.Header.Height != 1280 {
+		t.Fatalf("screen %+v %v", screen, err)
+	}
+	head := make([]byte, len(st.Screen))
+	if _, err := io.ReadFull(screen, head); err != nil || !bytes.Equal(head, st.Screen) {
+		t.Fatalf("stream %x %v", head, err)
+	}
+	if err := screen.Keyframe(); err != nil {
+		t.Fatal(err)
+	}
+	for srv.Keyframes() == 0 && x.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	screen.Close()
+	if _, err := c.OpenScreen(x, proto.ScreenRequest{Display: 42}); !proto.IsCode(err, proto.CodeNotFound) {
+		t.Fatalf("unknown display stream: %v", err)
+	}
+
+	pages, err := c.WebPages(x, proto.WebPagesRequest{Display: proto.Int(0)})
+	if err != nil || len(pages.Pages) != 1 {
+		t.Fatalf("web.pages %+v %v", pages, err)
+	}
+	md, err := c.WebMarkdown(x, proto.WebSnapshotRequest{Page: pages.Pages[0].Page})
+	if err != nil || md.Content != "# Example\n" || md.Format != proto.WebMarkdown {
+		t.Fatalf("web.markdown %+v %v", md, err)
+	}
+	links, err := c.WebSnapshot(x, proto.WebSnapshotRequest{Page: pages.Pages[0].Page, Format: proto.WebLinks})
+	if err != nil || len(links.Links) != 1 {
+		t.Fatalf("links %+v %v", links, err)
+	}
+	if _, err := c.WebEval(x, proto.WebEval{Page: pages.Pages[0].Page, Expression: "1", Caller: "test"}); !proto.IsCode(err, proto.CodeDisabled) {
+		t.Fatalf("eval: %v", err)
+	}
+
+	changed := c.Subscribe(4, "net.*")
+	ns, err := c.NetAppsSet(x, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: "app.example", Route: proto.Some("pl"), Mitm: proto.Some(true)}}})
+	if err != nil || len(ns.Apps) != 1 || ns.Apps[0].Route != "pl" || !ns.Apps[0].Mitm {
+		t.Fatalf("net.apps.set %+v %v", ns, err)
+	}
+	if e := <-changed.C; e.Name != proto.EventNetChanged {
+		t.Fatalf("event %s", e.Name)
+	}
+
+	if _, err := c.Raw(x, "no.such.method", nil); !proto.IsCode(err, proto.CodeUnknownMethod) {
+		t.Fatalf("unknown method: %v", err)
+	}
+}
+
+func TestEventsFromOneConnection(t *testing.T) {
+	srv, c := dial(t, prototest.Default())
+	sub := c.Subscribe(16, proto.EventClipboardChanged)
+	for c.Connected() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	srv.Emit(proto.EventClipboardChanged, proto.Clip{Text: "a"})
+	e := <-sub.C
+	clip, err := proto.DecodeEvent[proto.Clip](e)
+	if err != nil || clip.Text != "a" {
+		t.Fatalf("%+v %v", clip, err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if len(sub.C) != 0 {
+		t.Fatal("an event broadcast to every connection must be delivered once")
+	}
+}
+
+func TestReconnect(t *testing.T) {
+	srv, c := dial(t, prototest.Default())
+	hello := c.Subscribe(4, proto.EventHello)
+	x := ctx(t)
+	srv.Disconnect()
+	select {
+	case <-hello.C:
+	case <-x.Done():
+		t.Fatal("no hello after reconnecting")
+	}
+	if _, err := c.Ping(x); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVersionRefused(t *testing.T) {
+	st := prototest.Default()
+	st.Hello.Version = 2
+	srv := prototest.New(st)
+	defer srv.Close()
+	_, err := proto.Dial(ctx(t), srv.Dialer(), proto.Options{})
+	if !errors.Is(err, proto.ErrVersion) {
+		t.Fatalf("err = %v, want ErrVersion", err)
+	}
+}
+
+func TestCallTimeoutAndOrder(t *testing.T) {
+	srv, c := dial(t, prototest.Default())
+	release := make(chan struct{})
+	srv.Handle("ui.views", func(*prototest.Call) (any, error) {
+		<-release
+		return proto.Text{Text: "late"}, nil
+	})
+	short, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := c.Lane(0).UiViews(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v", err)
+	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	var free error
+	go func() {
+		defer wg.Done()
+		_, free = c.Lane(1).Ping(ctx(t))
+	}()
+	wg.Wait()
+	if free != nil {
+		t.Fatalf("a blocked lane must not block another: %v", free)
+	}
+	close(release)
+	if p, err := c.Lane(0).Ping(ctx(t)); err != nil || p.Version != 1 {
+		t.Fatalf("after the late reply: %+v %v", p, err)
+	}
+}
+
+func TestConnOverPipe(t *testing.T) {
+	srv := prototest.New(prototest.Default())
+	defer srv.Close()
+	a, b := net.Pipe()
+	go srv.Serve(proto.SocketDevice, b)
+	conn, err := proto.NewConn(ctx(t), a, proto.ConnOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if l, err := conn.DisplayList(ctx(t)); err != nil || len(l.Displays) != 1 {
+		t.Fatalf("%+v %v", l, err)
+	}
+	conn.Close()
+	if _, err := conn.Ping(ctx(t)); !errors.Is(err, proto.ErrClosed) {
+		t.Fatalf("after close: %v", err)
+	}
+}
+
+func TestHostileServer(t *testing.T) {
+	for _, first := range []string{"not json\n", `{"event":"nothello","data":{}}` + "\n", strings.Repeat("x", 100) + "\n"} {
+		a, b := net.Pipe()
+		go func() {
+			_, _ = b.Write([]byte(first))
+			_, _ = io.Copy(io.Discard, b)
+		}()
+		_, err := proto.NewConn(ctx(t), a, proto.ConnOptions{MaxLine: 64})
+		if err == nil {
+			t.Fatalf("%q accepted", first)
+		}
+		b.Close()
+	}
+}

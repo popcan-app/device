@@ -1,0 +1,319 @@
+package proto
+
+import (
+	"maps"
+	"slices"
+)
+
+var Methods = []string{
+	"ping",
+	"ime.state", "ime.setInset", "ime.commit", "ime.compose", "ime.finishCompose", "ime.delete", "ime.select", "ime.key", "ime.action", "ime.text", "ime.hide",
+	"biometric.status", "biometric.enroll", "biometric.remove", "biometric.respond",
+	"recents.show",
+	"apps.list", "apps.icon", "apps.launch", "apps.stop", "apps.clearData", "apps.clearCache", "apps.running",
+	"contacts.push", "contacts.pull", "contacts.ack", "contacts.list", "contacts.reset",
+	"calendar.pushCalendars", "calendar.calendars", "calendar.push", "calendar.pull", "calendar.ack", "calendar.list", "calendar.reset",
+	"notifications.list", "notifications.icon", "notifications.open", "notifications.action", "notifications.dismiss", "notifications.snooze", "notifications.settings",
+	"passkeys.sync", "passkeys.list", "passkey.respond",
+	"compose.list", "compose.attachment", "compose.respond",
+	"display.create", "display.list", "display.remove", "display.launch", "display.screenshot", "display.keyframe", "display.streams",
+	"browser.open", "browser.close", "browser.list", "tasks.list",
+	"camera.image", "camera.clear", "camera.status", "microphone.status",
+	"sensors.list", "sensors.set", "location.set", "location.clear",
+	"device.state", "device.rotation", "device.battery", "device.batteryReset", "device.locale", "device.time", "device.theme", "device.network", "device.animations",
+	"nfc.state", "nfc.enable", "nfc.tag", "nfc.card", "nfc.respond", "nfc.reader", "nfc.transceive", "nfc.remove",
+	"ui.tree", "ui.find", "ui.act", "ui.wait", "ui.scrollTo", "ui.watch", "ui.capture", "ui.views",
+	"input.tap", "input.swipe", "input.touch", "input.key",
+	"net.state", "net.routes.set", "net.default.set", "net.apps.set", "net.apps.clear", "net.reset", "net.owner", "net.uids", "net.mitm.window",
+	"net.isolation.state", "net.isolation.set",
+	"ca.list", "ca.add", "ca.remove",
+	"packages.install", "packages.info", "packages.list", "packages.uninstall", "packages.uploads", "packages.discard", "packages.system.list", "packages.system.remove",
+	"signatures.state", "signatures.set", "signatures.grant", "signatures.revoke",
+	"clipboard.get", "clipboard.set", "clipboard.clear",
+	"files.list", "files.stat", "files.mkdir", "files.move", "files.delete",
+	"logs.read",
+	"appdata.databases", "appdata.query",
+	"web.pages", "web.snapshot", "web.html", "web.markdown", "web.text", "web.links", "web.images", "web.dom", "web.forms", "web.navigate",
+	"web.cookies", "web.cookies.clear", "web.storage", "web.storage.clear", "web.eval", "web.eval.enable", "web.eval.state",
+}
+
+const (
+	EventHello               = "hello"
+	EventImeStart            = "ime.start"
+	EventImeFinish           = "ime.finish"
+	EventImeShown            = "ime.shown"
+	EventImeHidden           = "ime.hidden"
+	EventImeSelection        = "ime.selection"
+	EventBiometricPrompt     = "biometric.prompt"
+	EventBiometricCancel     = "biometric.cancel"
+	EventBiometricAnswered   = "biometric.answered"
+	EventBiometricEnrolled   = "biometric.enrolled"
+	EventNotificationPosted  = "notification.posted"
+	EventNotificationRemoved = "notification.removed"
+	EventNotificationReady   = "notification.ready"
+	EventPasskeyCreate       = "passkey.create"
+	EventPasskeyGet          = "passkey.get"
+	EventPasskeyCancel       = "passkey.cancel"
+	EventComposeRequest      = "compose.request"
+	EventComposeCancel       = "compose.cancel"
+	EventCameraOpened        = "camera.opened"
+	EventCameraClosed        = "camera.closed"
+	EventMicrophoneStarted   = "microphone.started"
+	EventMicrophoneStopped   = "microphone.stopped"
+	EventSensorsActive       = "sensors.active"
+	EventNetChanged          = "net.changed"
+	EventNetUids             = "net.uids"
+	EventNetHelper           = "net.helper"
+	EventNfcState            = "nfc.state"
+	EventNfcActivated        = "nfc.activated"
+	EventNfcDeactivated      = "nfc.deactivated"
+	EventNfcRemoved          = "nfc.removed"
+	EventNfcAPDU             = "nfc.apdu"
+	EventNfcTagWritten       = "nfc.tag.written"
+	EventUIChanged           = "ui.changed"
+	EventBrowserOpened       = "browser.opened"
+	EventClipboardChanged    = "clipboard.changed"
+	EventPackagesProgress    = "packages.progress"
+	EventPackagesInstalled   = "packages.installed"
+	EventPackagesFailed      = "packages.failed"
+	EventSignaturesChanged   = "signatures.changed"
+	EventWebEvaluated        = "web.evaluated"
+	EventWebEvalPolicy       = "web.evalPolicy"
+	EventContactsChanged     = "contacts.changed"
+	EventCalendarChanged     = "calendar.changed"
+	EventAppDataAudit        = "appdata.audit"
+)
+
+type ImeSelection struct {
+	Start          int `json:"start"`
+	End            int `json:"end"`
+	ComposingStart int `json:"composingStart"`
+	ComposingEnd   int `json:"composingEnd"`
+}
+
+type BiometricPrompt struct {
+	Modality    string `json:"modality"`
+	Kind        string `json:"kind"`
+	User        int    `json:"user"`
+	OperationID int64  `json:"operationId,omitempty"`
+}
+
+type BiometricEvent struct {
+	Modality string `json:"modality"`
+	Result   string `json:"result,omitempty"`
+	User     int    `json:"user,omitempty"`
+	ID       int    `json:"id,omitempty"`
+}
+
+type NotificationRemoved struct {
+	Key    string `json:"key"`
+	Reason int    `json:"reason"`
+}
+
+type RelyingParty struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+type PasskeyUser struct {
+	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+}
+
+type CredentialParam struct {
+	Type string `json:"type"`
+	Alg  int    `json:"alg"`
+}
+
+type CredentialDescriptor struct {
+	Type       string   `json:"type"`
+	ID         string   `json:"id"`
+	Transports []string `json:"transports,omitempty"`
+}
+
+type AuthenticatorSelection struct {
+	AuthenticatorAttachment string `json:"authenticatorAttachment,omitempty"`
+	ResidentKey             string `json:"residentKey,omitempty"`
+	RequireResidentKey      bool   `json:"requireResidentKey,omitempty"`
+	UserVerification        string `json:"userVerification,omitempty"`
+}
+
+type PasskeyCreate struct {
+	RequestID              string                 `json:"requestId"`
+	RP                     RelyingParty           `json:"rp"`
+	User                   PasskeyUser            `json:"user"`
+	Origin                 string                 `json:"origin"`
+	Package                string                 `json:"package"`
+	ClientDataHash         string                 `json:"clientDataHash"`
+	PubKeyCredParams       []CredentialParam      `json:"pubKeyCredParams"`
+	ExcludeCredentials     []CredentialDescriptor `json:"excludeCredentials"`
+	AuthenticatorSelection AuthenticatorSelection `json:"authenticatorSelection"`
+	Attestation            string                 `json:"attestation"`
+}
+
+type PasskeyGet struct {
+	RequestID        string `json:"requestId"`
+	CredentialID     string `json:"credentialId"`
+	RPID             string `json:"rpId"`
+	Origin           string `json:"origin"`
+	Package          string `json:"package"`
+	ClientDataHash   string `json:"clientDataHash"`
+	UserVerification string `json:"userVerification"`
+}
+
+type RequestRef struct {
+	RequestID string `json:"requestId"`
+}
+
+type CameraOpened struct {
+	Camera string `json:"camera"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Fps    int    `json:"fps"`
+}
+
+type PackagesEvent struct {
+	Packages []string `json:"packages"`
+}
+
+type SensorActive struct {
+	Sensor   string `json:"sensor"`
+	Active   bool   `json:"active"`
+	PeriodUs int64  `json:"periodUs"`
+}
+
+type UidsChanged struct {
+	Added   []AppUID `json:"added"`
+	Removed []int    `json:"removed"`
+}
+
+type HelperEvent struct {
+	Connected bool `json:"connected"`
+}
+
+type NfcStateChanged struct {
+	Enabled   bool     `json:"enabled"`
+	Polling   []string `json:"polling"`
+	Listening []string `json:"listening"`
+}
+
+type NfcEvent struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind,omitempty"`
+	Type   string `json:"type,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type NfcAPDUEvent struct {
+	ID   string `json:"id"`
+	Seq  int64  `json:"seq"`
+	Data []byte `json:"data"`
+}
+
+type NfcTagWritten struct {
+	ID      string       `json:"id"`
+	NDEF    []byte       `json:"ndef"`
+	Records []NdefRecord `json:"records"`
+}
+
+type UIChanged struct {
+	Display  int    `json:"display"`
+	WindowID int    `json:"windowId"`
+	Package  string `json:"package,omitempty"`
+	Kind     string `json:"kind"`
+}
+
+type PackagesProgress struct {
+	ID    string `json:"id"`
+	Stage string `json:"stage"`
+	Bytes int64  `json:"bytes,omitempty"`
+	Total int64  `json:"total,omitempty"`
+}
+
+type PackagesInstalled struct {
+	ID             string   `json:"id"`
+	Package        string   `json:"package"`
+	Format         string   `json:"format"`
+	VersionCode    int64    `json:"versionCode"`
+	VersionName    string   `json:"versionName,omitempty"`
+	Splits         []string `json:"splits"`
+	Obb            int      `json:"obb,omitempty"`
+	Ms             int64    `json:"ms"`
+	Target         string   `json:"target,omitempty"`
+	SystemID       string   `json:"systemId,omitempty"`
+	RebootRequired bool     `json:"rebootRequired,omitempty"`
+}
+
+type PackagesFailed struct {
+	ID        string `json:"id"`
+	Package   string `json:"package,omitempty"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Installed bool   `json:"installed,omitempty"`
+}
+
+type Dirty struct {
+	Dirty int `json:"dirty"`
+}
+
+var eventTypes = map[string]func() any{
+	EventHello:               func() any { return new(Hello) },
+	EventImeStart:            func() any { return new(Editor) },
+	EventImeFinish:           func() any { return new(Empty) },
+	EventImeShown:            func() any { return new(Empty) },
+	EventImeHidden:           func() any { return new(Empty) },
+	EventImeSelection:        func() any { return new(ImeSelection) },
+	EventBiometricPrompt:     func() any { return new(BiometricPrompt) },
+	EventBiometricCancel:     func() any { return new(BiometricEvent) },
+	EventBiometricAnswered:   func() any { return new(BiometricEvent) },
+	EventBiometricEnrolled:   func() any { return new(BiometricEvent) },
+	EventNotificationPosted:  func() any { return new(Notification) },
+	EventNotificationRemoved: func() any { return new(NotificationRemoved) },
+	EventNotificationReady:   func() any { return new(Empty) },
+	EventPasskeyCreate:       func() any { return new(PasskeyCreate) },
+	EventPasskeyGet:          func() any { return new(PasskeyGet) },
+	EventPasskeyCancel:       func() any { return new(RequestRef) },
+	EventComposeRequest:      func() any { return new(ComposeRequest) },
+	EventComposeCancel:       func() any { return new(RequestRef) },
+	EventCameraOpened:        func() any { return new(CameraOpened) },
+	EventCameraClosed:        func() any { return new(CameraRef) },
+	EventMicrophoneStarted:   func() any { return new(PackagesEvent) },
+	EventMicrophoneStopped:   func() any { return new(Empty) },
+	EventSensorsActive:       func() any { return new(SensorActive) },
+	EventNetChanged:          func() any { return new(NetState) },
+	EventNetUids:             func() any { return new(UidsChanged) },
+	EventNetHelper:           func() any { return new(HelperEvent) },
+	EventNfcState:            func() any { return new(NfcStateChanged) },
+	EventNfcActivated:        func() any { return new(NfcEvent) },
+	EventNfcDeactivated:      func() any { return new(NfcEvent) },
+	EventNfcRemoved:          func() any { return new(NfcEvent) },
+	EventNfcAPDU:             func() any { return new(NfcAPDUEvent) },
+	EventNfcTagWritten:       func() any { return new(NfcTagWritten) },
+	EventUIChanged:           func() any { return new(UIChanged) },
+	EventBrowserOpened:       func() any { return new(BrowserOpened) },
+	EventClipboardChanged:    func() any { return new(Clip) },
+	EventPackagesProgress:    func() any { return new(PackagesProgress) },
+	EventPackagesInstalled:   func() any { return new(PackagesInstalled) },
+	EventPackagesFailed:      func() any { return new(PackagesFailed) },
+	EventSignaturesChanged:   func() any { return new(SignatureState) },
+	EventWebEvaluated:        func() any { return new(WebEvaluated) },
+	EventWebEvalPolicy:       func() any { return new(EvalState) },
+	EventContactsChanged:     func() any { return new(Dirty) },
+	EventCalendarChanged:     func() any { return new(Dirty) },
+	EventAppDataAudit:        func() any { return new(AppDataAudit) },
+}
+
+func Events() []string { return slices.Sorted(maps.Keys(eventTypes)) }
+
+func (e Event) Typed() (any, error) {
+	f, ok := eventTypes[e.Name]
+	if !ok {
+		return nil, ErrProtocol
+	}
+	v := f()
+	if err := e.Decode(v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}

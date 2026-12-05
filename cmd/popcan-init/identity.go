@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
+
+	popid "github.com/popcan-app/device/proto/identity"
 )
 
 const (
@@ -15,89 +16,10 @@ const (
 	identityDir = "/dev/.popcan-identity"
 )
 
-type setting struct {
-	key, def string
-}
+var partitions = []string{"system", "system_ext", "product", "vendor", "odm", "vendor_dlkm", "odm_dlkm", "system_dlkm"}
 
-var settings = []setting{
-	{"manufacturer", "Popcan"},
-	{"brand", "popcan"},
-	{"model", "Popcan One"},
-	{"device", "one"},
-	{"product", "popcan_one"},
-	{"board", ""},
-	{"device_name", ""},
-	{"build_id", ""},
-	{"incremental", "1"},
-	{"build_type", "user"},
-	{"build_tags", "release-keys"},
-	{"build_user", "popcan"},
-	{"build_host", "popcan"},
-	{"fingerprint", ""},
-	{"serial", ""},
-	{"wifi_mac", ""},
-	{"bt_mac", ""},
-	{"wifi_ssid", "FizzBuzz"},
-}
-
-var (
-	partitions = []string{"system", "system_ext", "product", "vendor", "odm", "vendor_dlkm", "odm_dlkm", "system_dlkm"}
-	macRE      = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
-	codenameRE = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-)
-
-// identity reads POPCAN_<KEY> variables and popcan.<key>=<value> boot
-// arguments (the arguments win and are removed from what /init gets).
 func identity(env []string, args []string) (map[string]string, []string, error) {
-	vals := map[string]string{}
-	for _, s := range settings {
-		vals[s.key] = s.def
-	}
-	known := func(k string) bool {
-		return slices.ContainsFunc(settings, func(s setting) bool { return s.key == k })
-	}
-	for _, e := range env {
-		k, v, ok := strings.Cut(e, "=")
-		name, isOurs := strings.CutPrefix(k, "POPCAN_")
-		if !ok || !isOurs || k == caCertsVar || k == systemPackagesVar {
-			continue
-		}
-		name = strings.ToLower(name)
-		if !known(name) {
-			return nil, nil, fmt.Errorf("unknown setting %s", k)
-		}
-		vals[name] = v
-	}
-	rest := make([]string, 0, len(args))
-	for _, a := range args {
-		k, v, ok := strings.Cut(a, "=")
-		name, isOurs := strings.CutPrefix(k, "popcan.")
-		if !ok || !isOurs {
-			rest = append(rest, a)
-			continue
-		}
-		if !known(name) {
-			return nil, nil, fmt.Errorf("unknown boot argument %s", k)
-		}
-		vals[name] = v
-	}
-	for _, k := range []string{"wifi_mac", "bt_mac"} {
-		vals[k] = strings.ToLower(vals[k])
-		if vals[k] != "" && !macRE.MatchString(vals[k]) {
-			return nil, nil, fmt.Errorf("%s %q is not a MAC address like 02:00:00:12:34:56", k, vals[k])
-		}
-	}
-	for _, k := range []string{"brand", "device", "product", "build_id", "incremental", "build_type", "build_tags"} {
-		if v := vals[k]; v != "" && !codenameRE.MatchString(v) {
-			return nil, nil, fmt.Errorf("%s %q may only contain letters, digits, '.', '_' and '-'", k, v)
-		}
-	}
-	for k, v := range vals {
-		if strings.ContainsAny(v, "\n\r") {
-			return nil, nil, fmt.Errorf("%s contains a line break", k)
-		}
-	}
-	return vals, rest, nil
+	return popid.Parse(env, args)
 }
 
 func identityProps(vals map[string]string, release, buildID string) []string {
@@ -178,7 +100,7 @@ func serialArg(vals map[string]string, dataDir string) string {
 	s := vals["serial"]
 	if s == "" {
 		file := filepath.Join(dataDir, ".popcan-serial")
-		if b, err := os.ReadFile(file); err == nil && codenameRE.Match(b) {
+		if b, err := os.ReadFile(file); err == nil && popid.ValidCodename(string(b)) {
 			s = string(b)
 		} else {
 			b := make([]byte, 6)

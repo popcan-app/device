@@ -1,6 +1,6 @@
 # devicectl
 
-A reference client of the control protocol ([docs/PROTOCOL.md](../../docs/PROTOCOL.md)) for tests and debugging.
+A reference client of the control protocol ([docs/PROTOCOL.md](../../docs/PROTOCOL.md)) for tests and debugging, built on the Go package [proto](../../proto/README.md): the framing, `hello` check, error codes and side-socket handshakes are the package's.
 
 ```sh
 adb forward tcp:7100 localabstract:popcan.device
@@ -10,12 +10,12 @@ devicectl call biometric.respond '{"result":"match"}'
 devicectl events
 ```
 
-- It waits for the server's `hello` event before sending anything and fails when the first line is not one.
-- `call` sends one request with id 1, prints the reply and exits non-zero when `ok` is false; events that arrive first are skipped.
+- It waits for the server's `hello` event before sending anything and fails when the first line is not one or names another protocol or version.
+- `call` sends one request, prints the reply (`{"id":1,"ok":…}`) and exits non-zero when `ok` is false; events that arrive first are skipped.
 - `wait` prints the first event of that name; `events` prints every line until the connection closes.
 - Every read has the `-timeout` deadline (30 s), except `events`. Lines up to 16 MiB are read.
 - `-addr @popcan.device` (any `@name`) connects to an abstract socket directly, from a process in the device's network namespace such as a sidecar (`docker run --network container:<android>`); otherwise `-addr` is a forwarded TCP port.
-- `hello` prints the server's `hello` line (protocol version, features, image version) and exits.
+- `hello` prints the server's `hello` data (protocol, version, features, image version) and exits.
 
 Screenshots (PROTOCOL.md, Virtual displays and input):
 

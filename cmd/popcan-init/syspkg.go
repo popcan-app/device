@@ -9,10 +9,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	popid "github.com/popcan-app/device/proto/identity"
 )
 
 const (
-	systemPackagesVar = "POPCAN_SYSTEM_PACKAGES"
+	systemPackagesVar = popid.SystemPackagesVar
 	systemApp         = "app.popcan.device"
 	systemStore       = "/data/user_de/0/" + systemApp + "/files/system-packages"
 	systemMirror      = "/dev/.popcan-system-packages"

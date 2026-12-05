@@ -1,0 +1,101 @@
+package proto
+
+import (
+	"encoding/json"
+	"slices"
+)
+
+const (
+	FeatureIME             = "ime"
+	FeatureBiometric       = "biometric"
+	FeatureRecents         = "recents"
+	FeatureApps            = "apps"
+	FeatureContacts        = "contacts"
+	FeatureCalendar        = "calendar"
+	FeaturePasskeys        = "passkeys"
+	FeatureNotifications   = "notifications"
+	FeatureDisplays        = "displays"
+	FeatureInput           = "input"
+	FeatureCompose         = "compose"
+	FeatureCamera          = "camera"
+	FeatureMicrophone      = "microphone"
+	FeatureSensors         = "sensors"
+	FeatureLocation        = "location"
+	FeatureDevice          = "device"
+	FeatureUI              = "ui"
+	FeatureBrowser         = "browser"
+	FeatureNet             = "net"
+	FeaturePackages        = "packages"
+	FeatureSystemPackages  = "systemPackages"
+	FeatureSignatures      = "signatures"
+	FeatureNFC             = "nfc"
+	FeatureClipboard       = "clipboard"
+	FeatureIsolation       = "isolation"
+	FeatureScreenshots     = "screenshots"
+	FeatureLaunchURI       = "launchUri"
+	FeatureUIWatchDisplays = "uiWatchDisplays"
+	FeatureScreen          = "screen"
+	FeatureFiles           = "files"
+	FeatureLogs            = "logs"
+	FeatureAppData         = "appdata"
+	FeatureAppsControl     = "appsControl"
+	FeatureAnimations      = "animations"
+	FeatureMitmWindows     = "mitmWindows"
+	FeatureCACerts         = "caCerts"
+	FeatureWeb             = "web"
+)
+
+var Features = []string{
+	FeatureIME, FeatureBiometric, FeatureRecents, FeatureApps, FeatureContacts, FeatureCalendar, FeaturePasskeys,
+	FeatureNotifications, FeatureDisplays, FeatureInput, FeatureCompose, FeatureCamera, FeatureMicrophone,
+	FeatureSensors, FeatureLocation, FeatureDevice, FeatureUI, FeatureBrowser, FeatureNet, FeaturePackages,
+	FeatureSystemPackages, FeatureSignatures, FeatureNFC, FeatureClipboard, FeatureIsolation, FeatureScreenshots,
+	FeatureLaunchURI, FeatureUIWatchDisplays, FeatureScreen, FeatureFiles, FeatureLogs, FeatureAppData,
+	FeatureAppsControl, FeatureAnimations, FeatureMitmWindows, FeatureCACerts, FeatureWeb,
+}
+
+type Image struct {
+	Version string `json:"version"`
+	Android string `json:"android"`
+	SDK     int    `json:"sdk"`
+}
+
+type Hello struct {
+	Protocol string   `json:"protocol"`
+	Version  int      `json:"version"`
+	Features []string `json:"features"`
+	Image    *Image   `json:"image,omitempty"`
+}
+
+func (h Hello) Has(feature string) bool { return slices.Contains(h.Features, feature) }
+
+func (h Hello) Check() error {
+	if h.Protocol != Protocol || h.Version != Version {
+		return ErrVersion
+	}
+	return nil
+}
+
+func (h Hello) Require(features ...string) error {
+	for _, f := range features {
+		if !h.Has(f) {
+			return ErrFeature
+		}
+	}
+	return nil
+}
+
+func DecodeHello(data json.RawMessage) (Hello, error) {
+	var h Hello
+	if err := json.Unmarshal(data, &h); err != nil {
+		return Hello{}, ErrProtocol
+	}
+	if len(h.Features) > 256 {
+		h.Features = h.Features[:256]
+	}
+	h.Features = slices.DeleteFunc(slices.Clone(h.Features), func(f string) bool { return !validName(f) })
+	if h.Features == nil {
+		h.Features = []string{}
+	}
+	return h, h.Check()
+}
