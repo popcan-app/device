@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.popcan.overlay.bars">
     <overlay android:targetPackage="android" android:isStatic="true" android:priority="100"
-        android:requiredSystemPropertyName="ro.boot.holtdroid_bars" android:requiredSystemPropertyValue="minimal"/>
+        android:requiredSystemPropertyName="ro.boot.popcan_bars" android:requiredSystemPropertyValue="minimal"/>
     <application android:hasCode="false"/>
 </manifest>

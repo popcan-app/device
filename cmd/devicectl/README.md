@@ -14,6 +14,17 @@ devicectl events
 - `call` sends one request with id 1, prints the reply and exits non-zero when `ok` is false; events that arrive first are skipped.
 - `wait` prints the first event of that name; `events` prints every line until the connection closes.
 - Every read has the `-timeout` deadline (30 s), except `events`. Lines up to 16 MiB are read.
+- `-addr @popcan.device` (any `@name`) connects to an abstract socket directly, from a process in the device's network namespace such as a sidecar (`docker run --network container:<android>`); otherwise `-addr` is a forwarded TCP port.
+- `hello` prints the server's `hello` line (protocol version, features, image version) and exits.
+
+Screenshots (PROTOCOL.md, Virtual displays and input):
+
+```sh
+devicectl screenshot screen.png
+devicectl screenshot -display 2 -format jpeg -quality 70 -max-side 720 display2.jpg
+```
+
+- `screenshot` calls `display.screenshot` for `-display` (0, the main screen, by default) and writes the decoded image; `-quality` and `-max-side` are sent only when set, so the device's defaults apply otherwise.
 
 Feeding the camera and the microphone (PROTOCOL.md, Camera and microphone):
 

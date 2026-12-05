@@ -233,7 +233,7 @@ final class Network {
         return s;
     }
 
-    private static JSONObject request(String method, JSONObject params) throws Server.Failure {
+    static JSONObject request(String method, JSONObject params) throws Server.Failure {
         int id = ids.incrementAndGet();
         CompletableFuture<JSONObject> f = new CompletableFuture<>();
         pending.put(id, f);
