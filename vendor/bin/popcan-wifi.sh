@@ -54,7 +54,7 @@ if /vendor/bin/mac80211_create_radios 2 4660 && ap=$(cat /sys/class/net/wlan1/ph
   wifi=1
   ip link set wlan0 down
   ip link set wlan0 address "$(mac wifi_mac)"
-  setprop vendor.holtdroid.wifi.join pending
+  setprop vendor.popcan.wifi.join pending
   $R ip addr add 192.168.77.1/24 dev wlan1
   printf 'interface=wlan1\ndriver=nl80211\nssid=%s\nhw_mode=g\nchannel=6\n' "$SSID" > $DIR/hostapd.conf
   $R $HOSTAPD $DIR/hostapd.conf &
@@ -70,7 +70,7 @@ until [ "$(getprop init.svc.netd)" = running ] && ndc ipfwd enable popcan >/dev/
 ip rule add iif wifiup lookup main pref 9500
 ip rule add to 10.254.0.0/30 lookup main pref 9501
 for a in $(ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1); do ip rule add from "$a" lookup main pref 9502; done
-[ -z "$wifi" ] || setprop vendor.holtdroid.wifi 1
+[ -z "$wifi" ] || setprop vendor.popcan.wifi 1
 
 until_ok() {
   i=0
@@ -96,9 +96,9 @@ wifi_join() {
 }
 if [ -n "$wifi" ]; then
   if until_ok wifi_svc && until_ok wifi_on && until_ok wifi_join; then
-    setprop vendor.holtdroid.wifi.join done
+    setprop vendor.popcan.wifi.join done
   else
-    setprop vendor.holtdroid.wifi.join failed
+    setprop vendor.popcan.wifi.join failed
   fi
 fi
 wait
