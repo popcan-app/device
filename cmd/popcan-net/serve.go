@@ -19,6 +19,7 @@ type kernel interface {
 	apply(Ruleset) error
 	repair(Ruleset) (bool, error)
 	flushDNS(netIDs []int) error
+	dnsReady() bool
 }
 
 type daemon struct {
@@ -56,6 +57,7 @@ type status struct {
 	Error     string   `json:"error,omitempty"`
 	Routes    []string `json:"routes"`
 	UIDs      int      `json:"uids"`
+	Resolver  bool     `json:"resolver"`
 }
 
 func (d *daemon) load() {
@@ -106,7 +108,7 @@ func (d *daemon) save(s State) error {
 }
 
 func (d *daemon) status() status {
-	st := status{Available: d.caps, Applied: d.err == nil, Routes: []string{}, UIDs: len(d.state.UIDs)}
+	st := status{Available: d.caps, Applied: d.err == nil, Routes: []string{}, UIDs: len(d.state.UIDs), Resolver: d.state.DNS != nil && d.state.DNS.Resolver}
 	if d.err != nil {
 		st.Error = d.err.Error()
 	}
@@ -119,6 +121,11 @@ func (d *daemon) status() status {
 func (d *daemon) reconcile() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.caps.Redirect && !d.caps.DNS && d.k.dnsReady() {
+		d.caps.DNS = true
+		d.logf("available: dns=true")
+		d.err = d.k.apply(compile(d.state, d.caps))
+	}
 	fixed, err := d.k.repair(compile(d.state, d.caps))
 	if err != nil {
 		d.logf("reconcile: %v", err)

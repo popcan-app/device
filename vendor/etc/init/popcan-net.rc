@@ -5,5 +5,5 @@ on post-fs-data
 service popcan-net /vendor/bin/popcan-net
     user root
     group root inet net_admin net_raw package_info
-    capabilities NET_ADMIN NET_RAW
+    capabilities NET_ADMIN NET_RAW BPF
     disabled

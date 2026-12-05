@@ -173,6 +173,9 @@ func listenerPorts(s State) []int {
 	if s.Mitm != nil {
 		out = append(out, s.Mitm.TCP)
 	}
+	if s.DNS != nil {
+		out = append(out, s.DNS.Port)
+	}
 	return out
 }
 

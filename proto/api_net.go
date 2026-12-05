@@ -20,6 +20,7 @@ type NetAvailable struct {
 	Redirect bool `json:"redirect"`
 	TProxy   bool `json:"tproxy"`
 	IPv6     bool `json:"ipv6"`
+	DNS      bool `json:"dns,omitempty"`
 }
 
 type NetHelper struct {
@@ -40,10 +41,21 @@ type NetApp struct {
 	Packages     []string `json:"packages,omitempty"`
 	Route        string   `json:"route"`
 	Mitm         bool     `json:"mitm"`
+	DNS          bool     `json:"dns,omitempty"`
 	Decrypt      string   `json:"decrypt,omitempty"`
 	Decrypting   bool     `json:"decrypting,omitempty"`
 	MitmUntil    int64    `json:"mitmUntil,omitempty"`
 	WindowUntil  int64    `json:"windowUntil,omitempty"`
+}
+
+type NetDNS struct {
+	Port int  `json:"port"`
+	All  bool `json:"all"`
+}
+
+type NetDNSSet struct {
+	Port Opt[int]  `json:"port,omitzero"`
+	All  Opt[bool] `json:"all,omitzero"`
 }
 
 type MitmWindow struct {
@@ -58,6 +70,7 @@ type NetState struct {
 	Routes     []Route      `json:"routes"`
 	Mitm       *Mitm        `json:"mitm"`
 	Default    NetChoice    `json:"default"`
+	DNS        *NetDNS      `json:"dns,omitempty"`
 	Apps       []NetApp     `json:"apps"`
 	Windows    []MitmWindow `json:"windows,omitempty"`
 	Degraded   []string     `json:"degraded"`
@@ -81,6 +94,7 @@ type NetAppChoice struct {
 	Mitm      Opt[bool]   `json:"mitm,omitzero"`
 	Decrypt   Opt[string] `json:"decrypt,omitzero"`
 	MitmUntil Opt[int64]  `json:"mitmUntil,omitzero"`
+	DNS       Opt[bool]   `json:"dns,omitzero"`
 }
 
 type NetAppsSet struct {
@@ -101,6 +115,7 @@ type NetOwner struct {
 	SharedUserID string   `json:"sharedUserId,omitempty"`
 	Route        string   `json:"route"`
 	Mitm         bool     `json:"mitm"`
+	DNS          bool     `json:"dns,omitempty"`
 	Decrypt      string   `json:"decrypt,omitempty"`
 	Decrypting   bool     `json:"decrypting,omitempty"`
 	MitmUntil    int64    `json:"mitmUntil,omitempty"`
@@ -193,6 +208,10 @@ func (a API) NetUids(ctx context.Context) (AppUIDs, error) {
 
 func (a API) NetMitmWindow(ctx context.Context, p MitmWindowOpen) (NetState, error) {
 	return call[NetState](ctx, a, "net.mitm.window", p)
+}
+
+func (a API) NetDnsSet(ctx context.Context, p NetDNSSet) (NetState, error) {
+	return call[NetState](ctx, a, "net.dns.set", p)
 }
 
 func (a API) NetIsolationState(ctx context.Context) (Isolation, error) {

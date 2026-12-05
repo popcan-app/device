@@ -62,6 +62,8 @@ final class Ops {
                 return p -> DeviceControl.setAnimations(app, p);
             case "net.mitm.window":
                 return Network::window;
+            case "net.dns.set":
+                return Network::setDns;
             case "ca.list":
                 return p -> CaRuntime.list(app);
             case "ca.add":
