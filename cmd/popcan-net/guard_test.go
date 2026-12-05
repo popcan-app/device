@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -191,6 +193,9 @@ type fakeGuard struct {
 	applied []Guard
 	present bool
 	fail    error
+	live    []Iface
+	from    []netip.Prefix
+	to      []netip.Prefix
 }
 
 func (k *fakeGuard) applyGuard(g Guard) error {
@@ -272,4 +277,87 @@ func FuzzDecodeContainer(f *testing.F) {
 			t.Fatal("no table")
 		}
 	})
+}
+
+func (k *fakeGuard) interfaces() ([]Iface, error) { return k.live, nil }
+
+func (k *fakeGuard) routeMain(from, to []netip.Prefix) error {
+	k.from, k.to = from, to
+	return nil
+}
+
+func TestMergeContainer(t *testing.T) {
+	boot := Container{Interfaces: []Iface{{Name: "eth0", Prefixes: []string{"10.78.0.0/24"}}}, DNS: []string{"10.78.0.1"}}
+	tests := []struct {
+		name string
+		live []Iface
+		want []Iface
+	}{
+		{name: "unchanged", live: []Iface{{Name: "eth0", Prefixes: []string{"10.78.0.10/24"}}},
+			want: []Iface{{Name: "eth0", Prefixes: []string{"10.78.0.0/24"}}}},
+		{name: "runtime interface added later", live: []Iface{{Name: "eth0"}, {Name: "eth1", Prefixes: []string{"10.77.0.10/24", "fd77::10/64"}}},
+			want: []Iface{{Name: "eth0", Prefixes: []string{"10.78.0.0/24"}}, {Name: "eth1", Prefixes: []string{"10.77.0.0/24", "fd77::/64"}}}},
+		{name: "new address on a known interface", live: []Iface{{Name: "eth0", Prefixes: []string{"10.79.0.4/16"}}},
+			want: []Iface{{Name: "eth0", Prefixes: []string{"10.78.0.0/24", "10.79.0.0/16"}}}},
+		{name: "image and app interfaces ignored", live: []Iface{{Name: "wifiup", Prefixes: []string{"10.254.0.1/30"}}, {Name: "uplink0"}, {Name: "wlan0", Prefixes: []string{"192.168.77.20/24"}}, {Name: "tun0", Prefixes: []string{"10.8.0.2/24"}}, {Name: "ethx"}, {Name: "eth"}},
+			want: []Iface{{Name: "eth0", Prefixes: []string{"10.78.0.0/24"}}}},
+		{name: "disconnected interface stays guarded", live: nil,
+			want: []Iface{{Name: "eth0", Prefixes: []string{"10.78.0.0/24"}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := mergeContainer(boot, tt.live)
+			if !slices.EqualFunc(got.Interfaces, tt.want, func(a, b Iface) bool { return a.Name == b.Name && slices.Equal(a.Prefixes, b.Prefixes) }) {
+				t.Fatalf("got %+v, want %+v", got.Interfaces, tt.want)
+			}
+			if !slices.Equal(got.DNS, boot.DNS) {
+				t.Fatalf("dns %v", got.DNS)
+			}
+		})
+	}
+	many := boot
+	for i := range maxGuardIfaces + 4 {
+		many = mergeContainer(many, []Iface{{Name: "eth" + strconv.Itoa(i+1), Prefixes: []string{"10.1." + strconv.Itoa(i) + ".2/24"}}})
+	}
+	if len(many.Interfaces) != maxGuardIfaces {
+		t.Fatalf("%d interfaces", len(many.Interfaces))
+	}
+	if _, err := buildGuard(many, GuardConfig{}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMainRules(t *testing.T) {
+	c := Container{Interfaces: []Iface{{Name: "eth0"}, {Name: "eth1"}}}
+	live := []Iface{
+		{Name: "eth0", Prefixes: []string{"10.78.0.10/24", "fe80::1/64"}},
+		{Name: "eth1", Prefixes: []string{"10.77.0.10/24", "fd77::10/64"}},
+		{Name: "wlan0", Prefixes: []string{"192.168.77.20/24"}},
+	}
+	from, to := mainRules(c, live)
+	if want := []string{"10.77.0.10/32", "10.78.0.10/32", "fd77::10/128"}; !slices.Equal(strs(from), want) {
+		t.Fatalf("from %v", from)
+	}
+	if want := []string{"10.77.0.0/24", "10.78.0.0/24", "fd77::/64"}; !slices.Equal(strs(to), want) {
+		t.Fatalf("to %v", to)
+	}
+}
+
+func TestGuardianGuardsLaterInterfaces(t *testing.T) {
+	d, _ := newDaemon(t)
+	k := &fakeGuard{live: []Iface{{Name: "eth0", Prefixes: []string{"172.18.0.5/16"}}}}
+	d.g = &guardian{k: k, path: filepath.Join(t.TempDir(), "guard.json"), container: Container{Interfaces: []Iface{{Name: "eth0", Prefixes: []string{"172.18.0.0/16"}}}}, cfg: GuardConfig{Ports: []int{}}, logf: t.Logf}
+	d.reconcile()
+	if len(k.applied) != 1 || !slices.Equal(k.applied[0].Interfaces, []string{"eth0"}) || !slices.Equal(strs(k.to), []string{"172.18.0.0/16"}) {
+		t.Fatalf("applied %+v, to %v", k.applied, k.to)
+	}
+	k.live = append(k.live, Iface{Name: "eth1", Prefixes: []string{"10.77.0.10/24"}}, Iface{Name: "uplink0"})
+	d.reconcile()
+	last := k.applied[len(k.applied)-1]
+	if len(k.applied) != 2 || !slices.Equal(last.Interfaces, []string{"eth0", "eth1"}) || !slices.Contains(last.Nets4, netip.MustParsePrefix("10.77.0.0/24")) {
+		t.Fatalf("eth1 not guarded: %+v", k.applied)
+	}
+	if !slices.Equal(strs(k.from), []string{"10.77.0.10/32", "172.18.0.5/32"}) {
+		t.Fatalf("from %v", k.from)
+	}
 }
