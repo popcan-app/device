@@ -12,8 +12,9 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `cmd/popcan-init`: the entrypoint (cgroup isolation, sysctl guard, device identity, then `/init`)
 - `cmd/devicectl`: reference client of the control protocol
 - `cmd/popcan-net`: root helper that steers apps' traffic by uid into route and MITM listeners (nf_tables, policy routing), driven by the system app over `@popcan.net`
-- `apps/device`: the Popcan system app `app.popcan.device` (Java, built with the SDK's `javac`, `d8` and `aapt2` by `apps/build.sh`)
+- `apps/device`: the Popcan system app `app.popcan.device` (Java, built with the SDK's `javac`, `d8` and `aapt2` by `apps/build.sh`); host tests of its plain-Java parts in `apps/device/test` run in the image build
 - `apps/probe`: a test app with a text field and a `BiometricPrompt`, built as the `probe` target, never shipped
+- `apps/fixtures`: test packages for the installer (split bundles in every format, packages the device must refuse), built as the `fixtures` target, never shipped
 - `build/biometrics`: fake AIDL fingerprint and face HALs (C++, NDK)
 - `build/camera`, `build/kernel-compat`, `build/caps`, `build/netd`, `build/servicemanager`: patches inherited from holtdroid-redroid
 - `build/rro`, `build/sysconfig`, `build/permissions`: static overlays, package allowlists, privileged permissions
@@ -28,6 +29,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `make image`: one platform, `PLATFORM=linux/arm64` by default; run it in the Lima VM, not on the Mac
 - `make boot`: `scripts/boot.sh` with the local image
 - `make probe`: builds `apps/probe` into `bin/probe.apk`
+- `make fixtures`: builds `apps/fixtures` into `bin/fixtures`
 
 ## Rules for this repository
 

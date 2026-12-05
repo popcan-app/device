@@ -12,6 +12,10 @@
 //	devicectl -addr 127.0.0.1:7101 camera -camera front a.jpg b.jpg
 //	adb forward tcp:7102 localabstract:popcan.microphone
 //	devicectl -addr 127.0.0.1:7102 microphone -tone 440
+//
+//	adb forward tcp:7103 localabstract:popcan.packages
+//	devicectl install game.xapk
+//	devicectl uninstall com.example.game
 package main
 
 import (
@@ -41,7 +45,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:7100", "forwarded control socket")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le]")
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] <file>... | uninstall [-keep-data] <package>")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -61,6 +65,17 @@ func run(addr string, timeout time.Duration, args []string) error {
 		return feedCamera(addr, args[1:])
 	case "microphone":
 		return feedMicrophone(addr, args[1:])
+	}
+	var inst installOptions
+	var uploads []string
+	if args[0] == "install" {
+		var err error
+		if inst, err = parseInstall(args[1:]); err != nil {
+			return err
+		}
+		if uploads, err = uploadAll(inst, os.Stderr); err != nil {
+			return err
+		}
 	}
 	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {
@@ -178,6 +193,15 @@ func run(addr string, timeout time.Duration, args []string) error {
 			params["historical"] = *historical
 		}
 		return emulateCard(sender(conn), next, script, params)
+	case "install":
+		timeout = max(timeout, installWait)
+		return installUploads(sender(conn), next, inst, uploads, os.Stdout, os.Stderr)
+	case "uninstall":
+		params, err := parseUninstall(args[1:])
+		if err != nil {
+			return err
+		}
+		return call(sender(conn), next, "packages.uninstall", params, os.Stdout)
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}

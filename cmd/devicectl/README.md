@@ -28,6 +28,19 @@ devicectl -addr 127.0.0.1:7102 microphone -channels 2 speech-48k-stereo.s16le
 - `camera` sends the images in turn at `-fps`, as JPEG frames, until interrupted or `-duration` passes.
 - `microphone` plays raw 48 kHz signed 16-bit little-endian PCM from a file, or a sine tone, at real-time pace.
 
+Installing and removing apps (PROTOCOL.md, Packages):
+
+```sh
+adb forward tcp:7103 localabstract:popcan.packages
+devicectl install game.xapk
+devicectl install -splits all -downgrade base.apk split_config.arm64_v8a.apk
+devicectl uninstall -keep-data com.example.game
+```
+
+- `install` checks locally that each file is a ZIP holding an APK and that several files are all APKs, uploads each over `-packages` (127.0.0.1:7103) as `devicectl-<n>-<file name>`, compares the device's SHA-256 with its own, calls `packages.install` and prints progress to stderr until `packages.installed` or `packages.failed`; it waits at least 10 minutes for each event.
+- `-splits all` installs every APK of a bundle; `-grant=false`, `-replace=false` and `-downgrade` map to the call's options.
+- `uninstall` calls `packages.uninstall` and prints the result.
+
 Answering an NFC card's APDUs (PROTOCOL.md, NFC):
 
 ```sh

@@ -3,7 +3,7 @@
 The Popcan system app (`app.popcan.device`, `apps/device`) serves one local
 protocol for everything the portal drives inside Android: the keyboard, the
 biometric sensors, recents, the app list, the system contacts and
-calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone, sensors, location and device settings, per-app network routes and the owner of a connection, and the UI tree of native screens and web pages alike. `cmd/devicectl` is a reference client.
+calendar, passkeys, notifications, email, SMS and dial requests, virtual displays and input, the camera and the microphone, sensors, location and device settings, per-app network routes and the owner of a connection, installing and removing apps, and the UI tree of native screens and web pages alike. `cmd/devicectl` is a reference client.
 
 ## Transport
 
@@ -22,7 +22,7 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
 The first line the server sends on every connection:
 
 ```json
-{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net"]}}
+{"event":"hello","data":{"protocol":"popcan.device","version":1,"features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages"]}}
 ```
 
 A client checks `protocol` and `version` before sending anything. A
@@ -42,7 +42,7 @@ request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call), `timeout`, `nothing_pending`, `hal_unavailable`,
 `enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, contacts and
-calendar before the user is unlocked, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected), `unsupported` (the kernel can't steer), `internal`. Messages are for logs only and
+calendar before the user is unlocked, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected), `unsupported` (the kernel can't steer, a system install), `internal`, and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `aborted`, `failed`). Messages are for logs only and
 may change.
 
 ## Methods
@@ -146,6 +146,12 @@ may change.
 | `net.reset` | | `NetState`: no routes, no MITM, everything direct |
 | `net.owner` | `{proto:"tcp"\|"udp", src, srcPort, dst, dstPort}` | `{uid, packages, sharedUserId?, route, mitm}`: the app owning that socket |
 | `net.uids` | | `{uids:[{uid, packages, sharedUserId?}]}`: every app uid |
+| `packages.install` | `{upload \| uploads:[id], splits?="device"\|"all", replace?=true, grant?=true, downgrade?=false, target?="user"}` | `{id, queued}`: queues the install and returns; the outcome comes as `packages.installed` or `packages.failed` with this `id` (the first upload's) |
+| `packages.info` | `{upload \| uploads:[id], splits?}` | `PackageInfo`: what `install` would do, without installing |
+| `packages.list` | `{thirdParty?=true}` | `{packages:[{package, versionName?, versionCode, splits, installer?, system, enabled, firstInstall, lastUpdate}]}`, sorted by package |
+| `packages.uninstall` | `{package, keepData?=false}` | `{package, keptData}` |
+| `packages.uploads` | | `{uploads:[{id, name?, size, complete, busy, expiresAt?}]}` |
+| `packages.discard` | `{upload}` | `{upload}`: deletes a finished upload now |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
 as the current input method; otherwise they fail with `no_editor`.
@@ -185,6 +191,9 @@ as the current input method; otherwise they fail with `no_editor`.
 | `nfc.apdu` | `{id, seq, data}`: a command APDU for the card; answer with `nfc.respond` |
 | `nfc.tag.written` | `{id, ndef, records}`: an app wrote the tag's NDEF message |
 | `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: at most one per 300 ms, while `ui.watch` is on |
+| `packages.progress` | `{id, stage:"inspecting"\|"writing"\|"committing"\|"obb", bytes?, total?}`: at most two a second while writing |
+| `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}` |
+| `packages.failed` | `{id, package?, code, message, installed?}`: `installed` is true when only the OBB files failed |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
@@ -669,3 +678,72 @@ screen; lists and pages only hold the rows near the visible ones.
 Where the tree says nothing (canvas, games, Flutter without semantics),
 `display.screenshot` and coordinates remain. Screen text is the app's and
 untrusted.
+
+## Packages
+
+The system app installs apps itself, from the files the portal uploads: a plain APK, the APKs of one package (base and splits), or a bundle as app stores and mirrors ship it. Nothing is modified or re-signed; Android's PackageInstaller gets the original APKs (DECISIONS 30).
+
+### Upload socket: `@popcan.packages`
+
+`adb forward tcp:7103 localabstract:popcan.packages`, the same peer rule as `@popcan.device` (root, shell, system). One upload per connection:
+
+1. The client sends a header line: `{"id":"game","name":"game.xapk","size":1234567}`. `id` matches `[A-Za-z0-9._-]{1,64}` and names the upload in `packages.*` calls; `name` (at most 256 characters) is shown back, never used as a path.
+2. The server answers `{"ok":true}`, or `{"ok":false,"error":{"code","message"}}` and closes: `bad_params` (header, id, `size` outside 1 byte to 4 GiB), `busy` (16 uploads are kept already, or that id is being written or installed), `storage` (the size plus every unfinished upload plus 512 MiB would not fit).
+3. The client sends exactly `size` bytes. They are streamed to a file in the system app's device-protected storage, never held in memory; anything after `size` is ignored.
+4. The server answers `{"ok":true,"id","size","sha256"}` and closes. A connection that closes early or stays silent for 60 s loses its upload.
+
+An upload with the id of a finished, idle one replaces it. A finished upload is kept 30 minutes after it was written or last used, then deleted; a successful install deletes it at once, a failed one keeps it for another try (with `downgrade`, say). Uploads don't survive a restart of the system app.
+
+### Formats
+
+The format is detected from the content, never from the file name:
+
+| Upload | Detected by | Installed |
+|---|---|---|
+| APK | a ZIP with `AndroidManifest.xml` at the root | itself |
+| several uploads | each one an APK | one package: exactly one base and its splits |
+| XAPK (APKPure) | `manifest.json` at the root | the `*.apk` at the root; OBB files from `expansions` and `Android/obb/<pkg>/*` |
+| APKS (bundletool, SAI) | `toc.pb`, or APKs at the root, in `splits/` or `asset-slices/` | those APKs; `standalones/` (pre-Lollipop) are ignored |
+| APKM (APKMirror) | `info.json` at the root | the `*.apk` at the root; the old encrypted APKM is refused as `invalid` |
+
+Every APK's manifest is read with the framework's own binary XML parser (package, split name, `configForSplit`, `isFeatureSplit`, `versionCode`, `splitTypes`, `requiredSplitTypes`, `minSdkVersion`), the base with `PackageManager.getPackageArchiveInfo` (label, version, permissions, signing certificates). An archive holds at most 20000 entries, 256 APKs and 64 OBB files, and no entry may expand beyond 4 GiB.
+
+### Choosing splits
+
+With `splits:"device"` (the default) the base and every feature split and asset pack the bundle has are kept, and of each module's configuration splits (`config.*`, `<module>.config.*`):
+
+- ABI: the first of `Build.SUPPORTED_ABIS` the module has a split for; none matching fails the install as `incompatible`.
+- Density: the smallest at or above the screen's density, else the largest.
+- Language: those of the system locales, plus English.
+- Anything else (texture formats, device tiers): kept.
+- A split type some kept APK requires (`requiredSplitTypes`) and no kept APK provides brings back every split providing it.
+
+`splits:"all"` installs every APK. `packages.info` lists what was chosen and skipped, with the reason (`abi`, `density`, `language`).
+
+### Checks and install
+
+Before the PackageInstaller session the device checks, and fails with the code in brackets: one base and consistent package name and `versionCode` across splits (`invalid`); `minSdkVersion` not above the device's API level and native code for one of its ABIs (`incompatible`); a signature at all, and one the installed version accepts (`hasSigningCertificate`, so rotated keys pass) (`signature`); no lower `versionCode` than the installed one unless `downgrade` (`downgrade`); no installed version when `replace` is false (`conflict`); free space for the chosen APKs and OBB files plus 512 MiB (`storage`). The system app refuses to install or uninstall itself.
+
+The session is a full install with install reason `user`, package source `other` (so Android's restricted settings for sideloaded apps don't apply) and no user action; `testOnly` APKs are allowed, and with `grant` every requested runtime permission is granted, restricted ones (SMS, call log, background location) allowlisted. The system app does not ask to become the update owner, so `adb install` and other installers can still update the app. `downgrade` asks Android to accept a lower `versionCode`, which it does on this image because the build is debuggable. One install runs at a time; up to 8 wait, more are refused with `busy`.
+
+`packages.failed` codes, from the device's own checks or from the PackageInstaller status (refined by the legacy `INSTALL_FAILED_*` code): `invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `aborted`, `timeout`, `failed` (any other failure), `internal`. `message` is for logs.
+
+OBB files are written after the install to `/sdcard/Android/obb/<package>/`, which vold then gives to the app's uid (group `ext_obb_rw`), as when the app writes them itself. If that fails the app stays installed and `packages.failed` carries `installed:true` and code `storage`.
+
+`target` is `user`; `target:"system"` is reserved for system packages a user supplies (designed separately) and fails with `unsupported`.
+
+`PackageInfo` from `packages.info`:
+
+```json
+{"format":"xapk","package":"com.example.game","label":"Example Game","versionName":"2.1","versionCode":2100,
+ "minSdk":26,"targetSdk":35,"abis":["arm64-v8a"],"permissions":["android.permission.INTERNET"],"bytes":184320000,
+ "splits":{"chosen":[{"name":"com.example.game.apk","size":180000000},{"name":"config.arm64_v8a.apk","split":"config.arm64_v8a","size":4000000}],
+           "skipped":[{"name":"config.armeabi_v7a.apk","split":"config.armeabi_v7a","size":3500000,"reason":"abi"}]},
+ "obb":[{"name":"main.2100.com.example.game.obb","size":1500000000}],
+ "installed":{"versionCode":2000,"versionName":"2.0","signatureMatch":true},
+ "problems":[]}
+```
+
+`problems` lists what would fail the install with these uploads (`replace` and no `downgrade` assumed). `label`, `name`, the package name and the permissions come from the uploaded files and are untrusted display text.
+
+`packages.uninstall` removes the app for the user (`keepData` keeps its data and cache, as `pm uninstall -k`) and fails with `not_found` when it isn't installed. Called again without `keepData` on an app uninstalled with it, it deletes the kept data. Any app can be removed, whoever installed it. For a system app Android decides what that means (removing its updates, or hiding it for the user).
