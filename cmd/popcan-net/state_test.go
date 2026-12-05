@@ -26,6 +26,13 @@ func TestDecodeState(t *testing.T) {
 		{name: "second user", in: `{"routes":[{"id":"a","tcp":1}],"uids":{"1010123":{"route":"a"}}}`, wantErr: "not an app uid"},
 		{name: "uid with sign", in: `{"uids":{"+10123":{"route":"direct","mitm":false}}}`, wantErr: "not a number"},
 		{name: "uid with leading zero", in: `{"uids":{"010123":{}}}`, wantErr: "not a number"},
+		{name: "dns only", in: `{"dns":{"port":7053},"uids":{"10123":{"dns":true},"20123":{"route":"direct","dns":true},"10124":{"dns":false}}}`, uids: 2},
+		{name: "dns with mitm", in: `{"mitm":{"tcp":8181},"dns":{"port":7053},"uids":{"10123":{"mitm":true,"dns":true}}}`, uids: 1},
+		{name: "dns without listener", in: `{"uids":{"10123":{"dns":true}}}`, wantErr: "dns without"},
+		{name: "dns on a route", in: `{"routes":[{"id":"a","tcp":1}],"dns":{"port":7053},"uids":{"10123":{"route":"a","dns":true}}}`, wantErr: "carries its own dns"},
+		{name: "dns for the resolver only", in: `{"dns":{"port":7053,"resolver":true}}`},
+		{name: "dns port zero", in: `{"dns":{"port":0}}`, wantErr: "dns: port"},
+		{name: "dns port too big", in: `{"dns":{"port":65536}}`, wantErr: "dns: port"},
 		{name: "unknown route", in: `{"uids":{"10123":{"route":"pl"}}}`, wantErr: "no route pl"},
 		{name: "mitm without listener", in: `{"uids":{"10123":{"mitm":true}}}`, wantErr: "mitm without"},
 		{name: "route named direct", in: `{"routes":[{"id":"direct","tcp":1}]}`, wantErr: "route id"},
@@ -78,7 +85,7 @@ func equalInts(a, b []int) bool {
 }
 
 func TestStateRoundTrip(t *testing.T) {
-	in := `{"routes":[{"id":"pl","tcp":7102,"udp":7202,"dns":7302,"proxy":"socks5://127.0.0.1:7301"}],"mitm":{"tcp":8181},"uids":{"10123":{"route":"pl","mitm":true},"10200":{"route":"pl"}}}`
+	in := `{"routes":[{"id":"pl","tcp":7102,"udp":7202,"dns":7302,"proxy":"socks5://127.0.0.1:7301"}],"mitm":{"tcp":8181},"dns":{"port":7053},"uids":{"10123":{"route":"pl","mitm":true},"10200":{"route":"pl"},"10201":{"route":"direct","dns":true}}}`
 	s, err := decodeState([]byte(in))
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +108,7 @@ func FuzzDecodeState(f *testing.F) {
 	f.Add(`{}`)
 	f.Add(`{"routes":[{"id":"pl","tcp":7102,"udp":7202}],"mitm":{"tcp":8181},"uids":{"10123":{"route":"pl","mitm":true}}}`)
 	f.Add(`{"uids":{"4294967296":{}}}`)
+	f.Add(`{"mitm":{"tcp":8181},"dns":{"port":7053},"uids":{"10123":{"dns":true},"10124":{"mitm":true,"dns":true}}}`)
 	f.Fuzz(func(t *testing.T, in string) {
 		s, err := decodeState([]byte(in))
 		if err != nil {
@@ -112,6 +120,9 @@ func FuzzDecodeState(f *testing.F) {
 			}
 			if _, ok := s.route(c.Route); !ok && c.Route != direct {
 				t.Fatalf("route %q accepted", c.Route)
+			}
+			if c.DNS && (s.DNS == nil || c.Route != direct) {
+				t.Fatalf("dns choice %+v accepted with listener %+v", c, s.DNS)
 			}
 		}
 		_ = compile(s, Caps{Redirect: true, TProxy: true, IPv6: true}).Text()

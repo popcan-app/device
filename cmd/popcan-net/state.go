@@ -20,6 +20,7 @@ const (
 	firstAppUID  = 10000
 	lastAppUID   = 29999
 	direct       = "direct"
+	aidDNS       = 1051
 )
 
 type Route struct {
@@ -36,14 +37,21 @@ type Mitm struct {
 	QUIC  string `json:"quic,omitempty"`
 }
 
+type DNS struct {
+	Port     int  `json:"port"`
+	Resolver bool `json:"resolver,omitempty"`
+}
+
 type Choice struct {
 	Route string `json:"route"`
 	Mitm  bool   `json:"mitm,omitempty"`
+	DNS   bool   `json:"dns,omitempty"`
 }
 
 type State struct {
 	Routes []Route           `json:"routes"`
 	Mitm   *Mitm             `json:"mitm,omitempty"`
+	DNS    *DNS              `json:"dns,omitempty"`
 	UIDs   map[uint32]Choice `json:"uids"`
 }
 
@@ -60,6 +68,7 @@ func decodeState(b []byte) (State, error) {
 	var raw struct {
 		Routes []Route           `json:"routes"`
 		Mitm   *Mitm             `json:"mitm"`
+		DNS    *DNS              `json:"dns"`
 		UIDs   map[string]Choice `json:"uids"`
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
@@ -70,7 +79,7 @@ func decodeState(b []byte) (State, error) {
 	if len(raw.UIDs) > maxUIDs {
 		return State{}, badState("more than %d uids", maxUIDs)
 	}
-	s := State{Routes: raw.Routes, Mitm: raw.Mitm, UIDs: make(map[uint32]Choice, len(raw.UIDs))}
+	s := State{Routes: raw.Routes, Mitm: raw.Mitm, DNS: raw.DNS, UIDs: make(map[uint32]Choice, len(raw.UIDs))}
 	for k, c := range raw.UIDs {
 		u, err := strconv.ParseUint(k, 10, 32)
 		if err != nil || strconv.FormatUint(u, 10) != k {
@@ -145,6 +154,9 @@ func (s *State) normalize() error {
 			return badState("mitm: quic must be reject")
 		}
 	}
+	if s.DNS != nil && !validPort(s.DNS.Port, false) {
+		return badState("dns: port must be 1 to 65535")
+	}
 	for u, c := range s.UIDs {
 		if u < firstAppUID || u > lastAppUID {
 			return badState("uid %d is not an app uid", u)
@@ -158,7 +170,13 @@ func (s *State) normalize() error {
 		if c.Mitm && s.Mitm == nil {
 			return badState("uid %d: mitm without a mitm listener", u)
 		}
-		if c.Route == direct && !c.Mitm {
+		if c.DNS && s.DNS == nil {
+			return badState("uid %d: dns without a dns listener", u)
+		}
+		if c.DNS && c.Route != direct {
+			return badState("uid %d: dns on route %s, which carries its own dns", u, c.Route)
+		}
+		if c.Route == direct && !c.Mitm && !c.DNS {
 			delete(s.UIDs, u)
 			continue
 		}
