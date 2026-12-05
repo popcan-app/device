@@ -123,7 +123,7 @@ final class Server {
                 hello.put("uid", Process.myUid());
                 Ops.features(hello.getJSONArray("features"));
                 hello.getJSONArray("features").put("web").put("peerUid").put("isolationSubnets").put("browserClosed").put("ready").put("managementNetworks");
-                hello.getJSONArray("features").put("dnsSteering");
+                hello.getJSONArray("features").put("dnsSteering").put("contactsVisibility");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -251,6 +251,13 @@ final class Server {
                 return p -> contacts().list(p);
             case "contacts.reset":
                 return p -> contacts().reset(p);
+            case "contacts.visibility.set":
+                return p -> {
+                    contacts();
+                    return ContactsVisibility.set(p);
+                };
+            case "contacts.visibility.list":
+                return ContactsVisibility::list;
             case "calendar.calendars":
                 return p -> calendar().calendars(p);
             case "calendar.pushCalendars":

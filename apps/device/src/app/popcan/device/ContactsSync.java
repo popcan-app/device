@@ -8,6 +8,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.provider.ContactsContract;
 import android.provider.ContactsContract.CommonDataKinds.Email;
+import android.provider.ContactsContract.CommonDataKinds.GroupMembership;
 import android.provider.ContactsContract.CommonDataKinds.Note;
 import android.provider.ContactsContract.CommonDataKinds.Organization;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
@@ -15,9 +16,12 @@ import android.provider.ContactsContract.CommonDataKinds.Photo;
 import android.provider.ContactsContract.CommonDataKinds.StructuredName;
 import android.provider.ContactsContract.CommonDataKinds.StructuredPostal;
 import android.provider.ContactsContract.Data;
+import android.provider.ContactsContract.Groups;
 import android.provider.ContactsContract.RawContacts;
 import android.util.Base64;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -82,7 +86,13 @@ final class ContactsSync {
                 ops.add(ContentProviderOperation.newDelete(sync(Data.CONTENT_URI))
                         .withSelection(Data.RAW_CONTACT_ID + "=?", new String[] {String.valueOf(raw)}).build());
             }
-            for (ContentValues dv : dataRows(c)) {
+            ArrayList<ContentValues> rows = dataRows(c);
+            for (String label : groups(c)) {
+                ContentValues gv = row(GroupMembership.CONTENT_ITEM_TYPE);
+                gv.put(GroupMembership.GROUP_ROW_ID, group(label));
+                rows.add(gv);
+            }
+            for (ContentValues dv : rows) {
                 ContentProviderOperation.Builder b = ContentProviderOperation.newInsert(sync(Data.CONTENT_URI)).withValues(dv);
                 if (back >= 0) b.withValueBackReference(Data.RAW_CONTACT_ID, back);
                 else b.withValue(Data.RAW_CONTACT_ID, raw);
@@ -94,6 +104,40 @@ final class ContactsSync {
             out.put(new JSONObject().put("id", id).put("localId", localId));
         }
         return new JSONObject().put("upserted", upserted).put("deleted", deleted).put("items", out);
+    }
+
+    static ArrayList<String> groups(JSONObject c) throws Exception {
+        JSONArray a = Limits.list(c, "groups");
+        ArrayList<String> out = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) {
+            String g = a.opt(i) instanceof String ? a.getString(i) : "";
+            if (g.isEmpty() || g.length() > Limits.ID || g.indexOf('\0') >= 0) throw new Server.Failure("bad_params", "groups must be 1 to " + Limits.ID + " characters");
+            if (!out.contains(g)) out.add(g);
+        }
+        return out;
+    }
+
+    private long group(String label) {
+        try (Cursor c = cr.query(sync(Groups.CONTENT_URI), new String[] {Groups._ID},
+                MINE + " AND " + Groups.SOURCE_ID + "=? AND " + Groups.DELETED + "=0", new String[] {Accounts.TYPE, Accounts.NAME, label}, null)) {
+            if (c != null && c.moveToFirst()) return c.getLong(0);
+        }
+        ContentValues v = new ContentValues();
+        v.put(Groups.ACCOUNT_NAME, Accounts.NAME);
+        v.put(Groups.ACCOUNT_TYPE, Accounts.TYPE);
+        v.put(Groups.SOURCE_ID, label);
+        v.put(Groups.TITLE, label);
+        v.put(Groups.GROUP_VISIBLE, 1);
+        return Long.parseLong(cr.insert(sync(Groups.CONTENT_URI), v).getLastPathSegment());
+    }
+
+    private Map<Long, String> labels() {
+        Map<Long, String> m = new HashMap<>();
+        try (Cursor c = cr.query(sync(Groups.CONTENT_URI), new String[] {Groups._ID, Groups.SOURCE_ID, Groups.TITLE},
+                MINE + " AND " + Groups.DELETED + "=0", MINE_ARGS, null)) {
+            while (c != null && c.moveToNext()) m.put(c.getLong(0), c.isNull(1) ? c.getString(2) : c.getString(1));
+        }
+        return m;
     }
 
     private Long rawBySource(String id) {
@@ -184,7 +228,8 @@ final class ContactsSync {
 
     JSONObject read(long raw) throws Exception {
         JSONObject c = new JSONObject();
-        JSONArray phones = new JSONArray(), emails = new JSONArray(), addresses = new JSONArray();
+        JSONArray phones = new JSONArray(), emails = new JSONArray(), addresses = new JSONArray(), groups = new JSONArray();
+        Map<Long, String> labels = null;
         try (Cursor r = cr.query(sync(RawContacts.CONTENT_URI), new String[] {RawContacts.STARRED},
                 RawContacts._ID + "=?", new String[] {String.valueOf(raw)}, null)) {
             if (r != null && r.moveToFirst()) c.put("starred", r.getInt(0) == 1);
@@ -223,6 +268,11 @@ final class ContactsSync {
                     case Note.CONTENT_ITEM_TYPE:
                         opt(c, "note", str(d, Note.NOTE));
                         break;
+                    case GroupMembership.CONTENT_ITEM_TYPE:
+                        if (labels == null) labels = labels();
+                        String label = labels.get(d.getLong(d.getColumnIndexOrThrow(GroupMembership.GROUP_ROW_ID)));
+                        if (label != null) groups.put(label);
+                        break;
                     case Photo.CONTENT_ITEM_TYPE:
                         byte[] b = d.getBlob(d.getColumnIndexOrThrow(Photo.PHOTO));
                         if (b != null) c.put("photo", Base64.encodeToString(b, Base64.NO_WRAP));
@@ -235,6 +285,7 @@ final class ContactsSync {
         if (phones.length() > 0) c.put("phones", phones);
         if (emails.length() > 0) c.put("emails", emails);
         if (addresses.length() > 0) c.put("addresses", addresses);
+        if (groups.length() > 0) c.put("groups", groups);
         return c;
     }
 
@@ -341,6 +392,7 @@ final class ContactsSync {
 
     JSONObject reset(JSONObject p) throws Exception {
         int n = cr.delete(sync(RawContacts.CONTENT_URI), MINE, MINE_ARGS);
+        cr.delete(sync(Groups.CONTENT_URI), MINE, MINE_ARGS);
         return new JSONObject().put("deleted", n);
     }
 

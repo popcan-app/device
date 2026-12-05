@@ -130,6 +130,7 @@ type Contact struct {
 	Organization *ContactOrganization `json:"organization,omitempty"`
 	Note         string               `json:"note,omitempty"`
 	Photo        []byte               `json:"photo,omitempty"`
+	Groups       []string             `json:"groups,omitempty"`
 }
 
 type CalendarEvent struct {
@@ -242,6 +243,41 @@ func (a API) ContactsList(ctx context.Context, p Page) (ContactList, error) {
 
 func (a API) ContactsReset(ctx context.Context) (DeletedCount, error) {
 	return call[DeletedCount](ctx, a, "contacts.reset", nil)
+}
+
+const (
+	VisibilityAll  = "all"
+	VisibilityNone = "none"
+	VisibilitySome = "some"
+)
+
+type ContactsVisibility struct {
+	Package  string   `json:"package"`
+	Mode     string   `json:"mode"`
+	Contacts []string `json:"contacts,omitempty"`
+	Groups   []string `json:"groups,omitempty"`
+}
+
+type ContactsVisibilityRule struct {
+	Package   string   `json:"package"`
+	Mode      string   `json:"mode"`
+	Contacts  []string `json:"contacts,omitempty"`
+	Groups    []string `json:"groups,omitempty"`
+	Installed bool     `json:"installed"`
+	Visible   *int     `json:"visible,omitempty"`
+}
+
+type ContactsVisibilityList struct {
+	Apps  []ContactsVisibilityRule `json:"apps"`
+	Ready bool                     `json:"ready"`
+}
+
+func (a API) ContactsVisibilitySet(ctx context.Context, p ContactsVisibility) (ContactsVisibilityRule, error) {
+	return call[ContactsVisibilityRule](ctx, a, "contacts.visibility.set", p)
+}
+
+func (a API) ContactsVisibilityList(ctx context.Context) (ContactsVisibilityList, error) {
+	return call[ContactsVisibilityList](ctx, a, "contacts.visibility.list", nil)
 }
 
 type Calendar struct {
