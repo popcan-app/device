@@ -13,6 +13,9 @@ Abstract `@popcan.net`, one JSON object per line, the same framing as `@popcan.d
 | `apply` | `{routes:[Route], mitm?:Mitm, uids:{"<uid>":{route, mitm?}}}` | as `state`, after the rules were replaced |
 | `rules` | | `{text}`: the rules as rendered now, in nft's syntax |
 | `flushDns` | `{netIds:[n]}` | runs `service call dnsresolver 11 i32 <n>` for each |
+| `guard` | | `{applied, error?, ports, extraPorts, interfaces, subnets, dns}`: the app isolation table as applied now |
+| `guard.set` | `{ports:[port]}` | as `guard`: replaces the extra ports (at most 64, 1 to 65535), written to `/data/vendor/popcan-net/guard.json` before the table is rebuilt |
+| `guard.rules` | | `{text}`: the isolation table in nft's syntax |
 
 `Route` and `Mitm` are the protocol's. The desired state is validated as a whole: route ids `[a-z0-9-]{1,32}` and not `direct`, at most 16 routes, ports 1 to 65535, uids 10000 to 29999 (apps and their SDK sandboxes, user 0) and at most 8192 of them, every route a uid names must exist, and `mitm` needs the listener. A uid that is direct without MITM is dropped. An invalid state is refused (`bad_params`) and changes nothing.
 
@@ -26,6 +29,19 @@ Abstract `@popcan.net`, one JSON object per line, the same framing as `@popcan.d
 - Traffic to loopback (`oifname "lo"`) is never steered, so an app can still reach a local listener.
 - At start it probes, with a throwaway table, whether the kernel takes `redirect`, `tproxy ip` and the IPv6 forms, and renders only what it takes (`available`): without TPROXY a route's UDP other than DNS is rejected and DNS goes to its `dns` port; without REDIRECT every steered connection is refused.
 
+## App isolation
+
+App uids must not reach root adbd, the sidecars' listeners or the container's network. The table `inet popcan_guard` does that on the output hook at priority -250, before netd's chains and before any `oifname "lo" accept`: a socket whose uid is an app uid (`uid % 100000` in 10000 to 29999 or 90000 to 99999 for users 0 to 99, which covers apps, SDK sandboxes and isolated processes of every user and work profile, and every uid from 10000000 up) jumps to a chain that rejects (TCP reset, ICMP port unreachable otherwise):
+
+- any port in the guard's list on any of the device's own addresses (`fib daddr type local`: 127.0.0.0/8, ::1 and the interfaces' addresses): 5555 (adbd) always, every route's `tcp`, `udp` and `dns` port and the MITM port from the applied state, and the extra ports set with `guard.set`;
+- anything leaving through an interface the container runtime created (`eth0` under Docker), and anything addressed to those interfaces' subnets (link-local excluded), except TCP and UDP port 53 to a resolver from the runtime's `/etc/resolv.conf` that lies in one of them.
+
+Ports not in the list stay open on loopback, so apps keep talking to their own local servers, and apps' normal traffic leaves through Wi-Fi or `eth1`, which the image creates after the snapshot.
+
+- `popcan-net -guard`, run by popcan-init before Android starts, records the runtime's interfaces, subnets and resolvers in `/dev/.popcan-guard.json` and applies the table with the persisted state's ports, so the guard exists before any app; if the kernel refuses it the container stops.
+- The daemon reads that record (or takes a fresh snapshot without one), rebuilds the table in one transaction whenever the applied state or the extra ports change, and puts it back within 2 s if it disappears.
+- The table never depends on the system app: with no routes and no extra ports adbd's port and the container's network are still closed to apps.
+
 ## Rules
 
 `testdata/*.nft` are golden renderings (`go test ./cmd/popcan-net -update`). In short, per steered uid:
@@ -37,11 +53,14 @@ Abstract `@popcan.net`, one JSON object per line, the same framing as `@popcan.d
 
 ## Tests
 
+`guard_it_test.go` (`-tags it`, `-run TestGuardKernel`) applies the isolation table to a real kernel with a dummy `eth9` and checks that clients under app uids of users 0 and 10, an SDK sandbox uid, an isolated-process uid and uids above 10000000 are refused on port 5555 at 127.0.0.1, 127.0.0.2 and the interface address, on a protected loopback port, on the subnet and through the interface, while an unprotected loopback port stays open and uids 0, 1000, 2000, 65532 and 101000 reach everything.
+
+
 `go test ./cmd/popcan-net` runs everywhere: state validation, the peer check, the line protocol against a fake kernel, golden renderings and fuzz targets. `kernel_it_test.go` (`-tags it`) applies the full golden state to a real kernel as root and checks, with clients running under app uids, that TCP, MITM, DNS fallback and TPROXY'd UDP reach the right listener with their original destination, that a direct uid and loopback are left alone, and that a deleted ip rule is restored. Run it in a throwaway container:
 
 ```sh
 docker run --rm --cap-add NET_ADMIN -v "$PWD":/src -w /src golang:1.27.2-bookworm \
-  sh -c 'apt-get update -qq && apt-get install -y -qq iproute2 nftables && go test -tags it -run TestKernel ./cmd/popcan-net'
+  sh -c 'apt-get update -qq && apt-get install -y -qq iproute2 nftables && go test -mod=mod -tags it -run "TestKernel|TestGuardKernel" ./cmd/popcan-net'
 ```
 
 Linux only (`main_other.go` exits).

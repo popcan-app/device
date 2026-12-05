@@ -97,7 +97,9 @@ jobs:
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
-          build-args: ${{ needs.check.outputs.args }}
+          build-args: |
+            ${{ needs.check.outputs.args }}
+            POPCAN_VERSION=16-${{ github.sha }}
           provenance: mode=max
           sbom: true
           outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) }}

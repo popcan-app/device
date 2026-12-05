@@ -2,9 +2,7 @@ Popcan device image
 Copyright 2026 the Popcan authors
 
 This repository's build scripts, init, system app, HALs and tools are
-licensed under the Apache License, Version 2.0 (LICENSE). It started from
-holtdroid-redroid (https://github.com/holtdroid/holtdroid-redroid),
-Apache-2.0, copyright the Holtdroid authors.
+licensed under the Apache License, Version 2.0 (LICENSE).
 
 The image built from it contains third-party components under their own
 licences. A copy of this file and of LICENSE is in the image at

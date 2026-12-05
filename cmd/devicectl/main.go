@@ -1,7 +1,10 @@
 // Command devicectl talks to the Popcan system app's control socket
-// (docs/PROTOCOL.md) through a forwarded port:
+// (docs/PROTOCOL.md), directly from the device's network namespace
+// (-addr @popcan.device, as a sidecar does) or through a forwarded port:
 //
 //	adb forward tcp:7100 localabstract:popcan.device
+//	devicectl hello
+//	devicectl screenshot -display 0 -format jpeg -max-side 720 screen.jpg
 //	devicectl call ime.commit '{"text":"привет"}'
 //	devicectl wait biometric.prompt
 //	devicectl events
@@ -42,10 +45,10 @@ type message struct {
 }
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:7100", "forwarded control socket")
+	addr := flag.String("addr", "127.0.0.1:7100", "control socket: host:port, or @name for an abstract socket in this network namespace")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port] [-timeout d] call <method> [params JSON] | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] [-target user|system] <file>... | uninstall [-keep-data] <package>")
+		fmt.Fprintln(os.Stderr, "usage: devicectl [-addr host:port|@abstract] [-timeout d] hello | call <method> [params JSON] | screenshot [-display n] [-format png|jpeg] [-quality q] [-max-side n] <file> | wait <event> | events | authenticator [-deny] <keys.json> | card [-uid hex] [-historical hex] <apdus.json> | camera [-camera c] [-fps n] [-duration d] <image>... | microphone [-tone hz] [-duration d] [-channels n] [file.s16le] | install [-packages host:port] [-splits device|all] [-grant=false] [-replace=false] [-downgrade] [-target user|system] <file>... | uninstall [-keep-data] <package>")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -77,7 +80,7 @@ func run(addr string, timeout time.Duration, args []string) error {
 			return err
 		}
 	}
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	conn, err := dial(addr)
 	if err != nil {
 		return err
 	}
@@ -106,6 +109,15 @@ func run(addr string, timeout time.Duration, args []string) error {
 		return fmt.Errorf("expected hello, got %s", in.Text())
 	}
 	switch args[0] {
+	case "hello":
+		fmt.Println(in.Text())
+		return nil
+	case "screenshot":
+		o, err := parseScreenshot(args[1:])
+		if err != nil {
+			return err
+		}
+		return screenshot(sender(conn), next, o, os.Stderr)
 	case "call":
 		if len(args) < 2 {
 			return errors.New("call needs a method")

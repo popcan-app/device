@@ -10,8 +10,9 @@ It guarantees, in this order, before it execs `/init`:
 4. `/dev/loop0..511` exist.
 5. `POPCAN_CA_CERTS`, when set, holds only valid CA certificates (at most 32), each written to `/dev/.popcan-ca/<subject_hash_old>.<n>` for the `popcan-cacerts` boot script.
 6. System packages the system app staged in its store (`state.json` and files owned by its uid, sizes and SHA-256 as recorded) are mounted read-only as `user-<id>` directories in a copy of `/system/priv-app` under `/dev/.popcan-system-packages`, bound over the original; those marked for removal are deleted with Android's caches for them, and `boot.json` there tells the system app what was mounted. `POPCAN_SYSTEM_PACKAGES=off` skips mounting.
-7. The identity's `ro.*` properties are appended to a copy of `/system/product/etc/build.prop` under `/dev/.popcan-identity` and the copy is bound over the original for this boot; the image is unchanged.
-8. When it runs under an AppArmor profile named `<x>-init`, Android is confined to `<x>`.
-9. `/init` gets the remaining arguments plus `androidboot.serialno` (the configured serial, else one kept in `/data/.popcan-serial`); `POPCAN_*` variables are removed from its environment.
+7. App uids can't reach adbd, the device's listener ports or the container's own network: `/vendor/bin/popcan-net -guard` records the interfaces the container runtime created (with their subnets and the runtime's resolvers) in `/dev/.popcan-guard.json` and applies the nf_tables table `inet popcan_guard`, before any app can exist (see [popcan-net](../popcan-net/README.md#app-isolation)). If the kernel refuses it, the container stops.
+8. The identity's `ro.*` properties are appended to a copy of `/system/product/etc/build.prop` under `/dev/.popcan-identity` and the copy is bound over the original for this boot; the image is unchanged.
+9. When it runs under an AppArmor profile named `<x>-init`, Android is confined to `<x>`.
+10. `/init` gets the remaining arguments plus `androidboot.serialno` (the configured serial, else one kept in `/data/.popcan-serial`); `POPCAN_*` variables are removed from its environment.
 
 Any failure before the exec stops the container with a message on stderr; it never boots Android half-configured. Linux only (`main_other.go` exits).

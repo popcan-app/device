@@ -84,6 +84,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init: system packages:", err)
 		os.Exit(1)
 	}
+	if err := isolateApps(); err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init: app isolation:", err)
+		os.Exit(1)
+	}
 	if err := exec.Command("/proc/self/exe", "--guard").Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init: start guard:", err)
 		os.Exit(1)

@@ -4,7 +4,7 @@ What only the maintainer can decide. Each has a recommended answer; an answered 
 
 ## 1. When does the repository become public?
 
-The registry already lists `device` as public under Apache-2.0, like redroid and holtdroid-redroid, and the image will be pulled by Popcan users. GitHub's repository is private until the maintainer decides. A private repository's ghcr package is private too, so users could not pull it. **Recommended:** make the repository and the package public together, once Molo pulls `ghcr.io/popcan-app/device:16` in its own tests.
+The registry already lists `device` as public under Apache-2.0, like redroid, and the image will be pulled by Popcan users. GitHub's repository is private until the maintainer decides. A private repository's ghcr package is private too, so users could not pull it. **Recommended:** make the repository and the package public together, once Popcan pulls `ghcr.io/popcan-app/device:16` in its own tests.
 
 ## 2. GPL-2.0 nftables in the image
 
