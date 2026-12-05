@@ -1,0 +1,33 @@
+# popcan-web
+
+Installed as `/vendor/bin/popcan-web` (root:shell, 0750) and started by init at `post-fs-data` as the `shell` user, with no capabilities. It reads the pages of Chromium and of debuggable WebViews over their DevTools sockets inside Android and turns them into structured content. Only the Popcan system app drives it; the device protocol's `web.*` methods ([docs/PROTOCOL.md](../../docs/PROTOCOL.md#web-content)) are the public face.
+
+## Why shell
+
+Chromium and WebView accept a DevTools connection only from root, `shell` or the app's own uid, so the system app (an app uid) can't connect itself. `shell` is enough for that check and is less than root: the helper needs no capability, no file outside `/proc/net/unix` and `/data/system/packages.list` (group `package_info`), and nothing it does depends on root.
+
+## Socket
+
+Abstract `@popcan.web`, one JSON object per line, the same framing as `@popcan.device` and `@popcan.net`. A connection is accepted only from uid 0 or the uid `/data/system/packages.list` gives `app.popcan.device` (SO_PEERCRED, read again for each connection, `internal/peer`); anything else is closed before a byte is read. At most 8 connections at once; requests on one connection are answered in order.
+
+| Method | Params | Result |
+|---|---|---|
+| `ping` | | `{}` |
+| `targets` | | `{targets:[{page, browser, pid?, id, type, title, url, attached?, visible?, empty?, screen?, windowId?, window?}], unreachable:[browser]}` |
+| `snapshot` | `{page, format, maxBytes?, main?, max?}` | as `web.snapshot` |
+| `html` | `{page, maxBytes?}` | the serialized DOM (`DOM.getOuterHTML`), as `web.html {clean:false}` |
+| `dom`, `forms`, `navigate`, `cookies`, `cookies.clear`, `storage`, `storage.clear`, `eval` | as the `web.*` method of the same name | |
+
+The system app adds the display of each page, the eval switch and its audit event; the helper knows nothing about displays or policy.
+
+## How it reads pages
+
+- Browsers are found in `/proc/net/unix`: listening abstract sockets named `chrome_devtools_remote`, `chrome_devtools_remote_<pid>` or `webview_devtools_remote_<pid>`, nothing else. A page id names one of those sockets and a target id (`[A-Za-z0-9._-]{1,64}`), so a call can never reach another socket.
+- Targets come from the browser target's `Target.getTargets`, with `Browser.getWindowForTarget` for each page (Chromium groups its tabs into windows; the bounds are the window's size in dp), merged with `/json/list` (WebView's `attached`, `visible` and on-screen rectangle). If the browser target is missing, `/json/list` alone.
+- Content comes from one `DOMSnapshot.captureSnapshot` with the computed `display` and `visibility`: the DOM of the page and its same-process frames, which nodes are rendered, their boxes, and the current values of form fields, without running script in the page. The HTML cleaning, the Markdown and text conversion, links, images, forms and the DOM tree are computed here in Go (`golang.org/x/net/html` renders the cleaned HTML).
+- Navigation, cookies and storage are DevTools domains: `Page.navigate` (+ `Page.loadEventFired`), `Network.getCookies` / `Network.deleteCookies` for a page, `Storage.getCookies` / `Storage.setCookies` (expired) on the browser target for a site, `DOMStorage.getDOMStorageItems` / `DOMStorage.clear`, `IndexedDB.requestDatabaseNames` / `requestDatabase` (names and object stores, no records), `CacheStorage.requestCacheNames`, `Storage.getUsageAndQuota`, `Storage.clearDataForOrigin`. Chromium answers the storage domains only on a page target (the browser target replies `Internal error`), so a `site` is reached through any open page of the browser, and `not_found` without one.
+- `eval` is `Runtime.evaluate` with `returnByValue` and `awaitPromise`; the system app refuses it unless the portal turned it on.
+
+## Limits
+
+Every call has a deadline (`timeoutMs`, 10 s by default, at most 30 s). DevTools messages are read up to 64 MiB, a snapshot up to 400 000 nodes (`too_large` beyond), `/json/list` up to 4 MiB, request lines up to 1 MiB. Results are capped by `maxBytes` (1 MiB by default, at most 8 MiB): text is cut at a UTF-8 boundary and lists lose their tail, with `truncated:true`. Each request recovers from a panic and answers `internal`.
