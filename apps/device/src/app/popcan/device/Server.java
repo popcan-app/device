@@ -65,13 +65,7 @@ final class Server {
     }
 
     private void serve() {
-        LocalServerSocket server;
-        try {
-            server = new LocalServerSocket(SOCKET);
-        } catch (IOException e) {
-            Log.e(App.TAG, "listen @" + SOCKET, e);
-            return;
-        }
+        LocalServerSocket server = Sockets.listen(SOCKET);
         Log.i(App.TAG, "listening on @" + SOCKET);
         for (;;) {
             try {
@@ -127,6 +121,7 @@ final class Server {
                 if (Nfc.available(app)) hello.getJSONArray("features").put("nfc");
                 hello.getJSONArray("features").put("clipboard").put("isolation").put("screenshots").put("launchUri").put("uiWatchDisplays");
                 hello.put("image", Version.describe());
+                hello.put("uid", Process.myUid());
                 Ops.features(hello.getJSONArray("features"));
                 hello.getJSONArray("features").put("web");
                 JSONObject msg = new JSONObject();

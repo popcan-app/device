@@ -7,6 +7,7 @@ import (
 	"flag"
 	"log"
 	"net"
+	"strings"
 
 	"github.com/popcan-app/device/internal/peer"
 	"golang.org/x/sys/unix"
@@ -14,19 +15,44 @@ import (
 
 const maxConns = 8
 
-func peerUID(c *net.UnixConn) (uint32, bool) {
+func peerCred(c *net.UnixConn) (*unix.Ucred, bool) {
 	raw, err := c.SyscallConn()
 	if err != nil {
-		return 0, false
+		return nil, false
 	}
 	var cred *unix.Ucred
 	var cerr error
 	if err := raw.Control(func(fd uintptr) {
 		cred, cerr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	}); err != nil || cerr != nil {
-		return 0, false
+		return nil, false
 	}
-	return cred.Uid, true
+	return cred, true
+}
+
+func verifiedDial(packages string) dialFunc {
+	return func(ctx context.Context, socket string) (net.Conn, error) {
+		c, err := dialAbstract(ctx, socket)
+		if err != nil {
+			return nil, err
+		}
+		uc, ok := c.(*net.UnixConn)
+		var cred *unix.Ucred
+		if ok {
+			cred, ok = peerCred(uc)
+		}
+		var chromium uint32
+		var have bool
+		if ok && !strings.HasPrefix(socket, webviewPrefix) {
+			list, _ := peer.ReadList(packages)
+			chromium, have = peer.PackageUID(list, ChromiumPackage)
+		}
+		if !ok || !trustedServer(socket, cred.Uid, cred.Pid, chromium, have) {
+			c.Close()
+			return nil, errUntrusted
+		}
+		return c, nil
+	}
 }
 
 func main() {
@@ -36,7 +62,7 @@ func main() {
 	log.SetFlags(0)
 	log.SetPrefix("popcan-web: ")
 
-	o := &ops{dt: &devtools{dial: dialAbstract, sockets: func() ([]string, error) {
+	o := &ops{dt: &devtools{dial: verifiedDial(*packages), sockets: func() ([]string, error) {
 		b, err := readProcNetUnix()
 		if err != nil {
 			return nil, err
@@ -62,16 +88,16 @@ func main() {
 		go func() {
 			defer func() { <-slots }()
 			defer c.Close()
-			uid, ok := peerUID(c)
+			cred, ok := peerCred(c)
 			if !ok {
 				return
 			}
 			list, _ := peer.ReadList(*packages)
-			if !peer.Allowed(uid, list) {
-				log.Printf("refused peer uid %d", uid)
+			if !peer.Allowed(cred.Uid, list) {
+				log.Printf("refused peer uid %d", cred.Uid)
 				return
 			}
-			o.serve(context.Background(), c)
+			o.serve(context.WithValue(context.Background(), rootPeer{}, cred.Uid == 0), c)
 		}()
 	}
 }

@@ -23,10 +23,13 @@ const (
 	guardedUsers   = 100
 )
 
+var alwaysGuarded = []netip.Prefix{netip.MustParsePrefix("169.254.0.0/16")}
+
 // GuardConfig is what the system app sets: listener ports beyond the fixed
 // ones, such as a sidecar's API port.
 type GuardConfig struct {
-	Ports []int `json:"ports"`
+	Ports   []int    `json:"ports"`
+	Subnets []string `json:"subnets,omitempty"`
 }
 
 // Container is the network the container runtime gave Android, recorded by
@@ -57,6 +60,7 @@ type guardStatus struct {
 	Error      string   `json:"error,omitempty"`
 	Ports      []int    `json:"ports"`
 	ExtraPorts []int    `json:"extraPorts"`
+	ExtraNets  []string `json:"extraSubnets"`
 	Interfaces []string `json:"interfaces"`
 	Subnets    []string `json:"subnets"`
 	DNS        []string `json:"dns"`
@@ -90,6 +94,27 @@ func (c GuardConfig) normalize() (GuardConfig, error) {
 	}
 	slices.Sort(c.Ports)
 	c.Ports = slices.Compact(c.Ports)
+	if len(c.Subnets) > maxGuardNets/2 {
+		return GuardConfig{}, badState("more than %d subnets", maxGuardNets/2)
+	}
+	var nets []netip.Prefix
+	for _, n := range c.Subnets {
+		p, err := netip.ParsePrefix(n)
+		if err != nil {
+			return GuardConfig{}, badState("subnet %q", n)
+		}
+		p = p.Masked()
+		if p.Bits() < 8 && p.Addr().Is4() || p.Bits() < 16 && p.Addr().Is6() || p.Addr().IsLoopback() {
+			return GuardConfig{}, badState("subnet %q is too wide or loopback", n)
+		}
+		nets = append(nets, p)
+	}
+	slices.SortFunc(nets, netip.Prefix.Compare)
+	nets = slices.Compact(nets)
+	c.Subnets = strs(nets)
+	if len(c.Subnets) == 0 {
+		c.Subnets = nil
+	}
 	return c, nil
 }
 
@@ -115,7 +140,7 @@ func decodeContainer(b []byte) (Container, error) {
 	if err := d.Decode(&c); err != nil {
 		return Container{}, badState("not a container record")
 	}
-	if _, err := buildGuard(c, GuardConfig{}, State{}); err != nil {
+	if _, err := buildGuard(c, GuardConfig{}, nil); err != nil {
 		return Container{}, err
 	}
 	return c, nil
@@ -151,7 +176,7 @@ func listenerPorts(s State) []int {
 	return out
 }
 
-func buildGuard(c Container, cfg GuardConfig, s State) (Guard, error) {
+func buildGuard(c Container, cfg GuardConfig, listeners []int) (Guard, error) {
 	var g Guard
 	if len(c.Interfaces) > maxGuardIfaces {
 		return g, badState("more than %d interfaces", maxGuardIfaces)
@@ -160,7 +185,7 @@ func buildGuard(c Container, cfg GuardConfig, s State) (Guard, error) {
 		return g, badState("more than %d resolvers", maxGuardDNS)
 	}
 	ports := append([]int{adbPort}, cfg.Ports...)
-	ports = append(ports, listenerPorts(s)...)
+	ports = append(ports, listeners...)
 	slices.Sort(ports)
 	g.Ports = slices.Compact(ports)
 	for _, i := range c.Interfaces {
@@ -188,7 +213,22 @@ func buildGuard(c Container, cfg GuardConfig, s State) (Guard, error) {
 			}
 		}
 	}
-	if len(g.Nets4)+len(g.Nets6) > maxGuardNets {
+	extra := slices.Clone(alwaysGuarded)
+	for _, n := range cfg.Subnets {
+		p, err := netip.ParsePrefix(n)
+		if err != nil {
+			return Guard{}, badState("subnet %q", n)
+		}
+		extra = append(extra, p.Masked())
+	}
+	for _, p := range extra {
+		if p.Addr().Is4() {
+			g.Nets4 = append(g.Nets4, p)
+		} else {
+			g.Nets6 = append(g.Nets6, p)
+		}
+	}
+	if len(g.Nets4)+len(g.Nets6) > maxGuardNets+len(extra) {
 		return Guard{}, badState("more than %d subnets", maxGuardNets)
 	}
 	g.Nets4 = mergePrefixes(g.Nets4)
@@ -385,7 +425,7 @@ func strs[T fmt.Stringer](xs []T) []string {
 }
 
 func (g Guard) status(cfg GuardConfig, err error) guardStatus {
-	st := guardStatus{Applied: err == nil, Ports: g.Ports, ExtraPorts: cfg.Ports, Interfaces: g.Interfaces,
+	st := guardStatus{Applied: err == nil, Ports: g.Ports, ExtraPorts: cfg.Ports, ExtraNets: cfg.Subnets, Interfaces: g.Interfaces,
 		Subnets: append(strs(g.Nets4), strs(g.Nets6)...), DNS: append(strs(g.DNS4), strs(g.DNS6)...)}
 	if err != nil {
 		st.Error = err.Error()
@@ -395,6 +435,9 @@ func (g Guard) status(cfg GuardConfig, err error) guardStatus {
 	}
 	if st.ExtraPorts == nil {
 		st.ExtraPorts = []int{}
+	}
+	if st.ExtraNets == nil {
+		st.ExtraNets = []string{}
 	}
 	if st.Interfaces == nil {
 		st.Interfaces = []string{}

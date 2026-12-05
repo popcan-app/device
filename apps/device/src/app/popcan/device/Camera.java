@@ -128,13 +128,7 @@ final class Camera {
     }
 
     private static void serve(String name, boolean hal) {
-        LocalServerSocket server;
-        try {
-            server = new LocalServerSocket(name);
-        } catch (IOException e) {
-            Log.e(App.TAG, "listen @" + name, e);
-            return;
-        }
+        LocalServerSocket server = Sockets.listen(name);
         for (;;) {
             try {
                 LocalSocket s = server.accept();

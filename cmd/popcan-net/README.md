@@ -13,8 +13,8 @@ Abstract `@popcan.net`, one JSON object per line, the same framing as `@popcan.d
 | `apply` | `{routes:[Route], mitm?:Mitm, uids:{"<uid>":{route, mitm?}}}` | as `state`, after the rules were replaced |
 | `rules` | | `{text}`: the rules as rendered now, in nft's syntax |
 | `flushDns` | `{netIds:[n]}` | runs `service call dnsresolver 11 i32 <n>` for each |
-| `guard` | | `{applied, error?, ports, extraPorts, interfaces, subnets, dns}`: the app isolation table as applied now |
-| `guard.set` | `{ports:[port]}` | as `guard`: replaces the extra ports (at most 64, 1 to 65535), written to `/data/vendor/popcan-net/guard.json` before the table is rebuilt |
+| `guard` | | `{applied, error?, ports, extraPorts, extraSubnets, interfaces, subnets, dns}`: the app isolation table as applied now |
+| `guard.set` | `{ports:[port], subnets?:[cidr]}` | as `guard`: replaces the extra ports (at most 64, 1 to 65535) and extra subnets (at most 32, no wider than /8 for IPv4 or /16 for IPv6, not loopback), written to `/data/vendor/popcan-net/guard.json` before the table is rebuilt |
 | `guard.rules` | | `{text}`: the isolation table in nft's syntax |
 
 `Route` and `Mitm` are the protocol's. The desired state is validated as a whole: route ids `[a-z0-9-]{1,32}` and not `direct`, at most 16 routes, ports 1 to 65535, uids 10000 to 29999 (apps and their SDK sandboxes, user 0) and at most 8192 of them, every route a uid names must exist, and `mitm` needs the listener. A uid that is direct without MITM is dropped. An invalid state is refused (`bad_params`) and changes nothing.
@@ -33,8 +33,8 @@ Abstract `@popcan.net`, one JSON object per line, the same framing as `@popcan.d
 
 App uids must not reach root adbd, the sidecars' listeners or the container's network. The table `inet popcan_guard` does that on the output hook at priority -250, before netd's chains and before any `oifname "lo" accept`: a socket whose uid is an app uid (`uid % 100000` in 10000 to 29999 or 90000 to 99999 for users 0 to 99, which covers apps, SDK sandboxes and isolated processes of every user and work profile, and every uid from 10000000 up) jumps to a chain that rejects (TCP reset, ICMP port unreachable otherwise):
 
-- any port in the guard's list on any of the device's own addresses (`fib daddr type local`: 127.0.0.0/8, ::1 and the interfaces' addresses): 5555 (adbd) always, every route's `tcp`, `udp` and `dns` port and the MITM port from the applied state, and the extra ports set with `guard.set`;
-- anything leaving through an interface the container runtime created (`eth0` under Docker), and anything addressed to those interfaces' subnets (link-local excluded), except TCP and UDP port 53 to a resolver from the runtime's `/etc/resolv.conf` that lies in one of them.
+- any port in the guard's list on any of the device's own addresses (`fib daddr type local`: 127.0.0.0/8, ::1 and the interfaces' addresses): 5555 (adbd) always, every route's `tcp`, `udp` and `dns` port and the MITM port from the applied state, and the extra ports set with `guard.set`. A listener port stays in the list for the rest of the boot after its route or the MITM goes away (the 64 most recent), and a new one is added before the steering that uses it;
+- anything leaving through an interface the container runtime created (`eth0` under Docker), and anything addressed to those interfaces' subnets (their link-local prefixes excluded), to `169.254.0.0/16` (cloud metadata services) and to the extra subnets set with `guard.set` (the Docker host's other addresses, the host's LAN), except TCP and UDP port 53 to a resolver from the runtime's `/etc/resolv.conf` that lies in one of them.
 
 Ports not in the list stay open on loopback, so apps keep talking to their own local servers, and apps' normal traffic leaves through Wi-Fi or `eth1`, which the image creates after the snapshot.
 

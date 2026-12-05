@@ -135,13 +135,7 @@ final class Uploads {
     }
 
     private static void serve() {
-        LocalServerSocket server;
-        try {
-            server = new LocalServerSocket(SOCKET);
-        } catch (IOException e) {
-            Log.e(App.TAG, "listen @" + SOCKET, e);
-            return;
-        }
+        LocalServerSocket server = Sockets.listen(SOCKET);
         for (;;) {
             try {
                 LocalSocket s = server.accept();

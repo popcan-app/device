@@ -11,14 +11,20 @@ import (
 	"github.com/popcan-app/device/proto"
 )
 
+var peerUID = -1
+
 func dialer(addr string) proto.Dialer {
-	return proto.DialerFunc(func(ctx context.Context, _ string) (net.Conn, error) {
+	var d proto.Dialer = proto.DialerFunc(func(ctx context.Context, _ string) (net.Conn, error) {
 		d := net.Dialer{Timeout: 5 * time.Second}
 		if strings.HasPrefix(addr, "@") {
 			return d.DialContext(ctx, "unix", addr)
 		}
 		return d.DialContext(ctx, "tcp", addr)
 	})
+	if peerUID >= 0 && strings.HasPrefix(addr, "@") {
+		d = proto.PeerDialer{Dialer: d, UID: uint32(peerUID)}
+	}
+	return d
 }
 
 type pending struct {

@@ -141,6 +141,12 @@ type BrowserOpened struct {
 	From    string `json:"from,omitempty"`
 }
 
+type BrowserClosed struct {
+	Display int    `json:"display"`
+	TaskID  int    `json:"taskId"`
+	Reason  string `json:"reason"`
+}
+
 type BrowserClose struct {
 	Display int `json:"display"`
 }

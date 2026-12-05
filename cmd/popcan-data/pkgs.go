@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 )
 
@@ -26,6 +27,14 @@ type app struct {
 }
 
 func (a app) cacheGID() int { return a.UID + cacheGIDOffset }
+
+func workerGroups(a app, op string, parts []string) []uint32 {
+	g := []uint32{uint32(a.cacheGID())}
+	if (op == "export" || op == "import") && (slices.Contains(parts, "external") || slices.Contains(parts, "obb")) {
+		g = append(g, extDataRW, extObbRW, everybody)
+	}
+	return g
+}
 
 func lookup(list []byte, pkg string) (app, error) {
 	if len(pkg) > 255 || !packageName.MatchString(pkg) {

@@ -29,6 +29,8 @@ final class Browser {
 
     private static final Map<Integer, Integer> windows = new ConcurrentHashMap<>();
     private static final Map<String, Integer> lastDisplay = new ConcurrentHashMap<>();
+    private static final long WATCH_MS = 1000;
+    private static boolean watching;
 
     private Browser() {}
 
@@ -84,7 +86,7 @@ final class Browser {
         Integer t = windows.get(display);
         if (t == null) return null;
         if (chromiumTasks(c, display).contains(t)) return t;
-        windows.remove(display);
+        if (windows.remove(display, t)) closed(display, t, "gone");
         return null;
     }
 
@@ -115,6 +117,7 @@ final class Browser {
             }
             if (task == null) throw new Server.Failure("rejected", "Chromium opened no window on display " + display);
             windows.put(display, task);
+            watch(c);
         }
         JSONObject r = new JSONObject().put("display", display).put("taskId", task).put("created", created);
         JSONObject ev = new JSONObject(r.toString()).put("url", data.toString());
@@ -131,10 +134,41 @@ final class Browser {
         c.startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle());
     }
 
+    private static synchronized void watch(Context c) {
+        if (watching) return;
+        watching = true;
+        Thread t = new Thread(() -> {
+            for (;;) {
+                SystemClock.sleep(WATCH_MS);
+                synchronized (Browser.class) {
+                    if (windows.isEmpty()) {
+                        watching = false;
+                        return;
+                    }
+                }
+                Set<Integer> live = chromiumTasks(c, -1);
+                for (Map.Entry<Integer, Integer> e : windows.entrySet()) {
+                    if (live.contains(e.getValue()) || !windows.remove(e.getKey(), e.getValue())) continue;
+                    closed(e.getKey(), e.getValue(), "gone");
+                }
+            }
+        }, "popcan-browser-watch");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void closed(int display, int task, String reason) {
+        try {
+            Server.emit("browser.closed", new JSONObject().put("display", display).put("taskId", task).put("reason", reason));
+        } catch (org.json.JSONException ignored) {
+        }
+    }
+
     static void close(Context c, int display) {
         Integer t = window(c, display);
         if (t == null) return;
-        windows.remove(display);
+        if (!windows.remove(display, t)) return;
+        closed(display, t, "closed");
         try {
             Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
             atm.getClass().getMethod("removeTask", int.class).invoke(atm, t);

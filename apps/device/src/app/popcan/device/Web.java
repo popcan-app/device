@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.hardware.display.DisplayManager;
 import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
 import android.net.Uri;
 import android.os.Build;
 import android.util.DisplayMetrics;
@@ -86,7 +85,7 @@ final class Web {
         String line;
         try (LocalSocket s = new LocalSocket()) {
             try {
-                s.connect(new LocalSocketAddress(SOCKET));
+                Sockets.connect(s, SOCKET, android.os.Process.SHELL_UID);
             } catch (IOException e) {
                 throw new Server.Failure("helper_unavailable", "popcan-web is not running");
             }
@@ -315,7 +314,7 @@ final class Web {
         String caller = p.optString("caller", "");
         if (caller.trim().isEmpty() || caller.length() > 128) throw new Server.Failure("bad_params", "caller: 1 to 128 characters");
         String expr = p.optString("expression", "");
-        if (expr.isEmpty() || expr.length() > MAX_EXPRESSION) throw new Server.Failure("bad_params", "expression: 1 to 65536 characters");
+        if (expr.isEmpty() || expr.getBytes(StandardCharsets.UTF_8).length > MAX_EXPRESSION) throw new Server.Failure("bad_params", "expression: 1 byte to 64 KiB of UTF-8");
         String page = p.optString("page", p.optString("target", ""));
         JSONObject ev = new JSONObject().put("page", page).put("caller", caller).put("length", expr.length())
                 .put("sha256", sha256(expr)).put("at", System.currentTimeMillis());

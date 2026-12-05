@@ -81,13 +81,7 @@ final class Ops {
     static void serve(String name, int max, Consumer<LocalSocket> session) {
         Semaphore slots = new Semaphore(max);
         Thread t = new Thread(() -> {
-            LocalServerSocket server;
-            try {
-                server = new LocalServerSocket(name);
-            } catch (IOException e) {
-                Log.e(App.TAG, "listen @" + name, e);
-                return;
-            }
+            LocalServerSocket server = Sockets.listen(name);
             for (;;) {
                 try {
                     LocalSocket s = server.accept();

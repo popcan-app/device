@@ -38,5 +38,3 @@ notices are in /system/etc/NOTICE.xml.gz and in each APEX.
   and mdlayher/socket (MIT), golang.org/x/sys, golang.org/x/net and
   golang.org/x/sync (BSD-3-Clause), and the Go standard library
   (BSD-3-Clause).
-- frida-server (https://frida.re), as /system/bin/pcinstr with the name of
-  one socket changed: wxWindows Library Licence, Version 3.1.

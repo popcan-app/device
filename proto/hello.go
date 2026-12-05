@@ -65,6 +65,7 @@ type Hello struct {
 	Version  int      `json:"version"`
 	Features []string `json:"features"`
 	Image    *Image   `json:"image,omitempty"`
+	UID      int      `json:"uid,omitempty"`
 }
 
 func (h Hello) Has(feature string) bool { return slices.Contains(h.Features, feature) }

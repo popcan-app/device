@@ -11,7 +11,6 @@ import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.InetAddresses;
 import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
@@ -429,7 +428,7 @@ final class Network {
     private static void loop() {
         for (;;) {
             try (LocalSocket s = new LocalSocket()) {
-                s.connect(new LocalSocketAddress(SOCKET));
+                Sockets.connect(s, SOCKET, 0);
                 synchronized (io) {
                     out = s.getOutputStream();
                 }

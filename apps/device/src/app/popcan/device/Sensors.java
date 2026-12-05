@@ -1,7 +1,6 @@
 package app.popcan.device;
 
 import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
 import android.os.SystemClock;
 import android.util.Log;
 import java.io.BufferedReader;
@@ -76,7 +75,7 @@ final class Sensors {
     private static void loop() {
         for (;;) {
             try (LocalSocket s = new LocalSocket()) {
-                s.connect(new LocalSocketAddress(SOCKET));
+                Sockets.connect(s, SOCKET, Sockets.ANY_SYSTEM_UID);
                 synchronized (sensors) {
                     out = s.getOutputStream();
                 }

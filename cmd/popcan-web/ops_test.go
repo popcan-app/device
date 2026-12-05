@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -299,5 +300,53 @@ func TestSplitPage(t *testing.T) {
 		if _, _, err := splitPage(page); (err == nil) != ok {
 			t.Errorf("splitPage(%q) err = %v", page, err)
 		}
+	}
+}
+
+func TestTrustedServer(t *testing.T) {
+	tests := []struct {
+		socket string
+		uid    uint32
+		pid    int32
+		have   bool
+		want   bool
+	}{
+		{"chrome_devtools_remote", 10046, 900, true, true},
+		{"chrome_devtools_remote_7", 10046, 900, true, true},
+		{"chrome_devtools_remote", 10099, 900, true, false},
+		{"chrome_devtools_remote", 10046, 900, false, false},
+		{"webview_devtools_remote_4242", 10120, 4242, true, true},
+		{"webview_devtools_remote_4242", 10120, 4243, true, false},
+		{"webview_devtools_remote_4242", 10046, 0, true, false},
+	}
+	for _, tt := range tests {
+		if got := trustedServer(tt.socket, tt.uid, tt.pid, 10046, tt.have); got != tt.want {
+			t.Errorf("trustedServer(%s, uid %d, pid %d) = %t", tt.socket, tt.uid, tt.pid, got)
+		}
+	}
+}
+
+func TestDevtoolsSocketsCapped(t *testing.T) {
+	var b strings.Builder
+	for i := range maxSockets + 20 {
+		fmt.Fprintf(&b, "0000000000000000: 00000002 00000000 00010000 0001 01 %d @webview_devtools_remote_%d\n", 7000000+i, 1000+i)
+	}
+	if got := devtoolsSockets([]byte(b.String())); len(got) != maxSockets {
+		t.Fatalf("%d sockets", len(got))
+	}
+}
+
+func TestEvalRefusedFromRoot(t *testing.T) {
+	o, _ := newOps(t)
+	ctx := context.WithValue(context.Background(), rootPeer{}, true)
+	out := o.handle(ctx, []byte(`{"id":1,"method":"eval","params":{"page":"chrome_devtools_remote/AB12","expression":"1"}}`))
+	if !strings.Contains(string(out), `"code":"disabled"`) {
+		t.Fatalf("eval from root: %s", out)
+	}
+}
+
+func TestEncodeKeepsHTML(t *testing.T) {
+	if got := string(encode(reply{OK: true, Result: "<b>&</b>"})); !strings.Contains(got, `"<b>&</b>"`) || !strings.HasSuffix(got, "}\n") {
+		t.Fatalf("encode: %q", got)
 	}
 }
