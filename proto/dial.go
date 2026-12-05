@@ -15,9 +15,10 @@ const (
 	SocketAppData    = "popcan.appdata"
 	SocketCameraFeed = "popcan.camera.feed"
 	SocketMicrophone = "popcan.microphone"
+	SocketAudio      = "popcan.audio"
 )
 
-var Sockets = []string{SocketDevice, SocketPackages, SocketScreen, SocketFiles, SocketLogs, SocketAppData, SocketCameraFeed, SocketMicrophone}
+var Sockets = []string{SocketDevice, SocketPackages, SocketScreen, SocketFiles, SocketLogs, SocketAppData, SocketCameraFeed, SocketMicrophone, SocketAudio}
 
 var ErrNoRoute = errors.New("proto: no address for that socket")
 

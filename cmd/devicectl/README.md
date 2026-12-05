@@ -63,10 +63,12 @@ devicectl card -uid 08112233 apdus.json
 
 - `card` holds an ISO-DEP card to the phone with `nfc.card` and answers each `nfc.apdu` with the response whose command prefix (hex) matches longest, `6A82` when none does; it prints each exchange and exits when the card is removed.
 
-Screens, shared storage, logs and app data (PROTOCOL.md, Screen streams, Shared storage, Logs, App data). Inside the device's network namespace as root (a sidecar), `-addr @name` dials the abstract socket directly; through adb, forward it first:
+Screens, sound, shared storage, logs and app data (PROTOCOL.md, Screen streams, Sound output, Shared storage, Logs, App data). Inside the device's network namespace as root (a sidecar), `-addr @name` dials the abstract socket directly; through adb, forward it first:
 
 ```sh
 devicectl -addr @popcan.screen screen -display 0 -max-size 1280 -duration 10s screen.h264
+devicectl -addr @popcan.audio audio -duration 10s sound.ogg
+devicectl -addr @popcan.audio audio -rate 16000 -channels 1 -duration 10s sound.wav
 devicectl -addr @popcan.files push a.jpg /DCIM/a.jpg
 devicectl -addr @popcan.files pull /DCIM/a.jpg copy.jpg
 devicectl -addr @popcan.logs logs -package com.example.app -level W -tail 100
@@ -76,6 +78,7 @@ devicectl -addr @popcan.device call appdata.query '{"package":"com.example.app",
 ```
 
 - `screen` writes the Annex B stream after the JSON header (printed to stderr) into the file until `-duration`, asking for a keyframe every `-keyframe-every` if set; `ffprobe`/`ffmpeg` read it as raw H.264.
+- `audio` records `@popcan.audio` until `-duration`: Opus into an Ogg Opus file for `.ogg` and `.opus`, PCM into a WAV file for `.wav` and raw s16le otherwise (`-format` overrides the guess); `-rate`, `-channels` and `-bitrate` go into the request, the JSON header is printed to stderr.
 - `push` and `pull` copy one file and print `{size, sha256}`, the device's for `push` and their own for `pull`.
 - `logs` follows the log, one JSON entry per line, until interrupted.
 - `appdata export` writes the tar the device sends, `import` uploads one; `-parts` and `-cache` map to the header's fields.

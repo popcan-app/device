@@ -20,6 +20,7 @@ final class Ops {
         Storage.start(app);
         Logs.start(app);
         AppData.start(app);
+        Audio.start(app);
     }
 
     static void features(JSONArray f) {

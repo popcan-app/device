@@ -51,6 +51,7 @@ const (
 	FeatureContactsVisibility = "contactsVisibility"
 	FeatureContactsGuard      = "contactsGuard"
 	FeatureDNSSteering        = "dnsSteering"
+	FeatureAudioOut           = "audioOut"
 )
 
 var Features = []string{
@@ -63,6 +64,7 @@ var Features = []string{
 	FeaturePeerUID, FeatureIsolationNets, FeatureBrowserClosed, FeatureReady, FeatureMgmtNetworks,
 	FeatureDNSSteering,
 	FeatureContactsVisibility, FeatureContactsGuard,
+	FeatureAudioOut,
 }
 
 type Image struct {
