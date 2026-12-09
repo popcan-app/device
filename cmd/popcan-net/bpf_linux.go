@@ -174,7 +174,7 @@ func loadSocketFilter(p []insn) (int, error) {
 		binary.NativeEndian.PutUint16(code[8*i+2:], uint16(in.off))
 		binary.NativeEndian.PutUint32(code[8*i+4:], uint32(in.imm))
 	}
-	license := []byte("Apache-2.0\x00")
+	license := []byte("LicenseRef-PolyForm-Shield-1.0.0\x00")
 	log := make([]byte, 4096)
 	attr := make([]byte, 128)
 	binary.NativeEndian.PutUint32(attr[0:], unix.BPF_PROG_TYPE_SOCKET_FILTER)

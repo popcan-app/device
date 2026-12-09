@@ -42,6 +42,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 
 ## Rules for this repository
 
+- Source available under the PolyForm Shield License 1.0.0, never "open source" (LIC-2, DECISIONS 68). A file adapted from elsewhere, and every component added to the image, keeps its licence and is listed in `NOTICE` in the same change (LIC-5, IMG-6).
 - Patch upstream files in a build stage with `sed`, guarded by a `grep` that fails the build when upstream changes, instead of committing copies.
 - Every name that is ours is Popcan's: properties, boot arguments, rc services, HALs, sockets and libraries. Code, comments and docs never name the projects this image grew out of; the one exception is where Chromium and its WebView come from, holtdroid/chromium-builds (DECISIONS 33).
 - The control socket is a trust boundary: only root, shell and system peers are accepted, and editor fields and anything an app puts in a prompt are untrusted display text (SEC-2).

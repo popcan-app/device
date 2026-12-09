@@ -21,7 +21,7 @@ done
 rm -rf system/product/app/webview/oat system/product/app/webview/lib
 test -d system/priv-app/ContactsProvider/oat || { echo "prune: ContactsProvider has no oat upstream" >&2; exit 1; }
 rm -rf system/priv-app/ContactsProvider/oat
-chmod 755 system/priv-app/PopcanDevice system/product/app/Chromium system/etc/popcan system/etc/default-permissions
+chmod 755 system/priv-app/PopcanDevice system/product/app/Chromium system/etc/popcan system/etc/popcan/LICENSES system/etc/default-permissions
 bad=$(find system vendor -type d ! -perm -0001 ! -path system/xbin ! -path vendor/lost+found)
 [ -z "$bad" ] || { echo "prune: directories others can't enter: $bad" >&2; exit 1; }
 test -f system/product/app/webview/webview.apk

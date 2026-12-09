@@ -213,4 +213,8 @@ What it covers: `hello` (version, features, image, the system app's uid pinned w
 
 ## Licences
 
-Apache-2.0 ([LICENSE](LICENSE)); third-party components and their licences are listed in [NOTICE](NOTICE), which the image carries in `/system/etc/popcan/`.
+Popcan's own code here is source available under the [PolyForm Shield License 1.0.0](LICENSE). You may use it for free, at home and at work, change it and share it. You may not use it to provide a product that competes with Popcan, even a free one. The licence text governs. Commits and images published under Apache-2.0 before 2026-12-09 stay available under it.
+
+Android, redroid, Chromium and the other third-party parts, in the repository and in the image, keep their own licences. [NOTICE](NOTICE) lists them and names the rights holder of Popcan's code; the image carries it with `LICENSE` and `LICENSES/Apache-2.0.txt` in `/system/etc/popcan/`.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to contribute and how to accept the [contributor agreement](CLA.md).

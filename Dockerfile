@@ -518,6 +518,7 @@ COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-data.rc /vendor/etc/init/
 COPY --from=init --chown=0:2000 --chmod=750 /out/popcan-web /vendor/bin/popcan-web
 COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-web.rc /vendor/etc/init/
 COPY --chown=0:0 --chmod=644 NOTICE LICENSE /system/etc/popcan/
+COPY --chown=0:0 --chmod=644 LICENSES/Apache-2.0.txt /system/etc/popcan/LICENSES/
 
 FROM sdk AS kernel-compat-build
 ARG TARGETARCH

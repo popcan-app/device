@@ -2,13 +2,9 @@
 
 What only the maintainer can decide. Each has a recommended answer; an answered question moves to `DECISIONS.md`.
 
-## 1. When does the repository become public?
+## 2. GPL nftables in the image
 
-The registry already lists `device` as public under Apache-2.0, like redroid, and the image will be pulled by Popcan users. GitHub's repository is private until the maintainer decides. A private repository's ghcr package is private too, so users could not pull it. **Recommended:** make the repository and the package public together, once Popcan pulls `ghcr.io/popcan-app/device:16` in its own tests.
-
-## 2. GPL-2.0 nftables in the image
-
-The simulated Wi-Fi uses Alpine's `nft` (GPL-2.0) and its libraries. Distributing the binary obliges offering its source. **Recommended:** keep it and publish, next to each release, the Alpine source package versions used (the `net` stage can print them); or replace the two NAT rules nft sets with a tiny netlink tool of our own under Apache-2.0 later.
+The simulated Wi-Fi uses Alpine's `nft` (GPL-2.0-or-later) and its libraries (readline is GPL-3.0-or-later). Distributing the binary obliges offering its source. **Recommended:** keep it and publish, next to each release, the Alpine source package versions used (the `net` stage can print them); or replace the two NAT rules nft sets with a tiny netlink tool of our own later.
 
 ## 3. Re-sign the platform with private keys?
 

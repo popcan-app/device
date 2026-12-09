@@ -71,6 +71,23 @@ jobs:
       - if: github.event_name == 'schedule' && env.HAS_TRANSLATIONS_KEY == 'true'
         run: mise exec -- make translations-drift
 
+  cla:
+    name: Contributor agreement
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+        run: bash scripts/check-cla.sh
+
   build:
     name: build ${{ matrix.arch }}
     needs: check
