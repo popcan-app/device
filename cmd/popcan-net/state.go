@@ -48,11 +48,19 @@ type Choice struct {
 	DNS   bool   `json:"dns,omitempty"`
 }
 
+// Default is what app uids missing from State.UIDs get: a choice, or with
+// Reject nothing at all until they are listed.
+type Default struct {
+	Choice
+	Reject bool `json:"reject,omitempty"`
+}
+
 type State struct {
-	Routes []Route           `json:"routes"`
-	Mitm   *Mitm             `json:"mitm,omitempty"`
-	DNS    *DNS              `json:"dns,omitempty"`
-	UIDs   map[uint32]Choice `json:"uids"`
+	Routes  []Route           `json:"routes"`
+	Mitm    *Mitm             `json:"mitm,omitempty"`
+	DNS     *DNS              `json:"dns,omitempty"`
+	Default *Default          `json:"default,omitempty"`
+	UIDs    map[uint32]Choice `json:"uids"`
 }
 
 var errState = errors.New("invalid state")
@@ -66,10 +74,11 @@ func decodeState(b []byte) (State, error) {
 		return State{}, badState("larger than %d bytes", maxStateSize)
 	}
 	var raw struct {
-		Routes []Route           `json:"routes"`
-		Mitm   *Mitm             `json:"mitm"`
-		DNS    *DNS              `json:"dns"`
-		UIDs   map[string]Choice `json:"uids"`
+		Routes  []Route           `json:"routes"`
+		Mitm    *Mitm             `json:"mitm"`
+		DNS     *DNS              `json:"dns"`
+		Default *Default          `json:"default"`
+		UIDs    map[string]Choice `json:"uids"`
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
@@ -79,7 +88,7 @@ func decodeState(b []byte) (State, error) {
 	if len(raw.UIDs) > maxUIDs {
 		return State{}, badState("more than %d uids", maxUIDs)
 	}
-	s := State{Routes: raw.Routes, Mitm: raw.Mitm, DNS: raw.DNS, UIDs: make(map[uint32]Choice, len(raw.UIDs))}
+	s := State{Routes: raw.Routes, Mitm: raw.Mitm, DNS: raw.DNS, Default: raw.Default, UIDs: make(map[uint32]Choice, len(raw.UIDs))}
 	for k, c := range raw.UIDs {
 		u, err := strconv.ParseUint(k, 10, 32)
 		if err != nil || strconv.FormatUint(u, 10) != k {
@@ -157,32 +166,63 @@ func (s *State) normalize() error {
 	if s.DNS != nil && !validPort(s.DNS.Port, false) {
 		return badState("dns: port must be 1 to 65535")
 	}
-	for u, c := range s.UIDs {
-		if u < firstAppUID || u > lastAppUID {
-			return badState("uid %d is not an app uid", u)
-		}
+	check := func(who string, c Choice) (Choice, error) {
 		if c.Route == "" {
 			c.Route = direct
 		}
 		if c.Route != direct && !seen[c.Route] {
-			return badState("uid %d: no route %s", u, c.Route)
+			return c, badState("%s: no route %s", who, c.Route)
 		}
 		if c.Mitm && s.Mitm == nil {
-			return badState("uid %d: mitm without a mitm listener", u)
+			return c, badState("%s: mitm without a mitm listener", who)
 		}
 		if c.DNS && s.DNS == nil {
-			return badState("uid %d: dns without a dns listener", u)
+			return c, badState("%s: dns without a dns listener", who)
 		}
 		if c.DNS && c.Route != direct {
-			return badState("uid %d: dns on route %s, which carries its own dns", u, c.Route)
+			return c, badState("%s: dns on route %s, which carries its own dns", who, c.Route)
 		}
-		if c.Route == direct && !c.Mitm && !c.DNS {
+		return c, nil
+	}
+	if s.Default != nil {
+		c, err := check("default", s.Default.Choice)
+		if err != nil {
+			return err
+		}
+		switch {
+		case s.Default.Reject:
+			s.Default = &Default{Choice: Choice{Route: direct}, Reject: true}
+		case c == Choice{Route: direct}:
+			s.Default = nil
+		default:
+			s.Default = &Default{Choice: c}
+		}
+	}
+	for u, c := range s.UIDs {
+		if u < firstAppUID || u > lastAppUID {
+			return badState("uid %d is not an app uid", u)
+		}
+		c, err := check(fmt.Sprintf("uid %d", u), c)
+		if err != nil {
+			return err
+		}
+		if s.Default == nil && c == (Choice{Route: direct}) {
 			delete(s.UIDs, u)
 			continue
 		}
 		s.UIDs[u] = c
 	}
 	return nil
+}
+
+func (s State) choice(uid uint32) (c Choice, rejected bool) {
+	if c, ok := s.UIDs[uid]; ok {
+		return c, false
+	}
+	if s.Default != nil && uid >= firstAppUID && uid <= lastAppUID {
+		return s.Default.Choice, s.Default.Reject
+	}
+	return Choice{Route: direct}, false
 }
 
 func (s State) route(id string) (Route, bool) {

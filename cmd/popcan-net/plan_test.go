@@ -43,6 +43,26 @@ const dnsOnlyState = `{
   }
 }`
 
+const defaultState = `{
+  "routes": [{"id": "pl", "tcp": 7102, "udp": 7202}, {"id": "de", "tcp": 7103, "dns": 7303}],
+  "mitm": {"tcp": 8181},
+  "dns": {"port": 7053},
+  "default": {"route": "pl"},
+  "uids": {
+    "10026": {"route": "direct"},
+    "10123": {"route": "pl"},
+    "10124": {"route": "de"},
+    "10125": {"route": "direct", "mitm": true},
+    "10126": {"route": "direct", "dns": true}
+  }
+}`
+
+const rejectState = `{
+  "routes": [{"id": "pl", "tcp": 7102, "udp": 7202}],
+  "default": {"reject": true},
+  "uids": {"10026": {}, "10123": {"route": "pl"}}
+}`
+
 func TestRenderGolden(t *testing.T) {
 	tests := []struct {
 		golden string
@@ -56,6 +76,12 @@ func TestRenderGolden(t *testing.T) {
 		{"dns.nft", dnsOnlyState, Caps{Redirect: true, TProxy: true, IPv6: true}},
 		{"dns-ipv4-only.nft", dnsOnlyState, Caps{Redirect: true, TProxy: true}},
 		{"resolver-routes.nft", resolverState, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
+		{"default-route.nft", defaultState, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
+		{"default-dns-mode.nft", strings.Replace(defaultState, `"route": "pl"},
+  "uids"`, `"route": "de", "mitm": true},
+  "uids"`, 1), Caps{Redirect: true, IPv6: true}},
+		{"default-reject.nft", rejectState, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
+		{"default-dns.nft", `{"dns":{"port":7053},"default":{"dns":true},"uids":{"10123":{"dns":true},"10124":{}}}`, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
 		{"one-route.nft", `{"routes":[{"id":"pl","tcp":7102,"udp":7202}],"uids":{"10123":{"route":"pl"}}}`, Caps{Redirect: true, TProxy: true}},
 	}
 	for _, tt := range tests {
@@ -98,6 +124,10 @@ func TestCompileProperties(t *testing.T) {
 	}
 	for _, m := range rs.Maps {
 		for _, e := range m.elements {
+			if e.chain == "" {
+				t.Errorf("map %s: uid %d accepted without a default", m.name, e.uid)
+				continue
+			}
 			if _, ok := chains[e.chain]; !ok {
 				t.Errorf("map %s: uid %d jumps to missing chain %s", m.name, e.uid, e.chain)
 			}
@@ -219,8 +249,8 @@ func TestCompileResolverRoutes(t *testing.T) {
 	}
 	s.DNS.Resolver = true
 	rs = compile(s, caps)
-	if _, ok := rs.prog(progLeak); ok {
-		t.Error("resolver lookups rejected while the dns listener takes them")
+	if p, _ := rs.prog(progLeak); len(p.UIDs) != 0 || p.Rest || !p.Isolated {
+		t.Errorf("resolver lookups rejected while the dns listener takes them: %+v", p)
 	}
 	if p, _ := rs.prog(progDNS); !p.Tagged || !slices.Equal(p.UIDs, []uint32{aidDNS, 10130}) {
 		t.Errorf("dns program with all: %+v", p)

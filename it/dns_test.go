@@ -196,6 +196,7 @@ type uplink struct {
 	mu   sync.Mutex
 	dns  [][]byte
 	dot  int
+	far  map[byte]int
 	stop func()
 }
 
@@ -209,7 +210,7 @@ func sniff(t *testing.T) *uplink {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := &uplink{}
+	u := &uplink{far: map[byte]int{}}
 	done := make(chan struct{})
 	u.stop = func() { close(done); _ = unix.Close(fd) }
 	t.Cleanup(func() { u.stop() })
@@ -235,6 +236,12 @@ func sniff(t *testing.T) *uplink {
 				continue
 			}
 			hl := int(ip[0]&0x0f) * 4
+			if len(ip) >= hl+8 && netip.AddrFrom4([4]byte(ip[16:20])).String() == farPeer && !(ip[9] == unix.IPPROTO_TCP && len(ip) < hl+20) &&
+				!(ip[9] == unix.IPPROTO_TCP && int(binary.BigEndian.Uint16(ip[2:])) <= hl+int(ip[hl+12]>>4)*4) {
+				u.mu.Lock()
+				u.far[ip[9]]++
+				u.mu.Unlock()
+			}
 			if len(ip) < hl+20 || (ip[9] != unix.IPPROTO_UDP && ip[9] != unix.IPPROTO_TCP) {
 				continue
 			}

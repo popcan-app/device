@@ -1,0 +1,21 @@
+# bpf @dns: the socket's owner is one of { 10123, 10000-29999 except { 10124 } }
+table ip popcan_dns {
+	chain out {
+		type nat hook output priority -110; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 853 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @dns reject with icmp port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" @dns redirect to :7053
+		meta l4proto udp th dport 53 xt match "bpf" @dns redirect to :7053
+	}
+}
+table ip6 popcan_dns {
+	chain out {
+		type nat hook output priority -110; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 853 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @dns reject with icmpv6 port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" @dns redirect to :7053
+		meta l4proto udp th dport 53 xt match "bpf" @dns redirect to :7053
+	}
+}

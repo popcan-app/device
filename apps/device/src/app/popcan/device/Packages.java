@@ -49,7 +49,7 @@ final class Packages {
     private static final long PROGRESS_MS = 500;
     private static final int MAX_MESSAGE = 1024;
     private static final int QUEUE = 8;
-    private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
+    static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
 
     private static Context ctx;
     private static final ThreadPoolExecutor worker =
@@ -155,6 +155,7 @@ final class Packages {
             Intent r = f.get(UNINSTALL_SECONDS, TimeUnit.SECONDS);
             int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (status != PackageInstaller.STATUS_SUCCESS) throw new Server.Failure(code(status, 0), message(r));
+            Network.packagesChanged();
             return new JSONObject().put("package", pkg).put("keptData", keep);
         } catch (TimeoutException e) {
             throw new Server.Failure("timeout", "no answer from the package installer");
@@ -193,6 +194,7 @@ final class Packages {
                     failed(id, pkg, code(status, r.getIntExtra(LEGACY_STATUS, 0)), message(r), false);
                     return;
                 }
+                Network.packagesChanged();
                 if (o.grant && optional("INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS") == 0) grantAll(pkg);
                 JSONObject done = new JSONObject().put("id", id).put("package", pkg).put("format", plan.format)
                         .put("versionCode", plan.base.versionCode).put("splits", splitNames(plan.chosen));

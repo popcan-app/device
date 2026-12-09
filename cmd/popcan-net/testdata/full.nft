@@ -2,32 +2,44 @@ table inet popcan_route {
 	map tcp_policy {
 		type uid : verdict
 		elements = {
-			10123 : jump r_pl_tcp,
-			10124 : jump r_de_tcp,
-			10125 : jump r_us_tcp,
-			10126 : jump m_direct_tcp,
-			10127 : jump m_pl_tcp,
-			10128 : jump m_de_tcp,
-			20123 : jump r_pl_tcp
+			10123 : goto r_pl_tcp,
+			10124 : goto r_de_tcp,
+			10125 : goto r_us_tcp,
+			10126 : goto m_direct_tcp,
+			10127 : goto m_pl_tcp,
+			10128 : goto m_de_tcp,
+			20123 : goto r_pl_tcp
 		}
 	}
 	map udp_policy {
 		type uid : verdict
 		elements = {
-			10123 : jump r_pl_udp,
-			10124 : jump r_de_udp,
-			10125 : jump r_us_udp,
-			10126 : jump m_direct_udp,
-			10127 : jump m_pl_udp,
-			10128 : jump m_de_udp,
-			20123 : jump r_pl_udp
+			10123 : goto r_pl_udp,
+			10124 : goto r_de_udp,
+			10125 : goto r_us_udp,
+			10126 : goto m_direct_udp,
+			10127 : goto m_pl_udp,
+			10128 : goto m_de_udp,
+			20123 : goto r_pl_udp
 		}
 	}
 	map dns_policy {
 		type uid : verdict
 		elements = {
-			10124 : jump r_de_dns,
-			10128 : jump r_de_dns
+			10124 : goto r_de_dns,
+			10128 : goto r_de_dns
+		}
+	}
+	map closed_policy {
+		type uid : verdict
+		elements = {
+			10123 : goto closed,
+			10124 : goto closed,
+			10125 : goto closed,
+			10126 : goto closed_mitm,
+			10127 : goto closed,
+			10128 : goto closed,
+			20123 : goto closed
 		}
 	}
 	chain nat_out {
@@ -41,10 +53,23 @@ table inet popcan_route {
 		oifname "lo" accept
 		meta l4proto udp meta skuid vmap @udp_policy
 	}
+	chain closed_out {
+		type filter hook output priority -90; policy accept;
+		oifname "lo" accept
+		meta mark & 0x20000000 == 0x20000000 accept
+		fib daddr type local accept
+		meta skuid vmap @closed_policy
+		meta skuid 90000-99999 goto closed
+	}
 	chain pre {
 		type filter hook prerouting priority -150; policy accept;
 		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv4 meta l4proto udp tproxy ip to 127.0.0.1:7202 accept
 		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv6 meta l4proto udp tproxy ip6 to [::1]:7202 accept
+	}
+	chain in {
+		type filter hook input priority 0; policy accept;
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 meta skuid >= 0 accept
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 reject
 	}
 	chain post {
 		type filter hook postrouting priority 0; policy accept;
@@ -76,6 +101,14 @@ table inet popcan_route {
 	}
 	chain r_us_udp {
 		reject
+	}
+	chain closed {
+		meta l4proto tcp reject with tcp reset
+		reject
+	}
+	chain closed_mitm {
+		meta l4proto tcp th dport 80 reject with tcp reset
+		meta l4proto tcp th dport 443 reject with tcp reset
 	}
 	chain m_direct_tcp {
 		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181

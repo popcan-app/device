@@ -1,0 +1,145 @@
+# bpf @dns: the socket's owner is one of { 10126 }
+table ip popcan_dns {
+	chain out {
+		type nat hook output priority -110; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 853 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @dns reject with icmp port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" @dns redirect to :7053
+		meta l4proto udp th dport 53 xt match "bpf" @dns redirect to :7053
+	}
+}
+table ip6 popcan_dns {
+	chain out {
+		type nat hook output priority -110; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 853 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @dns reject with icmpv6 port-unreachable
+		meta l4proto tcp th dport 53 xt match "bpf" @dns redirect to :7053
+		meta l4proto udp th dport 53 xt match "bpf" @dns redirect to :7053
+	}
+}
+table inet popcan_route {
+	map tcp_policy {
+		type uid : verdict
+		elements = {
+			10026 : accept,
+			10123 : goto r_pl_tcp,
+			10124 : goto r_de_tcp,
+			10125 : goto m_direct_tcp,
+			10126 : accept
+		}
+	}
+	map udp_policy {
+		type uid : verdict
+		elements = {
+			10026 : accept,
+			10123 : goto r_pl_udp,
+			10124 : goto r_de_udp,
+			10125 : goto m_direct_udp,
+			10126 : accept
+		}
+	}
+	map dns_policy {
+		type uid : verdict
+		elements = {
+			10026 : accept,
+			10123 : accept,
+			10124 : goto r_de_dns,
+			10125 : accept,
+			10126 : accept
+		}
+	}
+	map closed_policy {
+		type uid : verdict
+		elements = {
+			10026 : accept,
+			10123 : goto closed,
+			10124 : goto closed,
+			10125 : goto closed_mitm,
+			10126 : accept
+		}
+	}
+	chain nat_out {
+		type nat hook output priority -100; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp meta skuid vmap @tcp_policy
+		meta l4proto udp th dport 53 meta skuid vmap @dns_policy
+		meta l4proto tcp meta skuid 10000-29999 goto m_de_tcp
+		meta l4proto udp th dport 53 meta skuid 10000-29999 goto r_de_dns
+	}
+	chain mangle_out {
+		type route hook output priority -150; policy accept;
+		oifname "lo" accept
+		meta l4proto udp meta skuid vmap @udp_policy
+		meta l4proto udp meta skuid 10000-29999 goto m_de_udp
+	}
+	chain closed_out {
+		type filter hook output priority -90; policy accept;
+		oifname "lo" accept
+		meta mark & 0x20000000 == 0x20000000 accept
+		fib daddr type local accept
+		meta skuid vmap @closed_policy
+		meta skuid 10000-29999 goto closed
+		meta skuid 90000-99999 goto closed
+	}
+	chain r_pl_tcp {
+		meta nfproto ipv4 redirect to :7102
+		meta nfproto ipv6 redirect to :7102
+	}
+	chain r_pl_udp {
+		reject
+	}
+	chain r_de_tcp {
+		meta l4proto tcp th dport 53 meta nfproto ipv4 redirect to :7303
+		meta l4proto tcp th dport 53 meta nfproto ipv6 redirect to :7303
+		meta nfproto ipv4 redirect to :7103
+		meta nfproto ipv6 redirect to :7103
+	}
+	chain r_de_dns {
+		meta nfproto ipv4 redirect to :7303
+		meta nfproto ipv6 redirect to :7303
+	}
+	chain r_de_udp {
+		th dport != 53 reject
+	}
+	chain closed {
+		meta l4proto tcp reject with tcp reset
+		reject
+	}
+	chain closed_mitm {
+		meta l4proto tcp th dport 80 reject with tcp reset
+		meta l4proto tcp th dport 443 reject with tcp reset
+	}
+	chain m_direct_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+	}
+	chain m_direct_udp {
+		th dport 443 reject
+	}
+	chain m_pl_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+		jump r_pl_tcp
+	}
+	chain m_pl_udp {
+		th dport 443 reject
+		jump r_pl_udp
+	}
+	chain m_de_tcp {
+		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 80 meta nfproto ipv6 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv4 redirect to :8181
+		meta l4proto tcp th dport 443 meta nfproto ipv6 redirect to :8181
+		jump r_de_tcp
+	}
+	chain m_de_udp {
+		th dport 443 reject
+		jump r_de_udp
+	}
+}

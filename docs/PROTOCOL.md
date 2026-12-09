@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -160,6 +160,7 @@ Features and what they bring, beyond the methods named after them:
 | `packageSigners` | `signers` and `signerLineage` in `packages.list` items and `PackageInfo` ([Export](#export)) |
 | `imeSuppress` | `ime.suppress`, `suppressed` in `ime.state` ([App settings](#app-settings)) |
 | `deviceStorage` | `device.storage` ([App settings](#app-settings)) |
+| `pendingChoices` | `net.apps.set` takes packages that aren't installed, a package joining a shared uid keeps the stricter choice, apps are steered from their first packet, and the rest of the fail-closed rules of [Network routes](#network-routes): connections of a moved app are closed, protocols a route can't carry are refused |
 
 ## Requests and replies
 
@@ -276,7 +277,7 @@ may change.
 | `net.state` | | `NetState` |
 | `net.routes.set` | `{routes:[Route], mitm?:Mitm\|null}` | `NetState`: replaces every route; `mitm` absent keeps the listener, `null` removes it |
 | `net.default.set` | `{route:"direct"\|id, mitm?=false}` | `NetState`: the choice of every app without its own |
-| `net.apps.set` | `{apps:[{package?, uid?, route?:"direct"\|id\|null, mitm?:bool\|null}]}` | `NetState`: upserts per-app choices; `null` falls back to the default |
+| `net.apps.set` | `{apps:[{package?, uid?, route?:"direct"\|id\|null, mitm?:bool\|null}]}` | `NetState`: upserts per-app choices, of packages that aren't installed too (feature `pendingChoices`); `null` falls back to the default |
 | `net.apps.clear` | | `NetState`: every app follows the default |
 | `net.reset` | | `NetState`: no routes, no MITM, everything direct |
 | `net.owner` | `{proto:"tcp"\|"udp", src, srcPort, dst, dstPort}` | `{uid, packages, sharedUserId?, route, mitm}`: the app owning that socket |
@@ -1016,6 +1017,8 @@ Any app can be sent through a route, a set of listener ports on the device's loo
 
 A choice is `{route, mitm}` per uid, not per package: apps sharing a uid (`sharedUserId`) are chosen together, so `net.apps.set` refuses a `package` of such an app unless the call also gives `uid`, and the reply lists every package of each uid. Choices are stored by package (by shared user id for shared uids) and follow reinstalls, which give a new uid. Only uids PackageManager lists for user 0 (10000 to 19999) are steered, each with its SDK sandbox (uid + 10000); root, system, the network stack, shell, the system app itself and every sidecar stay direct, so no listener loops into itself. Uninstalled packages keep their choice and are listed without `uid`.
 
+Choices for apps that aren't installed (feature `pendingChoices`): `net.apps.set` with a `package` that isn't installed (and no `uid`) stores the choice, or changes the one left from before an uninstall, and it holds from the app's first packet once the package is installed. `null` for every field removes it. A malformed name is `bad_params`, as are more than 4096 stored choices; `uid` without an installed app is still `not_found`. When a package with its own choice turns up in a shared uid, that uid gets the stricter value of each field: any route over `direct`, `mitm:true` over `false`, `dns:true` over `false`, `decrypt:"always"` over `"window"`. Members without a choice count as the default unless the shared uid has a choice. Of two different routes the shared uid's own wins, then the first package by name. The next `net.apps.set` for that uid starts from the merged choice and replaces the packages' own.
+
 `NetState`:
 
 ```json
@@ -1031,8 +1034,11 @@ A choice is `{route, mitm}` per uid, not per package: apps sharing a uid (`share
 ```
 
 - `available` is what the kernel takes, probed when popcan-net starts. Without `tproxy`, routes with `udp` are listed in `degraded` and behave as if they had only `dns`. Without `redirect`, a call that would steer an app fails with `unsupported` and changes nothing.
-- Fail-closed: a steered app never falls back to direct. A listener that is down refuses its connections; IPv6 is refused for steered apps when the kernel lacks IPv6 NAT or TPROXY.
-- While any app is steered, Private DNS is `off` (Android's DNS-over-TLS connections belong to the network, not the app, so they would bypass the route); the previous mode comes back when everything is direct again. `privateDns` is Settings' `private_dns_mode` as stored: `off`, `opportunistic`, `hostname`, or `null` when it was never set, which Android treats as `opportunistic`.
+- Fail-closed: a steered app never falls back to direct. While a listener is down its connections fail; IPv6 is refused for steered apps when the kernel lacks IPv6 NAT or TPROXY.
+- A new app is never direct by accident. App uids the device doesn't know yet get the default in the kernel rules, and nothing at all (every packet refused) while a stored choice of a package that isn't installed is stricter than the default. `packages.install` finishes after the new uid's own choice is applied; installs made elsewhere follow at the package broadcast.
+- Only TCP and UDP can take a route. Everything else an app on a route sends, such as ICMP echo through a ping socket, is refused for IPv4 and IPv6, and so is everything isolated processes send while any app is on a route. ICMP errors the kernel sends and receives, path MTU discovery included, are unaffected. An app that is direct with `mitm` keeps ping.
+- When an app's route changes to another route, or from direct to one, its open connections are closed (the app sees a reset and reconnects through the route); when `mitm` turns on, those to the MITM's ports and QUIC are. Connections of other apps, to loopback, and of an app that goes back to direct or off the MITM stay open on the path they have.
+- While any app is steered, or a stored choice of a package that isn't installed is stricter than the default, Private DNS is `off` (Android's DNS-over-TLS connections belong to the network, not the app, so they would bypass the route); the previous mode comes back when everything is direct again. `privateDns` is Settings' `private_dns_mode` as stored: `off`, `opportunistic`, `hostname`, or `null` when it was never set, which Android treats as `opportunistic`.
 - Choices are kept in the system app and in popcan-net's state, so they hold from the next boot's first app on. A set call made while popcan-net is down saves the change and fails with `helper_unavailable`; the change is applied when popcan-net connects. After every change the resolver's cache is flushed.
 - Android's DNS cache is per network, not per app: a direct app may get an answer an app on a route resolved, and its cache hits produce no packet at all.
 

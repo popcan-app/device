@@ -2,7 +2,7 @@
 # Runs on the Docker host for scripts/it.sh. prepare: builds the probe app and the installer
 # fixtures (and the image when IMAGE is empty) into IT_WORK. run: boots the device the way
 # scripts/boot.sh does on an internal management network plus an uplink, starts a peer on the
-# management network, runs the suite from a sidecar sharing the device's network namespace,
+# management network (and, as a far host behind the uplink, on the uplink), runs the suite from a sidecar sharing the device's network namespace,
 # restarts the device for the restart phase, and removes every container, network and volume
 # it made (IT_KEEP=1 keeps them). IT_PREBUILT=1 reuses the probe and fixtures already in
 # IT_WORK/assets; IT_BOOT_TIMEOUT (a Go duration, 3m by default) bounds the wait for the device.
@@ -46,7 +46,7 @@ suite() {
   docker rm -f "$name-sidecar" >/dev/null 2>&1 || true
   docker run --rm --name "$name-sidecar" --network "container:$name-device" \
     --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
-    -e IT_ASSETS=/assets -e IT_PEER="$peer" -e IT_PHASE="$1" -e IT_BOOT_TIMEOUT="${IT_BOOT_TIMEOUT:-}" \
+    -e IT_ASSETS=/assets -e IT_PEER="$peer" -e IT_FAR="$far" -e IT_PHASE="$1" -e IT_BOOT_TIMEOUT="${IT_BOOT_TIMEOUT:-}" \
     -v "$work/assets:/assets:ro" "$name-sidecar" -test.v -test.timeout 40m "${@:2}"
 }
 
@@ -61,7 +61,10 @@ run() {
 
   docker network create --internal "$name-mgmt" >/dev/null
   docker network create "$name-uplink" >/dev/null
-  docker run -d --name "$name-peer" --network "$name-mgmt" -e IT_PEER_LISTEN=":$peer_port" "$name-sidecar" >/dev/null
+  docker create --name "$name-peer" --network "$name-mgmt" --cap-add NET_ADMIN -e IT_PEER_LISTEN=":$peer_port" "$name-sidecar" >/dev/null
+  docker network connect "$name-uplink" "$name-peer"
+  docker start "$name-peer" >/dev/null
+  far=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$name-uplink\").IPAddress}}" "$name-peer")
   peer=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$name-mgmt\").IPAddress}}:$peer_port" "$name-peer")
 
   IMAGE=$image NAME=$name-device MGMT_NETWORK=$name-mgmt UPLINK_NETWORK=$name-uplink ADB_KEY= ADB_PORT= \

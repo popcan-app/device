@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds test packages for the installer into /out, never shipped: one app
 # with density, language and ABI splits packed as APK set, APKS, XAPK (with an
-# OBB file) and APKM, an upgrade, a build signed with another key, and
-# packages the device must refuse (32-bit ARM only, minSdk 37).
+# OBB file) and APKM, an upgrade, a build signed with another key, two
+# packages sharing a uid, and packages the device must refuse (32-bit ARM only, minSdk 37).
 set -eu
 BT=/w/build-tools
 JAR=/w/platform/android.jar
@@ -76,6 +76,10 @@ printf '\177ELF fixture' > gen/lib/armeabi-v7a/libfixture.so
 (cd gen && zip -q -0 v7a.apk lib/armeabi-v7a/libfixture.so)
 manifest $PKG.future "" 1 37 > src/AndroidManifest.xml
 aapt2 link -o gen/future.apk -I "$JAR" --manifest src/AndroidManifest.xml res.zip
-for f in v7a future; do "$BT/zipalign" -f -P 16 4 "gen/$f.apk" "gen/$f.a.apk"; sign a "gen/$f.a.apk" "/out/fixture-$f.apk"; done
+for n in a b; do
+  manifest $PKG.shared$n ' android:sharedUserId="app.popcan.fixture.shared"' 1 30 > src/AndroidManifest.xml
+  aapt2 link -o gen/shared-$n.apk -I "$JAR" --manifest src/AndroidManifest.xml res.zip
+done
+for f in v7a future shared-a shared-b; do "$BT/zipalign" -f -P 16 4 "gen/$f.apk" "gen/$f.a.apk"; sign a "gen/$f.a.apk" "/out/fixture-$f.apk"; done
 rm -rf "$W"
 ls -l /out

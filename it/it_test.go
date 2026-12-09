@@ -5,6 +5,7 @@ package it
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/popcan-app/device/proto"
+	"github.com/vishvananda/netlink"
 )
 
 const probePkg = "app.popcan.probe"
@@ -226,7 +228,37 @@ func probeNet(t *testing.T, targets []string) map[string]string {
 	return out
 }
 
+func addFar() error {
+	lo, err := netlink.LinkByName("lo")
+	if err != nil {
+		return err
+	}
+	return netlink.AddrReplace(lo, &netlink.Addr{IPNet: &net.IPNet{IP: net.ParseIP(farPeer).To4(), Mask: net.CIDRMask(32, 32)}})
+}
+
+func farSink() {
+	l, err := net.Listen("tcp", ":"+strconv.Itoa(farPort))
+	if err != nil {
+		return
+	}
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			continue
+		}
+		go func() {
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(time.Minute))
+			_, _ = io.Copy(io.Discard, c)
+		}()
+	}
+}
+
 func peer(addr string) {
+	if err := addFar(); err != nil {
+		fmt.Fprintln(os.Stderr, "peer:", err)
+	}
+	go farSink()
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "peer:", err)

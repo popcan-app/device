@@ -17,6 +17,17 @@ type fakeKernel struct {
 	flushed []int
 	broken  bool
 	dns     bool
+	socks   []sock
+	killed  []sock
+}
+
+func (k *fakeKernel) destroy(match func(sock) bool) (int, error) {
+	for _, s := range k.socks {
+		if match(s) {
+			k.killed = append(k.killed, s)
+		}
+	}
+	return len(k.killed), nil
 }
 
 func (k *fakeKernel) dnsReady() bool { return k.dns }

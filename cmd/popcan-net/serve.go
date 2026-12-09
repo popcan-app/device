@@ -20,6 +20,7 @@ type kernel interface {
 	repair(Ruleset) (bool, error)
 	flushDNS(netIDs []int) error
 	dnsReady() bool
+	destroy(match func(sock) bool) (int, error)
 }
 
 type daemon struct {
@@ -163,8 +164,14 @@ func (d *daemon) call(req request) (any, *failure) {
 		if d.g != nil {
 			d.g.sync(s, false)
 		}
+		old := d.state
 		d.state = s
 		d.err = d.k.apply(compile(s, d.caps))
+		if n, err := d.k.destroy(moved(old, s)); err != nil {
+			d.logf("close moved connections: %v", err)
+		} else if n > 0 {
+			d.logf("closed %d connections of apps whose route or mitm changed", n)
+		}
 		d.syncGuard()
 		return d.status(), nil
 	case "guard", "guard.set", "guard.rules":

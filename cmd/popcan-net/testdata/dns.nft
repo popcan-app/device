@@ -23,19 +23,26 @@ table inet popcan_route {
 	map tcp_policy {
 		type uid : verdict
 		elements = {
-			10123 : jump r_pl_tcp,
-			10131 : jump m_direct_tcp
+			10123 : goto r_pl_tcp,
+			10131 : goto m_direct_tcp
 		}
 	}
 	map udp_policy {
 		type uid : verdict
 		elements = {
-			10123 : jump r_pl_udp,
-			10131 : jump m_direct_udp
+			10123 : goto r_pl_udp,
+			10131 : goto m_direct_udp
 		}
 	}
 	map dns_policy {
 		type uid : verdict
+	}
+	map closed_policy {
+		type uid : verdict
+		elements = {
+			10123 : goto closed,
+			10131 : goto closed_mitm
+		}
 	}
 	chain nat_out {
 		type nat hook output priority -100; policy accept;
@@ -48,10 +55,23 @@ table inet popcan_route {
 		oifname "lo" accept
 		meta l4proto udp meta skuid vmap @udp_policy
 	}
+	chain closed_out {
+		type filter hook output priority -90; policy accept;
+		oifname "lo" accept
+		meta mark & 0x20000000 == 0x20000000 accept
+		fib daddr type local accept
+		meta skuid vmap @closed_policy
+		meta skuid 90000-99999 goto closed
+	}
 	chain pre {
 		type filter hook prerouting priority -150; policy accept;
 		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv4 meta l4proto udp tproxy ip to 127.0.0.1:7202 accept
 		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv6 meta l4proto udp tproxy ip6 to [::1]:7202 accept
+	}
+	chain in {
+		type filter hook input priority 0; policy accept;
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 meta skuid >= 0 accept
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 reject
 	}
 	chain post {
 		type filter hook postrouting priority 0; policy accept;
@@ -63,6 +83,14 @@ table inet popcan_route {
 	}
 	chain r_pl_udp {
 		ct mark set ct mark & 0xe0ffffff | 0x01000000 meta mark set meta mark | 0x20000000
+	}
+	chain closed {
+		meta l4proto tcp reject with tcp reset
+		reject
+	}
+	chain closed_mitm {
+		meta l4proto tcp th dport 80 reject with tcp reset
+		meta l4proto tcp th dport 443 reject with tcp reset
 	}
 	chain m_direct_tcp {
 		meta l4proto tcp th dport 80 meta nfproto ipv4 redirect to :8181

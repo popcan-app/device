@@ -1,0 +1,87 @@
+# bpf @route_pl: the socket's owner is one of { 10123 }
+# bpf @resolver: the socket's owner is one of { 1051, 10000-29999 except { 10026, 10123 }, 90000-99999 }
+table inet popcan_route {
+	map tcp_policy {
+		type uid : verdict
+		elements = {
+			10026 : accept,
+			10123 : goto r_pl_tcp
+		}
+	}
+	map udp_policy {
+		type uid : verdict
+		elements = {
+			10026 : accept,
+			10123 : goto r_pl_udp
+		}
+	}
+	map dns_policy {
+		type uid : verdict
+		elements = {
+			10026 : accept,
+			10123 : accept
+		}
+	}
+	map closed_policy {
+		type uid : verdict
+		elements = {
+			10026 : accept,
+			10123 : goto closed
+		}
+	}
+	chain nat_out {
+		type nat hook output priority -100; policy accept;
+		oifname "lo" accept
+		meta l4proto tcp th dport 53 xt match "bpf" @route_pl jump r_pl_tcp
+		meta l4proto tcp meta skuid vmap @tcp_policy
+		meta l4proto udp th dport 53 meta skuid vmap @dns_policy
+	}
+	chain mangle_out {
+		type route hook output priority -150; policy accept;
+		oifname "lo" accept
+		meta l4proto udp th dport 53 xt match "bpf" @route_pl jump r_pl_udp
+		meta l4proto tcp th dport 53 xt match "bpf" @resolver reject with tcp reset
+		meta l4proto udp th dport 53 xt match "bpf" @resolver reject
+		meta l4proto tcp th dport 853 xt match "bpf" @resolver reject with tcp reset
+		meta l4proto udp th dport 853 xt match "bpf" @resolver reject
+		meta l4proto udp meta skuid vmap @udp_policy
+	}
+	chain closed_out {
+		type filter hook output priority -90; policy accept;
+		oifname "lo" accept
+		meta mark & 0x20000000 == 0x20000000 accept
+		fib daddr type local accept
+		meta skuid vmap @closed_policy
+		meta skuid 10000-29999 goto closed
+		meta skuid 90000-99999 goto closed
+	}
+	chain pre {
+		type filter hook prerouting priority -150; policy accept;
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv4 meta l4proto udp tproxy ip to 127.0.0.1:7202 accept
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 ct mark & 0x1f000000 == 0x01000000 meta nfproto ipv6 meta l4proto udp tproxy ip6 to [::1]:7202 accept
+	}
+	chain in {
+		type filter hook input priority 0; policy accept;
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 meta skuid >= 0 accept
+		iifname "lo" meta mark & 0x20000000 == 0x20000000 reject
+	}
+	chain post {
+		type filter hook postrouting priority 0; policy accept;
+		meta mark & 0x20000000 == 0x20000000 oifname != "lo" drop
+	}
+	chain r_pl_tcp {
+		meta nfproto ipv4 redirect to :7102
+		meta nfproto ipv6 redirect to :7102
+	}
+	chain r_pl_udp {
+		ct mark set ct mark & 0xe0ffffff | 0x01000000 meta mark set meta mark | 0x20000000
+	}
+	chain closed {
+		meta l4proto tcp reject with tcp reset
+		reject
+	}
+}
+ip rule fwmark 0x20000000/0x20000000 lookup 9600 pref 9600
+ip route local 0.0.0.0/0 dev lo table 9600
+ip -6 rule fwmark 0x20000000/0x20000000 lookup 9600 pref 9600
+ip -6 route local ::/0 dev lo table 9600

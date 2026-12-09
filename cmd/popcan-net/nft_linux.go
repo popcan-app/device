@@ -36,6 +36,12 @@ func masked(mask, xor uint32) *expr.Bitwise {
 		Mask: binaryutil.NativeEndian.PutUint32(mask), Xor: binaryutil.NativeEndian.PutUint32(xor)}
 }
 
+func uidRange(first, last uint32) []expr.Any {
+	return []expr.Any{load(expr.MetaKeySKUID), &expr.Byteorder{SourceRegister: 1, DestRegister: 1, Op: expr.ByteorderHton, Len: 4, Size: 4},
+		&expr.Cmp{Op: expr.CmpOpGte, Register: 1, Data: binaryutil.BigEndian.PutUint32(first)},
+		&expr.Cmp{Op: expr.CmpOpLte, Register: 1, Data: binaryutil.BigEndian.PutUint32(last)}}
+}
+
 type env struct {
 	sets  map[string]*nftables.Set
 	progs map[string]int
@@ -102,6 +108,16 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 			out = append(out, &expr.Verdict{Kind: expr.VerdictDrop})
 		case opJump:
 			out = append(out, &expr.Verdict{Kind: expr.VerdictJump, Chain: s.s})
+		case opGoto:
+			out = append(out, &expr.Verdict{Kind: expr.VerdictGoto, Chain: s.s})
+		case opOwned:
+			out = append(out, load(expr.MetaKeySKUID), &expr.Cmp{Op: expr.CmpOpGte, Register: 1, Data: []byte{0, 0, 0, 0}})
+		case opApps:
+			out = append(out, uidRange(firstAppUID, lastAppUID)...)
+		case opIsolated:
+			out = append(out, uidRange(firstIsolatedUID, lastIsolatedUID)...)
+		case opLocal:
+			out = append(out, &expr.Fib{Register: 1, FlagDADDR: true, ResultADDRTYPE: true}, eq(binaryutil.NativeEndian.PutUint32(unix.RTN_LOCAL)))
 		case opBPF:
 			fd, ok := e.progs[s.s]
 			if !ok || fd <= 0 {
@@ -124,7 +140,7 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 
 var (
 	chainTypes = map[string]nftables.ChainType{hNat: nftables.ChainTypeNAT, hMgl: nftables.ChainTypeRoute, hFlt: nftables.ChainTypeFilter}
-	chainHooks = map[string]*nftables.ChainHook{"output": nftables.ChainHookOutput, "prerouting": nftables.ChainHookPrerouting, "postrouting": nftables.ChainHookPostrouting}
+	chainHooks = map[string]*nftables.ChainHook{"output": nftables.ChainHookOutput, "input": nftables.ChainHookInput, "prerouting": nftables.ChainHookPrerouting, "postrouting": nftables.ChainHookPostrouting}
 )
 
 func table() *nftables.Table {
@@ -152,8 +168,11 @@ func batch(c *nftables.Conn, t *nftables.Table, rs Ruleset, progs map[string]int
 	for _, m := range rs.Maps {
 		var els []nftables.SetElement
 		for _, e := range m.elements {
-			els = append(els, nftables.SetElement{Key: binaryutil.NativeEndian.PutUint32(e.uid),
-				VerdictData: &expr.Verdict{Kind: expr.VerdictJump, Chain: e.chain}})
+			v := &expr.Verdict{Kind: expr.VerdictAccept}
+			if e.chain != "" {
+				v = &expr.Verdict{Kind: expr.VerdictGoto, Chain: e.chain}
+			}
+			els = append(els, nftables.SetElement{Key: binaryutil.NativeEndian.PutUint32(e.uid), VerdictData: v})
 		}
 		if len(els) > 0 {
 			if err := c.SetAddElements(sets[m.name], els); err != nil {
@@ -206,7 +225,7 @@ func loadProgs(ps []Prog) (map[string]int, func(), error) {
 		}
 	}
 	for _, p := range ps {
-		fd, err := loadUIDProgram(p.UIDs, p.Tagged)
+		fd, err := loadUIDProgram(p)
 		if err != nil {
 			closeAll()
 			return nil, nil, fmt.Errorf("bpf %s: %w", p.Name, err)
@@ -311,7 +330,7 @@ func probe() Caps {
 	c.Redirect = probeRule(rule{{op: opSkuid, n: firstAppUID}, {op: opNfproto, n: v4}, {op: opL4proto, n: tcp}, {op: opRedirect, n: 9}})
 	c.TProxy = probeRule(
 		rule{{op: opSetCtMark, n: ctMarkStep}, {op: opSetMarkBit}},
-		rule{{op: opIifLo}, {op: opMarkBit}, {op: opCtMark, n: ctMarkStep}, {op: opNfproto, n: v4}, {op: opL4proto, n: udp}, {op: opTProxy4, n: 9}})
+		rule{{op: opIifLo}, {op: opMarkBit}, {op: opCtMark, n: ctMarkStep}, {op: opNfproto, n: v4}, {op: opL4proto, n: udp}, {op: opTProxy4, n: 9}, {op: opAccept}})
 	six := []rule{{{op: opNfproto, n: v6}, {op: opL4proto, n: tcp}, {op: opRedirect, n: 9}}}
 	if c.TProxy {
 		six = append(six, rule{{op: opNfproto, n: v6}, {op: opL4proto, n: udp}, {op: opTProxy6, n: 9}})
@@ -328,7 +347,7 @@ func probeDNS() error {
 	}
 	unix.Close(tags)
 	d := &DNSRules{V4: dnsRules(9, Caps{Redirect: true}, false), V6: dnsRules(9, Caps{Redirect: true}, true)}
-	prog, err := loadUIDProgram([]uint32{firstAppUID}, true)
+	prog, err := loadUIDProgram(Prog{UIDs: []uint32{firstAppUID}, Rest: true, Isolated: true, Tagged: true})
 	if err != nil {
 		return err
 	}

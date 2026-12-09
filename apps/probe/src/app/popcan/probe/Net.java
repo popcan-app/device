@@ -2,7 +2,14 @@ package app.popcan.probe;
 
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
+import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructTimeval;
 import android.util.Log;
+import java.io.FileDescriptor;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.DatagramPacket;
@@ -45,6 +52,12 @@ final class Net {
                     return unix(rest);
                 case "dns":
                     return dns(rest);
+                case "ping":
+                    return ping(rest);
+                case "spray":
+                    return spray(host(rest), port(rest));
+                case "keep":
+                    return keep(host(rest), port(rest));
                 default:
                     return "error:kind";
             }
@@ -104,6 +117,53 @@ final class Net {
             return "ok:" + clean(b.toString());
         } catch (java.net.UnknownHostException e) {
             return "unresolved";
+        }
+    }
+
+    private static String ping(String host) throws Exception {
+        InetAddress a = InetAddress.getByName(host);
+        boolean six = a instanceof java.net.Inet6Address;
+        FileDescriptor fd = Os.socket(six ? OsConstants.AF_INET6 : OsConstants.AF_INET, OsConstants.SOCK_DGRAM,
+                six ? OsConstants.IPPROTO_ICMPV6 : OsConstants.IPPROTO_ICMP);
+        try {
+            Os.setsockoptTimeval(fd, OsConstants.SOL_SOCKET, OsConstants.SO_RCVTIMEO, StructTimeval.fromMillis(TIMEOUT));
+            byte[] echo = {(byte) (six ? 128 : 8), 0, 0, 0, 0, 0, 0, 1, 'p', 'r', 'o', 'b', 'e'};
+            Os.sendto(fd, echo, 0, echo.length, 0, a, 0);
+            return "ok:" + Os.read(fd, new byte[256], 0, 256);
+        } catch (ErrnoException e) {
+            return e.errno == OsConstants.EAGAIN ? "timeout" : "refused";
+        } finally {
+            Os.close(fd);
+        }
+    }
+
+    private static String spray(String host, int port) throws Exception {
+        InetSocketAddress to = new InetSocketAddress(InetAddress.getByName(host), port);
+        byte[] out = "spray".getBytes(StandardCharsets.UTF_8);
+        long end = SystemClock.elapsedRealtime() + TIMEOUT;
+        int failed = 0;
+        while (SystemClock.elapsedRealtime() < end) {
+            try (DatagramSocket s = new DatagramSocket()) {
+                s.send(new DatagramPacket(out, out.length, to));
+            } catch (IOException e) {
+                failed++;
+            }
+            Thread.sleep(5);
+        }
+        return "ok:" + failed;
+    }
+
+    private static String keep(String host, int port) throws Exception {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(InetAddress.getByName(host), port), TIMEOUT);
+            long end = SystemClock.elapsedRealtime() + 15000;
+            while (SystemClock.elapsedRealtime() < end) {
+                s.getOutputStream().write("tick\n".getBytes(StandardCharsets.UTF_8));
+                Thread.sleep(100);
+            }
+            return "ok:alive";
+        } catch (IOException e) {
+            return "reset";
         }
     }
 

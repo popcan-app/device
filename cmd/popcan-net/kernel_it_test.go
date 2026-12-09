@@ -51,6 +51,8 @@ func TestHelperClient(t *testing.T) {
 			os.Exit(0)
 		}
 		fmt.Print("ok")
+	default:
+		closedClient(mode, addr)
 	}
 	os.Exit(0)
 }
