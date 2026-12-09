@@ -15,6 +15,8 @@ type sock struct {
 
 func (s sock) connected() bool { return !s.listen && s.remote.Port() != 0 }
 
+func (s sock) receives() bool { return s.listen || s.proto == udp && s.remote.Port() == 0 }
+
 // moved matches connections that would keep the path they were opened on
 // although the state now puts their app on another route or on the MITM.
 func moved(old, now State) func(sock) bool {
@@ -37,5 +39,11 @@ func moved(old, now State) func(sock) bool {
 			return s.remote.Port() == 443
 		}
 		return slices.Contains(now.Mitm.Ports, int(s.remote.Port()))
+	}
+}
+
+func squatting(ports []int) func(sock) bool {
+	return func(s sock) bool {
+		return isAppUID(s.uid) && s.receives() && slices.Contains(ports, int(s.local.Port()))
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -15,6 +16,8 @@ type guardKernel interface {
 	guardPresent() (bool, error)
 	interfaces() ([]Iface, error)
 	routeMain(from, to []netip.Prefix) error
+	refuseBinds(ports []int) error
+	evict(ports []int) error
 }
 
 type guardian struct {
@@ -26,6 +29,8 @@ type guardian struct {
 	kept      []int
 	applied   bool
 	err       error
+	binds     bool
+	bound     []int
 	logf      func(format string, a ...any)
 }
 
@@ -93,6 +98,24 @@ func keepPorts(kept, now []int) []int {
 	return kept
 }
 
+func (g *guardian) syncBinds(ports []int) {
+	if g.binds && slices.Equal(ports, g.bound) {
+		return
+	}
+	err := g.k.refuseBinds(ports)
+	if err != nil {
+		if g.binds || g.bound == nil {
+			g.logf("guard: refuse binds: %v", err)
+		}
+		g.binds, g.bound = false, ports
+		return
+	}
+	g.binds, g.bound = true, slices.Clone(ports)
+	if err := g.k.evict(ports); err != nil {
+		g.logf("guard: evict: %v", err)
+	}
+}
+
 func (g *guardian) sync(s State, force bool) {
 	g.kept = keepPorts(g.kept, listenerPorts(s))
 	next, err := buildGuard(g.container, g.cfg, g.kept)
@@ -101,6 +124,7 @@ func (g *guardian) sync(s State, force bool) {
 		g.logf("guard: %v", err)
 		return
 	}
+	g.syncBinds(next.Ports)
 	if !force && g.applied && g.err == nil && guardEqual(next, g.guard) {
 		present, perr := g.k.guardPresent()
 		if perr == nil && present {
@@ -187,6 +211,21 @@ func (g *guardian) refresh() {
 	}
 }
 
+func portListed(list string, port int) bool {
+	for r := range strings.SplitSeq(list, ",") {
+		lo, hi, ok := strings.Cut(strings.TrimSpace(r), "-")
+		if !ok {
+			hi = lo
+		}
+		a, err1 := strconv.Atoi(lo)
+		b, err2 := strconv.Atoi(hi)
+		if err1 == nil && err2 == nil && port >= a && port <= b {
+			return true
+		}
+	}
+	return false
+}
+
 func guardEqual(a, b Guard) bool {
 	return slices.Equal(a.Ports, b.Ports) && slices.Equal(a.Interfaces, b.Interfaces) && slices.Equal(a.Nets4, b.Nets4) &&
 		slices.Equal(a.Nets6, b.Nets6) && slices.Equal(a.DNS4, b.DNS4) && slices.Equal(a.DNS6, b.DNS6)
@@ -214,5 +253,7 @@ func (g *guardian) status() guardStatus {
 	if !g.applied && err == nil {
 		err = errors.New("not applied yet")
 	}
-	return g.guard.status(g.cfg, err)
+	st := g.guard.status(g.cfg, err)
+	st.Binds = g.binds
+	return st
 }

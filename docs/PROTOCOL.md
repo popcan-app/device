@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -161,6 +161,7 @@ Features and what they bring, beyond the methods named after them:
 | `imeSuppress` | `ime.suppress`, `suppressed` in `ime.state` ([App settings](#app-settings)) |
 | `deviceStorage` | `device.storage` ([App settings](#app-settings)) |
 | `pendingChoices` | `net.apps.set` takes packages that aren't installed, a package joining a shared uid keeps the stricter choice, apps are steered from their first packet, and the rest of the fail-closed rules of [Network routes](#network-routes): connections of a moved app are closed, protocols a route can't carry are refused |
+| `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 
 ## Requests and replies
 
@@ -1101,9 +1102,11 @@ Apps must not reach what only the portal should: root adbd, the sidecars' listen
 
 A route's or the MITM's listener port stays guarded for the rest of the boot after the route goes away, and a new one is guarded before any app is steered to it. A sidecar port that serves no route, such as its API, belongs in `ports` before it starts listening.
 
+App uids can't listen on those ports either (feature `guardedBinds`), so no app takes a sidecar's place, and other apps' traffic with it, while the sidecar is down or before it starts: a bind of a guarded port, TCP or UDP, on any address, fails with `EPERM`, the ports are never picked as a client's source port, and an app already listening on a port when it becomes guarded has that socket closed. A UDP socket bound before its port was guarded gets an error and loses its peer but the kernel leaves it bound, so set listener ports before starting apps, or pick ones no app holds (a route's `udp` is safe either way: only a transparent socket receives there). Root and the sidecars bind them as before.
+
 Root, system, shell and the sidecars are not app uids and reach everything. The system app is an app uid and is guarded too; it talks to the helpers and the sidecar over unix sockets only. Apps keep the internet through Wi-Fi (or the Ethernet `uplink0`) and any loopback port not in the list. adbd also wants an authorized key (`ro.adb.secure=1`), so even a process that got past the table would need the key.
 
-`Isolation`: `{applied, error?, ports, extraPorts, extraSubnets, interfaces, subnets, dns}`. `ports` is every port protected now, `extraPorts` and `extraSubnets` those from `net.isolation.set`, `interfaces` the container runtime's interfaces (recorded at boot, plus any `eth<N>` connected since; a disconnected one stays listed), `dns` its resolvers as recorded at boot, `subnets` every guarded subnet (the container's, `169.254.0.0/16` and the extra ones). `applied:false` with `error` means the kernel refused the last rebuild; the previous table stays in place, and popcan-init stops the container if the first one fails, so the device never runs apps without it.
+`Isolation`: `{applied, error?, ports, extraPorts, extraSubnets, interfaces, subnets, dns, binds}`. `ports` is every port protected now, `extraPorts` and `extraSubnets` those from `net.isolation.set`, `interfaces` the container runtime's interfaces (recorded at boot, plus any `eth<N>` connected since; a disconnected one stays listed), `dns` its resolvers as recorded at boot, `subnets` every guarded subnet (the container's, `169.254.0.0/16` and the extra ones), `binds` whether app binds of `ports` are refused (false when the kernel doesn't take the BPF program). `applied:false` with `error` means the kernel refused the last rebuild; the previous table stays in place, and popcan-init stops the container if the first one fails, so the device never runs apps without it.
 
 ## UI tree
 

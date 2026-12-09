@@ -147,6 +147,7 @@ type Isolation struct {
 	Interfaces   []string `json:"interfaces"`
 	Subnets      []string `json:"subnets"`
 	DNS          []string `json:"dns"`
+	Binds        bool     `json:"binds,omitempty"`
 }
 
 type IsolationSet struct {

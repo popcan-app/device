@@ -64,6 +64,7 @@ type guardStatus struct {
 	Interfaces []string `json:"interfaces"`
 	Subnets    []string `json:"subnets"`
 	DNS        []string `json:"dns"`
+	Binds      bool     `json:"binds"`
 }
 
 func decodeGuardConfig(b []byte) (GuardConfig, error) {

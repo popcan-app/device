@@ -70,6 +70,38 @@ func closedClient(mode, addr string) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		fmt.Print("alive")
+	case "bind-tcp":
+		l, err := net.Listen("tcp", addr)
+		say(err)
+		if err == nil {
+			_ = l.Close()
+		}
+	case "bind-udp":
+		l, err := net.ListenPacket("udp", addr)
+		say(err)
+		if err == nil {
+			_ = l.Close()
+		}
+	case "squat-tcp":
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			say(err)
+			return
+		}
+		fmt.Println("bound")
+		_ = l.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second))
+		_, err = l.Accept()
+		say(err)
+	case "squat-udp":
+		l, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			say(err)
+			return
+		}
+		fmt.Println("bound")
+		_ = l.SetReadDeadline(time.Now().Add(3 * time.Second))
+		_, _, err = l.ReadFrom(make([]byte, 64))
+		say(err)
 	case "far":
 		for exec.Command("ip", "link", "show", "far1").Run() != nil {
 			time.Sleep(20 * time.Millisecond)
@@ -117,7 +149,7 @@ type running struct {
 func startAs(t *testing.T, bin string, uid uint32, mode, addr string, flags uintptr) *running {
 	t.Helper()
 	cmd := exec.Command(bin, "-test.run=^TestHelperClient$")
-	cmd.Env = append(os.Environ(), "POPCAN_NET_CLIENT="+mode, "POPCAN_NET_ADDR="+addr)
+	cmd.Env = append(os.Environ(), "GODEBUG=multipathtcp=0", "POPCAN_NET_CLIENT="+mode, "POPCAN_NET_ADDR="+addr)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: flags, Credential: &syscall.Credential{Uid: uid, Gid: uid}}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -279,5 +311,79 @@ func TestKernelMoved(t *testing.T) {
 				t.Errorf("connection %s, want %s", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestKernelSquat(t *testing.T) {
+	if out, err := exec.Command("mount", "-o", "remount,rw", "/proc/sys").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	bin := copyExecutable(t)
+	g := linuxGuard{}
+	tcpSquat, udpSquat := startAs(t, bin, 10123, "squat-tcp", "0.0.0.0:7102", 0), startAs(t, bin, 10123, "squat-udp", "0.0.0.0:7102", 0)
+	tcpSquat.line(t, "bound")
+	udpSquat.line(t, "bound")
+	if err := g.refuseBinds([]int{5555, 7102, 40000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.evict([]int{5555, 7102, 40000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.refuseBinds([]int{5555, 7102, 40000}); err != nil {
+		t.Fatalf("again: %v", err)
+	}
+	if b, err := os.ReadFile(reservedPorts); err != nil || !portListed(string(b), 40000) {
+		t.Errorf("reserved ports %q %v", b, err)
+	}
+	for _, network := range []string{"tcp", "udp"} {
+		c, err := net.DialTimeout(network, "127.0.0.1:7102", time.Second)
+		if err == nil {
+			_, _ = c.Write([]byte("secret"))
+			_ = c.Close()
+		}
+		if network == "tcp" && err == nil {
+			t.Error("an app that held the port before still accepts")
+		}
+	}
+	if got := udpSquat.rest(t); !strings.Contains(got, "abort") {
+		t.Errorf("an app that held the udp port before: %s", got)
+	}
+	for _, uid := range []uint32{10123, 20123, 99001, 1010123} {
+		for _, mode := range []string{"bind-tcp", "bind-udp"} {
+			for _, addr := range []string{"0.0.0.0:7102", "127.0.0.1:7102", "127.0.0.2:40000", "[::]:7102", "[::1]:5555"} {
+				if out := runAs(t, bin, uid, mode, addr); !strings.Contains(out, "not permitted") {
+					t.Errorf("uid %d %s %s: %s", uid, mode, addr, out)
+				}
+			}
+			for _, addr := range []string{"127.0.0.1:7103", "0.0.0.0:0"} {
+				if out := runAs(t, bin, uid, mode, addr); out != "ok" {
+					t.Errorf("uid %d %s %s: %s", uid, mode, addr, out)
+				}
+			}
+		}
+	}
+	for _, uid := range []uint32{0, 1000, 65532} {
+		for _, mode := range []string{"bind-tcp", "bind-udp"} {
+			if out := runAs(t, bin, uid, mode, "127.0.0.1:40000"); out != "ok" {
+				t.Errorf("uid %d %s: %s", uid, mode, out)
+			}
+		}
+	}
+
+	s, err := decodeState([]byte(`{"routes":[{"id":"pl","tcp":7102,"udp":7202}],"uids":{"10124":{"route":"pl"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (linuxKernel{}).apply(compile(s, probe())); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = linuxKernel{}.apply(Ruleset{}) })
+	thief := startAs(t, bin, 10125, "squat-udp", "0.0.0.0:7443", 0)
+	thief.line(t, "bound")
+	if out := runAs(t, bin, 10124, "udp", "192.0.2.9:7443"); !strings.HasPrefix(out, "error") {
+		t.Errorf("udp of a routed app while its listener is down: %s", out)
+	}
+	if got := thief.rest(t); got == "ok" {
+		t.Error("an app bound to the destination port received another app's datagram")
 	}
 }

@@ -54,6 +54,8 @@ func jleImm(dst byte, v int32, off int16) insn {
 func jltImm(dst byte, v int32, off int16) insn {
 	return ins(0xa5, dst, 0, off, v)
 }
+func modImm(dst byte, v int32) insn      { return ins(0x97, dst, 0, 0, v) }
+func movReg32(dst, src byte) insn        { return ins(0xbc, dst, src, 0, 0) }
 func ldxB(dst, src byte, off int16) insn { return ins(0x71, dst, src, off, 0) }
 func stxDW(dst, src byte, off int16) insn {
 	return ins(0x7b, dst, src, off, 0)

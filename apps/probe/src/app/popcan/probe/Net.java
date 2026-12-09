@@ -17,6 +17,7 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.PortUnreachableException;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -58,6 +59,12 @@ final class Net {
                     return spray(host(rest), port(rest));
                 case "keep":
                     return keep(host(rest), port(rest));
+                case "bind-tcp":
+                    return bindTcp(Integer.parseInt(rest), false);
+                case "serve-tcp":
+                    return bindTcp(Integer.parseInt(rest), true);
+                case "bind-udp":
+                    return bindUdp(Integer.parseInt(rest));
                 default:
                     return "error:kind";
             }
@@ -164,6 +171,33 @@ final class Net {
             return "ok:alive";
         } catch (IOException e) {
             return "reset";
+        }
+    }
+
+    private static String bindTcp(int port, boolean serve) throws Exception {
+        try (ServerSocket l = new ServerSocket()) {
+            l.setReuseAddress(true);
+            l.bind(new InetSocketAddress(port));
+            if (!serve) return "bound";
+            l.setSoTimeout(15000);
+            try (Socket s = l.accept()) {
+                s.setSoTimeout(TIMEOUT);
+                return "got:" + read(s.getInputStream());
+            }
+        } catch (SocketTimeoutException e) {
+            return "bound";
+        } catch (IOException e) {
+            return "denied";
+        }
+    }
+
+    private static String bindUdp(int port) throws Exception {
+        try (DatagramSocket s = new DatagramSocket(null)) {
+            s.setReuseAddress(true);
+            s.bind(new InetSocketAddress(port));
+            return "bound";
+        } catch (IOException e) {
+            return "denied";
         }
     }
 

@@ -22,6 +22,12 @@ type linuxGuard struct{}
 
 func (linuxGuard) applyGuard(g Guard) error { return applyGuardTable(g) }
 
+func (linuxGuard) evict(ports []int) error {
+	mptcp, reserve := noMPTCP(), reservePorts(ports)
+	_, err := linuxKernel{}.destroy(squatting(ports))
+	return errors.Join(mptcp, reserve, err)
+}
+
 func (linuxGuard) guardPresent() (bool, error) {
 	c, err := nftables.New()
 	if err != nil {

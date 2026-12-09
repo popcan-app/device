@@ -23,6 +23,7 @@ const (
 	routeTCP2  = 17104
 	routeUDP2  = 17204
 	routeDNS2  = 17304
+	squatDNS   = 17153
 	sharedPkgA = fixturePkg + ".shareda"
 	sharedPkgB = fixturePkg + ".sharedb"
 )
@@ -267,6 +268,55 @@ func TestRouteMove(t *testing.T) {
 		t.Errorf("after moving to route b: %v", r)
 	}
 	next(t, b, "route b")
+}
+
+func TestRoutePorts(t *testing.T) {
+	phase(t, "")
+	resetNet(t)
+	ctx := ctxFor(t, 4*time.Minute)
+	if _, err := dev.NetRoutesSet(ctx, proto.NetRoutesSet{Routes: []proto.Route{{ID: "it", TCP: routeTCP, UDP: routeUDP, DNS: routeDNS2}}, Mitm: proto.Some(proto.Mitm{TCP: mitmTCP})}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dev.NetDnsSet(ctx, proto.NetDNSSet{Port: proto.Some(squatDNS)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dev.NetIsolationSet(ctx, proto.IsolationSet{Ports: []int{sidecarAPI}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = dev.NetIsolationSet(ctxFor(t, 30*time.Second), proto.IsolationSet{Ports: []int{}}) })
+	choose(t, proto.NetAppChoice{Package: chromePkg, Route: proto.Some("it")})
+	var targets []string
+	for _, p := range []int{routeTCP, routeUDP, routeDNS2, mitmTCP, squatDNS, sidecarAPI} {
+		targets = append(targets, "bind-tcp:"+strconv.Itoa(p), "bind-udp:"+strconv.Itoa(p))
+	}
+	free := []string{"bind-tcp:17999", "bind-udp:17999"}
+	r := probeNet(t, append(targets, free...))
+	for _, x := range targets {
+		if r[x] != "denied" {
+			t.Errorf("app %s: %q, want denied", x, r[x])
+		}
+	}
+	for _, x := range free {
+		if r[x] != "bound" {
+			t.Errorf("app %s: %q, want bound", x, r[x])
+		}
+	}
+	serve := startNet(t, "serve-tcp:"+strconv.Itoa(routeTCP))
+	time.Sleep(2 * time.Second)
+	if _, err := dev.BrowserOpen(ctx, proto.BrowserOpen{Display: 0, URL: "http://" + farHost + "/private"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := serve(30 * time.Second); got != "denied" {
+		t.Errorf("an app on the route's port while the sidecar is down: %q, want denied", got)
+	}
+	for _, p := range []int{routeTCP, mitmTCP, sidecarAPI} {
+		l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p))
+		if err != nil {
+			t.Errorf("the sidecar can't bind %d: %v", p, err)
+			continue
+		}
+		_ = l.Close()
+	}
 }
 
 func TestRouteProtocols(t *testing.T) {

@@ -126,7 +126,7 @@ final class Server {
                 hello.getJSONArray("features").put("dnsSteering").put("contactsVisibility").put("contactsGuard");
                 hello.getJSONArray("features").put("audioOut");
                 AppSettings.features(hello.getJSONArray("features"));
-                hello.getJSONArray("features").put("pendingChoices");
+                hello.getJSONArray("features").put("pendingChoices").put("guardedBinds");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);

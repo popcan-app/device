@@ -190,6 +190,8 @@ func TestParseResolvConf(t *testing.T) {
 }
 
 type fakeGuard struct {
+	binds   [][]int
+	evicted [][]int
 	applied []Guard
 	present bool
 	fail    error
@@ -234,6 +236,9 @@ func TestGuardianFollowsStateAndRestores(t *testing.T) {
 	r = call(t, d, `{"id":5,"method":"apply","params":{"routes":[{"id":"no","tcp":7202}],"uids":{"10057":{"route":"no"}}}}`)
 	if !r.OK || len(k.applied) != n+1 || !slices.Equal(k.applied[n].Ports, []int{5555, 7102, 7202}) {
 		t.Fatalf("new listener not guarded before steering, or removed one dropped: %+v", k.applied[n:])
+	}
+	if last := len(k.binds) - 1; len(k.binds) != 3 || !slices.Equal(k.binds[last], []int{5555, 7102, 7202}) || !slices.Equal(k.evicted[last], k.binds[last]) {
+		t.Fatalf("binds refused %v, evicted %v", k.binds, k.evicted)
 	}
 	r = call(t, d, `{"id":2,"method":"guard.set","params":{"ports":[9000]}}`)
 	if !r.OK {
@@ -360,4 +365,14 @@ func TestGuardianGuardsLaterInterfaces(t *testing.T) {
 	if !slices.Equal(strs(k.from), []string{"10.77.0.10/32", "172.18.0.5/32"}) {
 		t.Fatalf("from %v", k.from)
 	}
+}
+
+func (k *fakeGuard) refuseBinds(ports []int) error {
+	k.binds = append(k.binds, ports)
+	return nil
+}
+
+func (k *fakeGuard) evict(ports []int) error {
+	k.evicted = append(k.evicted, ports)
+	return nil
 }
