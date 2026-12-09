@@ -8,9 +8,12 @@ Shield License 1.0.0 (LICENSE). Everything listed below is not: each part keeps
 its own licence, in this repository and in the image. The Apache License 2.0 is
 in LICENSES/Apache-2.0.txt.
 
-A copy of this file, of LICENSE and of LICENSES/Apache-2.0.txt is in the image
-under /system/etc/popcan/; Android's own notices are in
-/system/etc/NOTICE.xml.gz and in each APEX.
+A copy of this file, of LICENSE and of the texts in LICENSES/ is in the image
+under /system/etc/popcan/. The build gathers the licence texts of the Go
+modules, the Alpine packages and Mesa from their sources into
+/system/etc/popcan/licenses/ (go/, alpine/ with a MANIFEST of package
+versions, mesa-<version>/). Android's own notices are in
+/system/etc/NOTICE.xml.gz and in each APEX; Chromium's at chrome://credits.
 
 In this repository:
 
@@ -44,21 +47,58 @@ In the image built from it:
   shown at chrome://credits and in the WebView's about page.
 - From the Android emulator's Google APIs system image (vendor partition):
   the Wi-Fi HAL and libwifi-hal (Apache-2.0, AOSP), wpa_supplicant
-  (BSD-3-Clause) and mac80211_create_radios (Apache-2.0). With
+  (BSD-3-Clause, LICENSES/hostap-BSD-3-Clause.txt) and
+  mac80211_create_radios (Apache-2.0). With
   NDK_TRANSLATION=on (amd64, off by default) also libndk_translation and
   berberis, distributed under the Android Software Development Kit
   License Agreement.
-- From Alpine Linux packages: hostapd (BSD-3-Clause), nftables and libnftnl
-  (GPL-2.0-or-later), libmnl and libnl (LGPL-2.1-or-later), readline
-  (GPL-3.0-or-later), GMP (LGPL-3.0-or-later or GPL-2.0-or-later), ncurses
-  (X11), jansson and musl (MIT), OpenSSL (Apache-2.0). Their sources are those
-  of the Alpine 3.22 packages of the same versions.
+- From Alpine Linux 3.22 packages, in /vendor/popcan-net: hostapd
+  (BSD-3-Clause), nftables and libnftnl (GPL-2.0-or-later), libmnl and libnl
+  (libnl3) (LGPL-2.1-or-later), readline (GPL-3.0-or-later), gmp
+  (LGPL-3.0-or-later or GPL-2.0-or-later), ncurses (X11), jansson and musl
+  (MIT), openssl (Apache-2.0). Their licence texts and exact versions are in
+  /system/etc/popcan/licenses/alpine/; their source is described below.
 - stb_image_write by Sean Barrett (https://github.com/nothings/stb):
-  public domain or MIT, at the user's choice.
-- Mesa (https://mesa3d.org), only with GPU=mesa: MIT.
+  public domain or MIT, at the user's choice
+  (LICENSES/stb-MIT-or-Unlicense.txt).
+- Mesa (https://mesa3d.org), only with GPU=mesa: mostly MIT, some files
+  under other licences; its licences/ directory is copied to
+  /system/etc/popcan/licenses/mesa-<version>/.
 - Go modules linked into /popcan-init, /vendor/bin/popcan-net,
-  /vendor/bin/popcan-data and /vendor/bin/popcan-web: google/nftables,
-  vishvananda/netlink and vishvananda/netns (Apache-2.0), mdlayher/netlink and
-  mdlayher/socket (MIT), coder/websocket (ISC), golang.org/x/sys,
-  golang.org/x/net and golang.org/x/sync (BSD-3-Clause), and the Go standard
-  library (BSD-3-Clause).
+  /vendor/bin/popcan-data and /vendor/bin/popcan-web, listed with their
+  versions in THIRD-PARTY-GO: google/nftables, vishvananda/netlink and
+  vishvananda/netns (Apache-2.0), mdlayher/netlink and mdlayher/socket (MIT),
+  coder/websocket (ISC), golang.org/x/sys, golang.org/x/net and
+  golang.org/x/sync (BSD-3-Clause), and the Go standard library
+  (BSD-3-Clause). Their licence texts are in /system/etc/popcan/licenses/go/.
+
+Source code of the GPL and LGPL programs in the image:
+
+nftables, libnftnl and readline are under the GNU GPL; libmnl, libnl and gmp
+under the GNU LGPL. Their complete corresponding source is published with
+every image: for each image tag T, ghcr.io/popcan-app/device:T-source, in the
+same package next to the image (for example
+ghcr.io/popcan-app/device:16-source next to ghcr.io/popcan-app/device:16).
+It holds the Alpine aports build directory of every package copied into the
+image (APKBUILD and patches) at the installed version, the upstream source
+archives verified against the APKBUILD checksums, and alpine/MANIFEST naming
+the packages, versions, aports commits and files. Pick the architecture of
+the image you run, then extract it with Docker:
+
+  docker create --platform linux/amd64 --name popcan-source \
+    ghcr.io/popcan-app/device:16-source none
+  docker cp popcan-source:/ popcan-source
+  docker rm popcan-source
+
+or with crane:
+
+  crane export --platform linux/amd64 \
+    ghcr.io/popcan-app/device:16-source - | tar -x
+
+Written offer: for at least three years after a given image was last
+distributed, Jonas Danila will give anyone who asks a complete
+machine-readable copy of the corresponding source of the GPL and LGPL
+programs in that image, on a medium customarily used for software
+interchange, for a charge no more than the cost of physically performing
+the distribution. Ask through the contact details at https://popcan.app,
+naming the image tag or digest.

@@ -6,7 +6,7 @@ TRANSLATIONS_DIR ?= ../translations
 export TRANSLATIONS_TARGET = android
 export TRANSLATIONS_DEST = apps/device/res-translations
 
-.PHONY: check lint test image boot probe fixtures it vuln formula translations translations-drift
+.PHONY: check lint test image source licenses boot probe fixtures it vuln formula translations translations-drift
 
 check: lint test formula
 
@@ -18,6 +18,7 @@ lint:
 
 test:
 	go run ./cmd/pins versions/16.yaml >/dev/null
+	sh scripts/go-licenses.sh check
 	go test ./...
 	GOOS=linux GOARCH=amd64 go vet ./...
 	GOOS=linux GOARCH=arm64 go vet ./...
@@ -26,6 +27,14 @@ test:
 image:
 	@df -h . | tail -1
 	docker buildx build --platform $(PLATFORM) $$(go run ./cmd/pins versions/16.yaml | sed 's/^/--build-arg /') --load -t $(TAG) $(ARGS) .
+
+source:
+	docker buildx build --platform $(PLATFORM) $$(go run ./cmd/pins versions/16.yaml | sed 's/^/--build-arg /') --target source -o bin/source .
+
+licenses:
+	rm -rf bin/licenses
+	docker buildx build --platform $(PLATFORM) $$(go run ./cmd/pins versions/16.yaml | sed 's/^/--build-arg /') --target licenses -o bin/licenses .
+	sh scripts/check-licenses.sh bin/licenses
 
 boot:
 	IMAGE=$(TAG) bash scripts/boot.sh

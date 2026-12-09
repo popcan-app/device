@@ -2,10 +2,6 @@
 
 What only the maintainer can decide. Each has a recommended answer; an answered question moves to `DECISIONS.md`.
 
-## 2. GPL nftables in the image
-
-The simulated Wi-Fi uses Alpine's `nft` (GPL-2.0-or-later) and its libraries (readline is GPL-3.0-or-later). Distributing the binary obliges offering its source. **Recommended:** keep it and publish, next to each release, the Alpine source package versions used (the `net` stage can print them); or replace the two NAT rules nft sets with a tiny netlink tool of our own later.
-
 ## 3. Re-sign the platform with private keys?
 
 The base (and so the Popcan system app, DECISIONS 6) is signed with AOSP's public test keys: anyone can build an app that holds platform signature permissions on this image. For a device the owner controls end to end this matters little, but it is the main gap to a "real phone". **Recommended:** keep test keys for now; consider re-signing every APK and APEX with keys generated at build time once Popcan needs Play Integrity-like guarantees, which redroid will not give anyway.

@@ -28,6 +28,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards
 - `vendor/`: init scripts and shell services copied into `/vendor`
 - `it/`: the integration suite (`//go:build it`), driven by `scripts/it.sh` (on the machine running `make`) and `scripts/it-host.sh` (on the Docker host)
+- `scripts/go-licenses.sh`, `scripts/alpine-sources.sh`, `scripts/check-licenses.sh`: the licence texts the build puts under `/system/etc/popcan/licenses/` and the Alpine sources of the `source` target, published as `<tag>-source` (DECISIONS 70); `THIRD-PARTY-GO` lists the Go modules in the image
 - `scripts/boot.sh`: runs the image the way Popcan's Docker provider does; `check-fast.sh` and `fuzz.sh` come from `formula sync`
 
 ## Commands
@@ -35,6 +36,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `make check`: the gate (Go tests and vet for linux, shell syntax, `formula check`)
 - `make vuln`: `go mod verify` and govulncheck over the linux build, a CI job of its own
 - `make image`: one platform, `PLATFORM=linux/arm64` by default; run it in the Lima VM, not on the Mac
+- `make licenses`, `make source`: build only the licence stages (and check them) or the GPL source target into `bin/`
 - `make boot`: `scripts/boot.sh` with the local image
 - `make probe`: builds `apps/probe` into `bin/probe.apk`
 - `make fixtures`: builds `apps/fixtures` into `bin/fixtures`

@@ -112,6 +112,10 @@ RUN set -eux; \
     for f in /out/*.so; do \
       if ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$f" | grep NEEDED | grep -v -E '\[lib(c|m|dl|z|log|sync|hardware|nativewindow)\.so\]'; then exit 1; fi; \
     done
+RUN set -eux; \
+    mkdir -p "/licenses/mesa-$MESA_VERSION"; \
+    cp -r mesa/licenses/. mesa/docs/license.rst "/licenses/mesa-$MESA_VERSION/"; \
+    test -f "/licenses/mesa-$MESA_VERSION/MIT"
 
 FROM scratch AS vulkan-mesa
 COPY --from=mesa-build /out/ /
@@ -121,6 +125,15 @@ FROM scratch AS vulkan-stock
 FROM vulkan-${GPU} AS vulkan-amd64
 FROM scratch AS vulkan-arm64
 FROM vulkan-${TARGETARCH} AS vulkan
+
+FROM scratch AS vulkan-licenses-mesa
+COPY --from=mesa-build /licenses/ /
+
+FROM scratch AS vulkan-licenses-stock
+
+FROM vulkan-licenses-${GPU} AS vulkan-licenses-amd64
+FROM scratch AS vulkan-licenses-arm64
+FROM vulkan-licenses-${TARGETARCH} AS vulkan-licenses
 
 FROM aosp AS camera-build
 ARG TARGETARCH
@@ -392,14 +405,19 @@ RUN set -eux; \
     find /out/vendor -type f ! -path '*/bin/*' -exec chmod 644 {} +
 
 FROM ${ALPINE_IMAGE} AS net
+COPY scripts/alpine-sources.sh /usr/local/bin/
 RUN set -eux; \
     apk add --no-cache hostapd nftables; \
     mkdir -p /out/lib; \
     for b in /usr/sbin/hostapd /usr/sbin/nft; do \
-      cp "$b" /out/; \
-      for l in $(ldd "$b" | awk '/=>/ {print $3}'); do cp -L "$l" /out/lib/; done; \
+      cp "$b" /out/; echo "$b" >> /copied; \
+      for l in $(ldd "$b" | awk '/=>/ {print $3}'); do cp -L "$l" /out/lib/; echo "$l" >> /copied; done; \
     done; \
-    cp -L /lib/ld-musl-*.so.1 /out/lib/ld-musl.so.1
+    cp -L /lib/ld-musl-*.so.1 /out/lib/ld-musl.so.1; \
+    ls /lib/ld-musl-*.so.1 >> /copied; \
+    sh /usr/local/bin/alpine-sources.sh /copied /licenses /src/alpine; \
+    cp /src/alpine/MANIFEST /licenses/; \
+    rm /copied
 
 FROM sdk AS rro
 COPY --from=redroid /system/framework/framework-res.apk /system/priv-app/SettingsProvider/SettingsProvider.apk /in/
@@ -439,6 +457,9 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-data ./cmd/popcan-data
 COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-web ./cmd/popcan-web
+COPY NOTICE THIRD-PARTY-GO ./
+COPY scripts/go-licenses.sh ./scripts/
+RUN sh scripts/go-licenses.sh collect /licenses
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS vendor
 ARG TARGETARCH
@@ -476,6 +497,11 @@ RUN set -eux; \
       sed -E '/^\s*write \/proc\/sys\/(kernel|vm|fs|abi|debug|dev|user)\//d' "/in/$f" > "/out/$f"; \
       ! grep -E 'write /proc/sys/' "/out/$f" | grep -v '/proc/sys/net/'; \
     done
+
+FROM scratch AS licenses
+COPY --from=init /licenses/ /go/
+COPY --from=net /licenses/ /alpine/
+COPY --from=vulkan-licenses / /
 
 FROM redroid AS assembled
 COPY --from=emu /out/ /
@@ -519,7 +545,8 @@ COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-data.rc /vendor/etc/init/
 COPY --from=init --chown=0:2000 --chmod=750 /out/popcan-web /vendor/bin/popcan-web
 COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-web.rc /vendor/etc/init/
 COPY --chown=0:0 --chmod=644 NOTICE LICENSE /system/etc/popcan/
-COPY --chown=0:0 --chmod=644 LICENSES/Apache-2.0.txt /system/etc/popcan/LICENSES/
+COPY --chown=0:0 LICENSES/ /system/etc/popcan/LICENSES/
+COPY --from=licenses --chown=0:0 / /system/etc/popcan/licenses/
 
 FROM sdk AS kernel-compat-build
 ARG TARGETARCH
@@ -594,6 +621,12 @@ RUN sh /w/build.sh
 
 FROM scratch AS fixtures
 COPY --from=fixtures-build /out/ /
+
+FROM scratch AS source
+COPY --from=net /src/ /
+COPY NOTICE LICENSE /
+COPY LICENSES/ /LICENSES/
+COPY docs/SOURCE.md /README.md
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS version
 ARG POPCAN_VERSION=dev
