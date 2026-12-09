@@ -6,7 +6,7 @@ TRANSLATIONS_DIR ?= ../translations
 export TRANSLATIONS_TARGET = android
 export TRANSLATIONS_DEST = apps/device/res-translations
 
-.PHONY: check lint test image boot probe fixtures it formula translations translations-drift
+.PHONY: check lint test image boot probe fixtures it vuln formula translations translations-drift
 
 check: lint test formula
 
@@ -38,6 +38,10 @@ fixtures:
 
 it:
 	bash scripts/it.sh
+
+vuln:
+	go mod verify
+	GOOS=linux govulncheck -tags it ./...
 
 translations:
 	bash scripts/translations.sh vendor $(TRANSLATIONS_DIR)

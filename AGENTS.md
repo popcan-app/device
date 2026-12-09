@@ -33,6 +33,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 ## Commands
 
 - `make check`: the gate (Go tests and vet for linux, shell syntax, `formula check`)
+- `make vuln`: `go mod verify` and govulncheck over the linux build, a CI job of its own
 - `make image`: one platform, `PLATFORM=linux/arm64` by default; run it in the Lima VM, not on the Mac
 - `make boot`: `scripts/boot.sh` with the local image
 - `make probe`: builds `apps/probe` into `bin/probe.apk`
