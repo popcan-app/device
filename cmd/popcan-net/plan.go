@@ -128,12 +128,14 @@ type Prog struct {
 	Except   []uint32
 	Rest     bool
 	Isolated bool
+	Others   bool
 	Tagged   bool
 }
 
 const (
-	progDNS  = "dns"
-	progLeak = "resolver"
+	progDNS    = "dns"
+	progLeak   = "resolver"
+	progOthers = "others"
 )
 
 func routeProg(id string) string { return "route_" + id }
@@ -282,7 +284,7 @@ func compile(s State, caps Caps) Ruleset {
 		mangleOut.rules = append(mangleOut.rules, rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "udp")}})
 	}
 	if (routed || def.Reject) && caps.DNS {
-		prog := Prog{Name: progLeak, Isolated: true}
+		prog := Prog{Name: progLeak, Isolated: true, Others: true}
 		if !resolver {
 			prog.UIDs = []uint32{aidDNS}
 		}
@@ -354,6 +356,10 @@ func compile(s State, caps Caps) Ruleset {
 	}
 	if routed || def.Reject {
 		closed.rules = append(closed.rules, rule{{op: opIsolated}, {op: opGoto, s: closedAll}})
+		if caps.DNS {
+			rs.Progs = append(rs.Progs, Prog{Name: progOthers, Others: true})
+			closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
+		}
 	}
 	pre := chain{name: "pre", kind: hFlt, hook: "prerouting", priority: -150}
 	var routes []chain
@@ -543,6 +549,9 @@ func (r Ruleset) Text() string {
 		}
 		if p.Isolated {
 			uids = append(uids, fmt.Sprintf("%d-%d", firstIsolatedUID, lastIsolatedUID))
+		}
+		if p.Others {
+			uids = append(uids, fmt.Sprintf("app and isolated uids of users 1 to %d", guardedUsers-1), fmt.Sprintf("%d and up", guardedUsers*perUserRange))
 		}
 		fmt.Fprintf(&b, "# bpf @%s: %s is one of { %s }\n", p.Name, how, strings.Join(uids, ", "))
 	}

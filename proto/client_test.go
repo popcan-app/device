@@ -173,7 +173,7 @@ func TestRoundTrip(t *testing.T) {
 
 	changed := c.Subscribe(4, "net.*")
 	ns, err := c.NetAppsSet(x, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: "app.example", Route: proto.Some("pl"), Mitm: proto.Some(true)}}})
-	if err != nil || len(ns.Apps) != 1 || ns.Apps[0].Route != "pl" || !ns.Apps[0].Mitm {
+	if err != nil || len(ns.Apps) != 1 || ns.Apps[0].Route != "pl" || !ns.Apps[0].Mitm || ns.NewApps != "reject" {
 		t.Fatalf("net.apps.set %+v %v", ns, err)
 	}
 	if e := <-changed.C; e.Name != proto.EventNetChanged {
@@ -187,7 +187,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("event %s", e.Name)
 	}
 	ns, err = c.NetAppsSet(x, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: "app.example", Route: proto.Some("direct"), Mitm: proto.Some(false)}}})
-	if err != nil || !ns.Apps[0].DNS {
+	if err != nil || !ns.Apps[0].DNS || ns.NewApps != "default" {
 		t.Fatalf("net.apps.set direct %+v %v", ns, err)
 	}
 	<-changed.C

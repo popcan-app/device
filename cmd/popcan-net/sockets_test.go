@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/netip"
 	"testing"
 )
@@ -99,5 +100,22 @@ func TestPortListed(t *testing.T) {
 		if got := portListed(tt.list, tt.port); got != tt.want {
 			t.Errorf("%q %d: %t", tt.list, tt.port, got)
 		}
+	}
+}
+
+func TestFailedApplyClosesNothing(t *testing.T) {
+	d, k := newDaemon(t)
+	k.socks = []sock{{uid: 10123, proto: tcp, remote: netip.MustParseAddrPort("192.0.2.9:22")}}
+	line := `{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102}],"uids":{"10123":{"route":"pl"}}}}`
+	k.fail = errors.New("nft refused the batch")
+	call(t, d, line)
+	call(t, d, line)
+	if len(k.killed) != 0 {
+		t.Fatalf("closed %+v although the rules were not applied", k.killed)
+	}
+	k.fail = nil
+	call(t, d, line)
+	if len(k.killed) != 1 || k.killed[0].uid != 10123 {
+		t.Fatalf("closed %+v once the rules applied", k.killed)
 	}
 }

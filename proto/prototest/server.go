@@ -106,9 +106,14 @@ type conn struct {
 }
 
 func (s *Server) coverDNS() {
-	for i := range s.st.Net.Apps {
-		a := &s.st.Net.Apps[i]
-		a.DNS = s.st.Net.DNS != nil && a.Route == "direct" && !s.dnsOff[a.Package]
+	n := &s.st.Net
+	n.NewApps = "default"
+	for i := range n.Apps {
+		a := &n.Apps[i]
+		a.DNS = n.DNS != nil && a.Route == "direct" && !s.dnsOff[a.Package]
+		if a.UID == nil && (a.Route != "direct" && a.Route != n.Default.Route || a.Mitm && !n.Default.Mitm) {
+			n.NewApps = "reject"
+		}
 	}
 }
 
@@ -162,7 +167,7 @@ func Default() State {
 		Apps:     []proto.App{{Package: "app.example", Activity: "app.example.Main", Label: "Example"}},
 		Packages: []proto.InstalledPackage{{Package: "app.example", VersionCode: 1, VersionName: "1.0", Splits: []string{}, Enabled: true}},
 		Net: proto.NetState{Available: proto.NetAvailable{Redirect: true, TProxy: true, IPv6: true, DNS: true}, Helper: proto.NetHelper{Connected: true, Applied: true},
-			Routes: []proto.Route{}, Default: proto.NetChoice{Route: "direct"}, Apps: []proto.NetApp{}, Degraded: []string{}},
+			Routes: []proto.Route{}, Default: proto.NetChoice{Route: "direct"}, NewApps: "default", Apps: []proto.NetApp{}, Degraded: []string{}},
 		Pages: []WebPage{{WebPage: proto.WebPage{Page: "chrome_devtools_remote/T1", Kind: "chromium", Browser: "chrome_devtools_remote",
 			Title: "Example", URL: "https://example.com/", Display: proto.Int(0)},
 			Content: map[string]string{proto.WebMarkdown: "# Example\n", proto.WebText: "Example\n", proto.WebHTMLClean: "<h1>Example</h1>"},
@@ -994,6 +999,7 @@ func (s *Server) builtin() {
 		s.st.Net.Routes, s.st.Net.Apps, s.st.Net.Mitm, s.st.Net.DNS = []proto.Route{}, []proto.NetApp{}, nil, nil
 		s.dnsOff = nil
 		s.st.Net.Default = proto.NetChoice{Route: "direct"}
+		s.coverDNS()
 		st := s.st.Net
 		s.mu.Unlock()
 		c.After(func() { s.Emit(proto.EventNetChanged, st) })

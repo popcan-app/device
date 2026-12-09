@@ -24,14 +24,15 @@ type kernel interface {
 }
 
 type daemon struct {
-	mu    sync.Mutex
-	k     kernel
-	caps  Caps
-	path  string
-	state State
-	err   error
-	logf  func(format string, a ...any)
-	g     *guardian
+	mu      sync.Mutex
+	k       kernel
+	caps    Caps
+	path    string
+	state   State
+	applied State
+	err     error
+	logf    func(format string, a ...any)
+	g       *guardian
 }
 
 type request struct {
@@ -77,6 +78,8 @@ func (d *daemon) load() {
 	d.err = d.k.apply(compile(d.state, d.caps))
 	if d.err != nil {
 		d.logf("apply: %v", d.err)
+	} else {
+		d.applied = d.state
 	}
 }
 
@@ -133,7 +136,20 @@ func (d *daemon) reconcile() {
 	} else if fixed {
 		d.logf("reconcile: restored rules")
 	}
+	if d.err == nil && err == nil {
+		d.closeMoved()
+	}
 	d.syncGuard()
+}
+
+func (d *daemon) closeMoved() {
+	old := d.applied
+	d.applied = d.state
+	if n, err := d.k.destroy(moved(old, d.state)); err != nil {
+		d.logf("close moved connections: %v", err)
+	} else if n > 0 {
+		d.logf("closed %d connections of apps whose route or mitm changed", n)
+	}
 }
 
 func (d *daemon) syncGuard() {
@@ -164,13 +180,10 @@ func (d *daemon) call(req request) (any, *failure) {
 		if d.g != nil {
 			d.g.sync(s, false)
 		}
-		old := d.state
 		d.state = s
 		d.err = d.k.apply(compile(s, d.caps))
-		if n, err := d.k.destroy(moved(old, s)); err != nil {
-			d.logf("close moved connections: %v", err)
-		} else if n > 0 {
-			d.logf("closed %d connections of apps whose route or mitm changed", n)
+		if d.err == nil {
+			d.closeMoved()
 		}
 		d.syncGuard()
 		return d.status(), nil

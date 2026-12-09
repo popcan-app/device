@@ -2,7 +2,8 @@
 # bpf @route_pl: the socket's owner is one of { 10123, 20123 }
 # bpf @route_de: the socket's owner is one of { 10124 }
 # bpf @route_us: the socket's owner is one of { 10125 }
-# bpf @resolver: the socket's owner is one of { 1051, 90000-99999 }
+# bpf @resolver: the socket's owner is one of { 1051, 90000-99999, app and isolated uids of users 1 to 99, 10000000 and up }
+# bpf @others: the socket's owner is one of { app and isolated uids of users 1 to 99, 10000000 and up }
 table ip popcan_dns {
 	chain out {
 		type nat hook output priority -110; policy accept;
@@ -89,6 +90,7 @@ table inet popcan_route {
 		fib daddr type local accept
 		meta skuid vmap @closed_policy
 		meta skuid 90000-99999 goto closed
+		xt match "bpf" @others goto closed
 	}
 	chain pre {
 		type filter hook prerouting priority -150; policy accept;

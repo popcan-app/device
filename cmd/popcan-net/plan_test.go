@@ -222,7 +222,7 @@ func TestCompileResolverRoutes(t *testing.T) {
 	}
 	caps := Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}
 	rs := compile(s, caps)
-	want := map[string][]uint32{progDNS: {10130}, routeProg("pl"): {10123, 20123}, routeProg("de"): {10124}, routeProg("us"): {10125}, progLeak: {aidDNS}}
+	want := map[string][]uint32{progDNS: {10130}, routeProg("pl"): {10123, 20123}, routeProg("de"): {10124}, routeProg("us"): {10125}, progLeak: {aidDNS}, progOthers: nil}
 	if len(rs.Progs) != len(want) {
 		t.Fatalf("programs %+v", rs.Progs)
 	}

@@ -166,7 +166,7 @@ final class Packages {
 
     private static void run(String id, List<Uploads.Upload> ups, Options o) {
         long start = SystemClock.elapsedRealtime();
-        String pkg = null;
+        String pkg = null, shared = null;
         boolean drop = false;
         try {
             progress(id, "inspecting", -1, -1);
@@ -188,6 +188,8 @@ final class Packages {
                     Server.emit("packages.installed", done);
                     return;
                 }
+                shared = plan.info.sharedUserId;
+                Network.joining(pkg, shared, true);
                 Intent r = commit(id, plan, o);
                 int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
                 if (status != PackageInstaller.STATUS_SUCCESS) {
@@ -219,6 +221,7 @@ final class Packages {
             Log.w(App.TAG, "install " + id, e);
             failed(id, pkg, "internal", String.valueOf(e), false);
         } finally {
+            Network.joining(pkg, shared, false);
             Uploads.release(ups, drop);
         }
     }

@@ -199,13 +199,14 @@ func TestRoutePending(t *testing.T) {
 	if _, err := dev.NetDefaultSet(ctx, proto.NetDefault{Route: "direct"}); err != nil {
 		t.Fatal(err)
 	}
-	if a := appOf(choose(t, proto.NetAppChoice{Package: fixturePkg, Route: proto.Some("it")}), fixturePkg); a.UID != nil || a.Route != "it" {
-		t.Errorf("choice of an uninstalled package: %+v", a)
+	pending := choose(t, proto.NetAppChoice{Package: fixturePkg, Route: proto.Some("it")})
+	if a := appOf(pending, fixturePkg); a.UID != nil || a.Route != "it" || pending.NewApps != "reject" {
+		t.Errorf("choice of an uninstalled package: %+v, newApps %q", a, pending.NewApps)
 	}
 	fixture("fixture.apk")
 	st, err := dev.NetState(ctx)
-	if a := appOf(st, fixturePkg); err != nil || a.UID == nil || a.Route != "it" {
-		t.Errorf("reinstalled with a tightened choice: %+v %v", a, err)
+	if a := appOf(st, fixturePkg); err != nil || a.UID == nil || a.Route != "it" || st.NewApps != "default" {
+		t.Errorf("reinstalled with a tightened choice: %+v %v, newApps %q", a, err, st.NewApps)
 	}
 	uninstall(t, fixturePkg)
 	choose(t, proto.NetAppChoice{Package: fixturePkg, Route: proto.Clear[string]()})
@@ -217,8 +218,30 @@ func TestRoutePending(t *testing.T) {
 		t.Fatal(err)
 	}
 	choose(t, proto.NetAppChoice{UID: &uid, Route: proto.Some("direct")}, proto.NetAppChoice{Package: sharedPkgB, Route: proto.Some("it")})
+	changed := dev.Subscribe(256, proto.EventNetChanged)
 	fixture("fixture-shared-b.apk")
 	t.Cleanup(func() { _, _ = dev.PackagesUninstall(ctxFor(t, time.Minute), proto.Uninstall{Package: sharedPkgB}) })
+	early := false
+	for drained := false; !drained; {
+		select {
+		case e := <-changed.C:
+			var ns proto.NetState
+			if e.Decode(&ns) != nil {
+				continue
+			}
+			for _, a := range ns.Apps {
+				if a.UID != nil && *a.UID == uid && a.Route == "it" && len(a.Packages) == 1 {
+					early = true
+				}
+			}
+		default:
+			drained = true
+		}
+	}
+	changed.Close()
+	if !early {
+		t.Error("the shared uid took the joining package's choice only after the package was in it")
+	}
 	st, err = dev.NetState(ctx)
 	if err != nil {
 		t.Fatal(err)

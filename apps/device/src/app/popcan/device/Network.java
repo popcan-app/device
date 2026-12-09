@@ -83,6 +83,7 @@ final class Network {
     private static boolean dnsForced;
     private static String dnsSaved;
     private static Map<Integer, Uid> uids = new TreeMap<>();
+    private static final Map<String, Set<String>> joining = new TreeMap<>();
     private static JSONObject helper = new JSONObject();
     private static final Map<Integer, Long> windows = new TreeMap<>();
     private static final long MAX_WINDOW_MS = 30 * 60 * 1000;
@@ -260,16 +261,35 @@ final class Network {
 
     private static JSONObject effective(Uid u) {
         JSONObject own = apps.get(u.key());
-        if (u.shared == null || u.packages.stream().noneMatch(apps::containsKey)) return own;
-        List<NetChoice> members = new ArrayList<>();
-        for (String p : u.packages) members.add(stored(p));
-        NetChoice c = NetChoice.strictest(stored(u.key()), members, new NetChoice(defRoute, defMitm, 0, true, "always"));
+        if (u.shared == null) return own;
+        Set<String> members = new java.util.TreeSet<>(u.packages);
+        members.addAll(joining.getOrDefault(u.shared, Set.of()));
+        if (members.stream().noneMatch(apps::containsKey)) return own;
+        List<NetChoice> choices = new ArrayList<>();
+        for (String p : members) choices.add(stored(p));
+        NetChoice c = NetChoice.strictest(stored(u.key()), choices, new NetChoice(defRoute, defMitm, 0, true, "always"));
         try {
             JSONObject e = new JSONObject().put("route", c.route).put("mitm", c.mitm).put("dns", c.dns).put("decrypt", c.decrypt);
             if (c.mitmUntil > 0) e.put("mitmUntil", c.mitmUntil);
             return e;
         } catch (JSONException x) {
             throw new IllegalStateException(x);
+        }
+    }
+
+    static void joining(String pkg, String shared, boolean on) {
+        if (shared == null) return;
+        synchronized (Network.class) {
+            Set<String> s = joining.computeIfAbsent(shared, k -> new java.util.TreeSet<>());
+            boolean changed = on ? s.add(pkg) : s.remove(pkg);
+            if (s.isEmpty()) joining.remove(shared);
+            if (!changed || !apps.containsKey(pkg) || !on && installed(pkg) != null) return;
+            if (uids.values().stream().noneMatch(u -> shared.equals(u.shared))) return;
+            try {
+                push();
+            } catch (Server.Failure f) {
+                Log.d(App.TAG, "net: " + f.getMessage());
+            }
         }
     }
 
@@ -580,6 +600,7 @@ final class Network {
         return new JSONObject().put("available", available()).put("helper", h).put("routes", routes)
                 .put("mitm", mitm == null ? JSONObject.NULL : mitm)
                 .put("default", new JSONObject().put("route", defRoute).put("mitm", defMitm)).put("dns", dnsJson())
+                .put("newApps", pendingStricter() ? "reject" : "default")
                 .put("apps", list).put("windows", windowList()).put("degraded", degraded).put("privateDns", dns == null ? JSONObject.NULL : dns);
     }
 

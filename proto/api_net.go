@@ -70,6 +70,7 @@ type NetState struct {
 	Routes     []Route      `json:"routes"`
 	Mitm       *Mitm        `json:"mitm"`
 	Default    NetChoice    `json:"default"`
+	NewApps    string       `json:"newApps,omitempty"`
 	DNS        *NetDNS      `json:"dns,omitempty"`
 	Apps       []NetApp     `json:"apps"`
 	Windows    []MitmWindow `json:"windows,omitempty"`

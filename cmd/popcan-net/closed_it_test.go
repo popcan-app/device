@@ -387,3 +387,49 @@ func TestKernelSquat(t *testing.T) {
 		t.Error("an app bound to the destination port received another app's datagram")
 	}
 }
+
+func TestKernelOtherUsers(t *testing.T) {
+	dir := t.TempDir()
+	if err := unix.Mount("bpf", dir, "bpf", 0, ""); err != nil {
+		t.Fatalf("mount bpffs: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Unmount(dir, 0) })
+	fakeTagMap(t, dir)
+	bin := copyExecutable(t)
+	farNet(t, bin)
+	caps := probe()
+	if !caps.DNS {
+		t.Fatalf("available %+v", caps)
+	}
+	d := &daemon{k: linuxKernel{}, caps: caps, path: t.TempDir() + "/state.json", logf: t.Logf}
+	t.Cleanup(func() { _ = d.k.apply(Ruleset{}) })
+	apply := func(state string) {
+		t.Helper()
+		r := d.handle([]byte(`{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102,"udp":7222}],"mitm":{"tcp":8181},` + state + `}}`))
+		if !strings.Contains(string(r), `"applied":true`) {
+			t.Fatalf("apply: %s", r)
+		}
+	}
+	reach := func(uid uint32, want bool) {
+		t.Helper()
+		for _, c := range [][2]string{{"tcp", farAddr + ":7000"}, {"udp", "[" + farAddr6 + "]:7000"}, {"ping", farAddr}} {
+			if out := runAs(t, bin, uid, c[0], c[1]); (out == "ok") != want {
+				t.Errorf("uid %d %s %s: %s, want direct %t", uid, c[0], c[1], out, want)
+			}
+		}
+	}
+	others := []uint32{1010123, 1020123, 1099001, 9910123, 10000123}
+	apply(`"uids":{"10123":{"mitm":true}}`)
+	for _, uid := range others {
+		reach(uid, true)
+	}
+	for _, state := range []string{`"uids":{"10123":{"route":"pl"}}`, `"default":{"reject":true},"uids":{"10026":{}}`} {
+		apply(state)
+		for _, uid := range others {
+			reach(uid, false)
+		}
+		for _, uid := range []uint32{0, 1000, 10026, 65532, 101000, 1001000} {
+			reach(uid, true)
+		}
+	}
+}

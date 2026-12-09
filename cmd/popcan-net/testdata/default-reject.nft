@@ -1,5 +1,6 @@
 # bpf @route_pl: the socket's owner is one of { 10123 }
-# bpf @resolver: the socket's owner is one of { 1051, 10000-29999 except { 10026, 10123 }, 90000-99999 }
+# bpf @resolver: the socket's owner is one of { 1051, 10000-29999 except { 10026, 10123 }, 90000-99999, app and isolated uids of users 1 to 99, 10000000 and up }
+# bpf @others: the socket's owner is one of { app and isolated uids of users 1 to 99, 10000000 and up }
 table inet popcan_route {
 	map tcp_policy {
 		type uid : verdict
@@ -54,6 +55,7 @@ table inet popcan_route {
 		meta skuid vmap @closed_policy
 		meta skuid 10000-29999 goto closed
 		meta skuid 90000-99999 goto closed
+		xt match "bpf" @others goto closed
 	}
 	chain pre {
 		type filter hook prerouting priority -150; policy accept;
