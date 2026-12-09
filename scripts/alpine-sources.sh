@@ -22,8 +22,12 @@ cut -d' ' -f1,2 "$w/owned" | sort -u > "$w/origins"
 [ "$(cut -d' ' -f1 "$w/origins" | uniq -d)" = "" ] || { echo "origin with two versions" >&2; exit 1; }
 
 apk add --no-cache -q abuild git
-git clone -q --filter=blob:none --no-checkout --single-branch --branch "$branch" --shallow-since="$since" \
-  https://gitlab.alpinelinux.org/alpine/aports.git "$w/aports"
+ok=
+for u in https://github.com/alpinelinux/aports.git https://gitlab.alpinelinux.org/alpine/aports.git; do
+  rm -rf "$w/aports"
+  git clone -q --filter=blob:none --no-checkout --single-branch --branch "$branch" --shallow-since="$since" "$u" "$w/aports" && { ok=1; break; }
+done
+[ -n "$ok" ] || { echo "aports: no mirror reachable" >&2; exit 1; }
 A="git -C $w/aports"
 
 mkdir -p "$lic" "$src"
@@ -38,7 +42,7 @@ while read -r o v; do
   done
   [ -n "$r" ] || { echo "$o: not in aports $branch" >&2; exit 1; }
   c=
-  for h in $($A log --format=%H HEAD -- "$r/$o"); do
+  for h in $($A rev-parse HEAD) $($A log --format=%H HEAD -- "$r/$o"); do
     $A show "$h:$r/$o/APKBUILD" > "$w/APKBUILD" 2>/dev/null || continue
     got=$(set +eu; cd "$w" && . ./APKBUILD >/dev/null 2>&1; echo "$pkgver-r$pkgrel")
     [ "$got" = "$v" ] && { c=$h; break; }
