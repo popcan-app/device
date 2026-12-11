@@ -598,7 +598,10 @@ key; it approves every request (`-deny` refuses them).
 The system app is a notification listener (granted to itself at boot), so
 the portal sees every notification and acts on it the way the shade would.
 With `hideOnDevice` (the default) SystemUI shows no notification icons, no
-heads-up and no shade, so the portal is the only place they appear.
+heads-up and no shade, so the portal is the only place they appear. The
+image has no status bar in either case (its height is 0): with
+`hideOnDevice:false` heads-ups show over the app and the shade opens with a
+swipe from the top edge, but no icons sit at the top.
 
 `Notification`:
 
@@ -1352,7 +1355,7 @@ The device answers with one JSON line, `{"ok":false,"error":{code,message}}` and
 {"ok":true,"width":1280,"height":576,"codec":"h264","format":"annexb","display":0}
 ```
 
-followed by raw H.264 in Annex B byte-stream form (start codes, no length prefixes, no other framing): SPS and PPS first, then a keyframe, then frames as the encoder produces them. Width and height are multiples of 8 that keep the display's aspect ratio within the encoder's limits (the software encoder may scale a large display down further). The profile is Constrained Baseline.
+followed by raw H.264 in Annex B byte-stream form (start codes, no length prefixes, no other framing): SPS and PPS first, then a keyframe, then frames as the encoder produces them. Width and height are multiples of 8 within the encoder's limits (the software encoder may scale a large display down further): of the sizes within 5% of the largest, the one closest to the display's aspect ratio, so the picture has no black edges (1080 × 2400 streams as 904 × 2008). The profile is Constrained Baseline.
 
 Frames follow what the display draws. Android's software encoder ignores the request to repeat the last frame, so a still screen sends almost nothing (about two frames a second on an idle home screen) and the last frame stays valid; a virtual display nothing has drawn on yet sends no bytes at all after the JSON line, not even SPS and PPS, until something appears on it. A client must not treat silence as a stalled stream.
 

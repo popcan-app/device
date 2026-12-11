@@ -1,5 +1,0 @@
-on early-init && property:ro.boot.popcan_bars=minimal
-    setprop qemu.hw.mainkeys 1
-
-on property:sys.boot_completed=1 && property:ro.boot.popcan_bars=minimal
-    exec_background -- /system/bin/cmd statusbar send-disable-flag clock system-icons notification-icons statusbar-expansion

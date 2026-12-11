@@ -94,6 +94,8 @@ public class MainActivity extends Activity {
         if (signatures != null) signatures(signatures.isEmpty() ? getPackageName() : signatures);
         String write = getIntent().getStringExtra("write");
         if (write != null) write(Integer.parseInt(write));
+        if (getIntent().hasExtra("launcher")) launcher(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("bars")) bars(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
         String fetch = getIntent().getStringExtra("fetch");
@@ -612,6 +614,24 @@ public class MainActivity extends Activity {
         StringBuilder s = new StringBuilder();
         for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(b)) s.append(String.format("%02x", x));
         return s.toString();
+    }
+
+    private void launcher(String id) {
+        StringBuilder b = new StringBuilder("launcher " + id);
+        android.content.Intent main = new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+        for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(main, 0)) b.append(' ').append(r.activityInfo.packageName);
+        log(b.toString());
+    }
+
+    private void bars(String id) {
+        root.post(() -> {
+            android.view.WindowInsets in = getWindow().getDecorView().getRootWindowInsets();
+            int[] at = new int[2];
+            getWindow().getDecorView().getLocationOnScreen(at);
+            log("bars " + id + " window=" + at[1]
+                    + " inset=" + in.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.mandatorySystemGestures()
+                            | android.view.WindowInsets.Type.tappableElement()).top);
+        });
     }
 
     private void perms(String names) {

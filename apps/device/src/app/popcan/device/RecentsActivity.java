@@ -53,7 +53,6 @@ public class RecentsActivity extends Activity {
         int pad = dp(16);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setFitsSystemWindows(true);
         root.setPadding(pad, pad, pad, pad);
         ListView list = new ListView(this);
         empty = new TextView(this);

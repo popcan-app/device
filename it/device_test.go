@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,26 @@ func TestUI(t *testing.T) {
 	tree, err := dev.UiTree(ctx, proto.UITree{})
 	if err != nil || len(tree.Windows) == 0 {
 		t.Fatalf("ui.tree: %v", err)
+	}
+}
+
+func TestNoStatusBar(t *testing.T) {
+	phase(t, "")
+	since := time.Now().UnixMilli() - 1000
+	id := probe(t, 0, url.Values{"bars": {"1"}})
+	prefix := "PROBE bars " + id + " "
+	if got := probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix) }, 30*time.Second); got != prefix+"window=0 inset=0" {
+		t.Fatal(got)
+	}
+}
+
+func TestLauncherApps(t *testing.T) {
+	phase(t, "")
+	since := time.Now().UnixMilli() - 1000
+	prefix := "PROBE launcher " + probe(t, 0, url.Values{"launcher": {"1"}}) + " "
+	apps := strings.Fields(strings.TrimPrefix(probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix) }, 30*time.Second), prefix))
+	if !slices.Contains(apps, probePkg) || !slices.Contains(apps, "org.chromium.chrome") || slices.Contains(apps, "com.android.webview") {
+		t.Fatalf("launcher apps %v", apps)
 	}
 }
 

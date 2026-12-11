@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<config>
+    <component-override package="com.android.webview">
+        <component class="org.chromium.android_webview.devui.LauncherActivity" enabled="false" />
+    </component-override>
+</config>

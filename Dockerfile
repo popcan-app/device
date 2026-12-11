@@ -230,14 +230,15 @@ RUN set -eux; \
 COPY apps/device/ /w/app/
 COPY apps/build.sh /w/
 RUN set -eux; mkdir /w/test-classes; \
-    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/src/app/popcan/device/Pointers.java /w/app/src/app/popcan/device/Pcm.java /w/app/src/app/popcan/device/Levels.java /w/app/src/app/popcan/device/NetChoice.java \
+    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/src/app/popcan/device/Pointers.java /w/app/src/app/popcan/device/Pcm.java /w/app/src/app/popcan/device/Levels.java /w/app/src/app/popcan/device/NetChoice.java /w/app/src/app/popcan/device/FrameSize.java \
       /w/app/test/app/popcan/device/SplitsTest.java /w/app/test/app/popcan/device/PointersTest.java /w/app/test/app/popcan/device/PcmTest.java \
-      /w/app/test/app/popcan/device/LevelsTest.java /w/app/test/app/popcan/device/NetChoiceTest.java; \
+      /w/app/test/app/popcan/device/LevelsTest.java /w/app/test/app/popcan/device/NetChoiceTest.java /w/app/test/app/popcan/device/FrameSizeTest.java; \
     java -cp /w/test-classes app.popcan.device.SplitsTest; \
     java -cp /w/test-classes app.popcan.device.PointersTest; \
     java -cp /w/test-classes app.popcan.device.PcmTest; \
     java -cp /w/test-classes app.popcan.device.LevelsTest; \
     java -cp /w/test-classes app.popcan.device.NetChoiceTest; \
+    java -cp /w/test-classes app.popcan.device.FrameSizeTest; \
     rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \
     [ "$(aapt2 dump packagename /out/device.apk)" = app.popcan.device ]; \
@@ -426,14 +427,13 @@ COPY build/rro/ /rro/
 COPY build/sysconfig/ /sysconfig/
 RUN set -eux; \
     aapt2 dump resources /in/framework-res.apk > /w/framework.txt; \
-    for r in string/config_ethernet_iface_regex string/config_recentsComponentName string/config_defaultBrowser bool/config_safe_media_volume_enabled bool/config_dreamsSupported xml/config_webview_packages dimen/status_bar_height_portrait; do \
+    for r in string/config_ethernet_iface_regex string/config_recentsComponentName string/config_defaultBrowser bool/config_safe_media_volume_enabled bool/config_dreamsSupported xml/config_webview_packages dimen/status_bar_height_default dimen/status_bar_height_portrait dimen/status_bar_height_landscape dimen/display_cutout_touchable_region_size; do \
       grep -qE " $r( |\$)" /w/framework.txt; \
     done; \
     rm /w/framework.txt; \
     sh /rro/overlay.sh /rro/framework.xml PopcanFramework /rro/res; \
     sh /rro/overlay.sh /rro/webview.xml PopcanWebView /rro/webview-res; \
     sh /rro/overlay.sh /rro/wallpaper.xml PopcanWallpaper /rro/wallpaper-res; \
-    sh /rro/overlay.sh /rro/bars.xml PopcanBars /rro/bars-res; \
     sh /rro/provisioned.sh; \
     scr=$(find /in/tethering -path '*/priv-app/ServiceConnectivityResources*/*.apk' | head -1); \
     if [ -z "$scr" ] && ls /in/tethering/*.apex >/dev/null 2>&1; then \
@@ -512,7 +512,7 @@ COPY --from=vendor --chown=0:0 --chmod=600 /out/vendor/build.prop /vendor/build.
 COPY --from=vendor --chown=0:0 --chmod=600 /out/odm/etc/build.prop /odm/etc/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/system/build.prop /system/build.prop
 COPY --chown=0:2000 --chmod=755 vendor/bin/redroid.c2.sh vendor/bin/popcan-cacerts.sh vendor/bin/popcan-signatures.sh vendor/bin/popcan-contacts.sh /vendor/bin/
-COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-bars.rc vendor/etc/init/popcan-device.rc vendor/etc/init/popcan-cacerts.rc vendor/etc/init/popcan-net.rc vendor/etc/init/popcan-signatures.rc vendor/etc/init/popcan-contacts.rc /vendor/etc/init/
+COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-device.rc vendor/etc/init/popcan-cacerts.rc vendor/etc/init/popcan-net.rc vendor/etc/init/popcan-signatures.rc vendor/etc/init/popcan-contacts.rc /vendor/etc/init/
 COPY --from=chromium --chown=0:0 --chmod=644 /out/webview.apk /system/product/app/webview/webview.apk
 COPY --from=chromium --chown=0:0 --chmod=644 /out/chromium.apk /system/product/app/Chromium/Chromium.apk
 COPY --from=apps-build --chown=0:0 --chmod=644 /out/device.apk /system/priv-app/PopcanDevice/PopcanDevice.apk
@@ -520,7 +520,7 @@ COPY --from=signatures-build --chown=0:0 /out/ /system/framework/popcan/
 COPY --from=contacts-build --chown=0:0 --chmod=644 /out/ContactsProvider.apk /system/priv-app/ContactsProvider/ContactsProvider.apk
 COPY --chown=0:0 --chmod=644 build/permissions/privapp-permissions-popcan.xml /system/etc/permissions/
 COPY --chown=0:0 --chmod=644 build/permissions/default-permissions-popcan.xml /system/etc/default-permissions/
-COPY --chown=0:0 --chmod=644 build/sysconfig/popcan-device.xml /system/etc/sysconfig/
+COPY --chown=0:0 --chmod=644 build/sysconfig/popcan-device.xml build/sysconfig/popcan-hidden-components.xml /system/etc/sysconfig/
 COPY --from=biometrics-build --chown=0:2000 --chmod=755 /out/bin/hw/ /vendor/bin/hw/
 COPY --chown=0:0 --chmod=644 build/biometrics/android.hardware.biometrics-popcan.rc /vendor/etc/init/
 COPY --chown=0:0 --chmod=644 build/biometrics/android.hardware.biometrics-popcan.xml /vendor/etc/vintf/manifest/

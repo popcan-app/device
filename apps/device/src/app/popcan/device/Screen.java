@@ -179,19 +179,7 @@ final class Screen {
             w = (int) Math.round(w * k);
             h = (int) Math.round(h * k);
         }
-        return new int[] {Math.max(16, w & ~7), Math.max(16, h & ~7)};
-    }
-
-    private static int[] fit(MediaCodec codec, int w, int h) {
-        MediaCodecInfo.VideoCapabilities caps = codec.getCodecInfo().getCapabilitiesForType(MIME).getVideoCapabilities();
-        double k = 1;
-        int cw = w, ch = h;
-        while (!caps.isSizeSupported(cw, ch) && Math.max(cw, ch) > 160) {
-            k *= 0.9;
-            cw = Math.max(16, (int) (w * k) & ~7);
-            ch = Math.max(16, (int) (h * k) & ~7);
-        }
-        return new int[] {cw, ch};
+        return new int[] {w, h};
     }
 
     private static VirtualDisplay mirror(int display, int w, int h, Surface surface) throws Exception {
@@ -216,7 +204,9 @@ final class Screen {
             Surface surface = null;
             VirtualDisplay vd = null;
             try {
-                int[] wh = fit(codec, want[0], want[1]);
+                int[] wh = FrameSize.fit(want[0], want[1],
+                        codec.getCodecInfo().getCapabilitiesForType(MIME).getVideoCapabilities()::isSizeSupported);
+                if (wh == null) throw new Server.Failure("rejected", "the encoder takes no size that fits display " + s.display);
                 MediaFormat f = MediaFormat.createVideoFormat(MIME, wh[0], wh[1]);
                 f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
                 f.setInteger(MediaFormat.KEY_BIT_RATE, s.bitRate);
