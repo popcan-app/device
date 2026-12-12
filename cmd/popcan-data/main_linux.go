@@ -132,7 +132,7 @@ func (s *session) serve() {
 		return
 	}
 	switch req.Op {
-	case "databases", "query":
+	case "databases", "query", "images", "image":
 		out, f := s.work(job{Req: req, UID: a.UID}, a, nil, nil)
 		if f != nil {
 			s.failed(f)

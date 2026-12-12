@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -163,6 +163,7 @@ Features and what they bring, beyond the methods named after them:
 | `deviceStorage` | `device.storage` ([App settings](#app-settings)) |
 | `pendingChoices` | `net.apps.set` takes packages that aren't installed, `newApps` in `NetState`, a package joining a shared uid keeps the stricter choice, apps are steered from their first packet, and the rest of the fail-closed rules of [Network routes](#network-routes): connections of a moved app are closed, protocols a route can't carry are refused |
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
+| `appImages` | `appdata.images` and `appdata.image`: pictures in an app's caches, read without stopping it ([App data](#app-data)) |
 
 ## Requests and replies
 
@@ -317,6 +318,8 @@ may change.
 | `logs.read` | `{package?, uid?, pid?, since?, max?=500, level?="V", tag?\|tags?, buffers?}` | `{entries:[LogEntry], truncated}`: see [Logs](#logs) |
 | `appdata.databases` | `{package}` | `{package, databases:[{path, size, mtime, wal}]}`: see [App data](#app-data) |
 | `appdata.query` | `{package, db, sql, readOnly?=true, maxRows?=500, maxBytes?=1048576, timeoutMs?=5000}` | `{columns, rows, truncated, immutable?}` |
+| `appdata.images` | `{package, since?=0, max?=2000}` | `{package, images:[{path, size, mtime, probed, format?, width?, height?, offset?}], truncated}`: see [App data](#app-data) |
+| `appdata.image` | `{package, path, offset?=0}` | `{package, path, size, data}`: `data` is base64 |
 | `device.animations` | `{all?, window?, transition?, animator?}` | `{window, transition, animator}`: animation scales, 0 (off) to 10 |
 | `net.mitm.window` | `{packages?:[package], uids?:[uid], durationMs}` | `NetState`: opens (or with `durationMs:0` closes) a decryption window for those apps; see [Decryption windows](#decryption-windows) |
 | `net.dns.set` | `{port:port\|null, all?=false}` | `NetState`: sends DNS to `127.0.0.1:<port>`: every direct app's DNS (its lookups through Android's resolver and its own DNS sockets) unless its choice has `dns:false`, and with `all` also the resolver lookups of root, the system and everyone else; `port:null` turns it off; see [DNS steering](#dns-steering) |
@@ -382,7 +385,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `web.evalPolicy` | `EvalState`: `web.eval` turned on or off |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 | `device.ready` | `{}`: the device finished booting; calls held for it are answered now ([Readiness](#readiness)) |
-| `appdata.audit` | `{op:"databases"\|"query"\|"export"\|"import", package?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, peerUid?}`: after every app data operation, successful or not |
+| `appdata.audit` | `{op:"databases"\|"query"\|"images"\|"image"\|"export"\|"import", package?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, path?, peerUid?}`: after every app data operation, successful or not |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
 untrusted display text.
@@ -1405,6 +1408,10 @@ An app's private data can be listed, queried and copied out or replaced without 
 `appdata.databases` lists SQLite files (by their header) in the app's data and device-protected data, six levels deep, at most 200: `path` is `data/<path>` or `user_de/<path>`, `wal` tells whether a `-wal` file is next to it.
 
 `appdata.query` runs `sql` on one of them with `sqlite3` as the app: `db` is a `path` from `appdata.databases` or a bare file name in `data/databases/`. The database is opened read-only with `PRAGMA query_only`, in sqlite3's safe mode (no `ATTACH`, no file functions, no extensions), and no dot commands: a write fails with `rejected`, and the app's file is never modified. Readers don't block a WAL database's writer; a database in rollback-journal mode is locked against writes for as long as the query runs (at most `timeoutMs`, 30 s), and a query waits up to 2 s for the app's own lock. `rows` are arrays in `columns` order (the columns of the first row); several statements append their rows. BLOBs come out as raw text, so select `hex(col)` instead. `truncated` when `maxRows` (at most 10000) or `maxBytes` (at most 8 MiB) cut it. A WAL database whose `-shm` file is missing (the app closed it cleanly) can't be opened read-only, and one the app holds with an exclusive lock (Chromium does while it runs) can't be read at all; both are then read with `immutable=1` and `immutable:true` in the reply, which reads the main file as it is: complete unless a `-wal` file holds unmerged changes, and possibly mid-write while the app runs (stop it with `apps.stop` for a consistent read). Errors: `not_found`, `rejected` (sqlite3's message), `timeout`.
+
+`appdata.images` (feature `appImages`) lists the pictures image libraries and the WebView keep in an app's caches, so a client can find the original of a picture it saw on screen. It walks `data/cache`, `data/app_webview` and `data/files` eight levels deep, never following a symlink, looks at no more than 20000 entries and keeps regular files of 64 bytes to 16 MiB. A file whose `mtime` (Unix milliseconds) is at least `since` is probed: its first 8 KiB are searched for a PNG, JPEG, GIF or WebP signature (cache formats put a header before the picture, at `offset`), and the picture's header is read for `width` and `height`; a file that holds no picture is left out. Older files are listed with `probed:false` and only `path`, `size` and `mtime`, so a client that keeps what it learned asks again with the time of its last listing and the device reads nothing it already read. The newest `max` (at most 5000) come first; `truncated` when more were found or the walk stopped. The app keeps running.
+
+`appdata.image` reads one picture: `path` must be a file under `data/cache`, `data/app_webview` or `data/files`, `offset` at most 8192, at most 6 MiB from `offset` to the end, and the bytes at `offset` must start with a picture's signature, so the method never hands out anything but pictures (`rejected` otherwise, `not_found` for a missing file or a path through a symlink). Bytes after the picture (a cache entry's trailer) come along; decoders stop at the picture's end.
 
 ### Socket: `@popcan.appdata`
 
