@@ -93,6 +93,50 @@ final class AppData {
         }
     }
 
+    static JSONObject images(Context c, JSONObject p) throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject().put("op", "images");
+        Server.Failure fail = null;
+        try {
+            String pkg = target(c, p);
+            a.put("package", pkg);
+            JSONObject req = new JSONObject().put("op", "images").put("package", pkg);
+            if (p.has("since")) req.put("since", Math.max(0L, p.optLong("since", 0)));
+            if (p.has("max")) req.put("max", Math.max(1, p.optInt("max", 0)));
+            JSONObject r = DataHelper.call(req, 25000);
+            JSONArray list = r.optJSONArray("images");
+            a.put("entries", list != null ? list.length() : 0);
+            return r.put("package", pkg);
+        } catch (Server.Failure f) {
+            fail = f;
+            throw f;
+        } finally {
+            audit(a, t0, fail);
+        }
+    }
+
+    static JSONObject image(Context c, JSONObject p) throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject().put("op", "image");
+        Server.Failure fail = null;
+        try {
+            String pkg = target(c, p);
+            a.put("package", pkg);
+            Object path = p.opt("path");
+            if (!(path instanceof String)) throw new Server.Failure("bad_params", "path must be a string");
+            a.put("path", path);
+            JSONObject req = new JSONObject().put("op", "image").put("package", pkg).put("path", path).put("offset", Math.max(0L, p.optLong("offset", 0)));
+            JSONObject r = DataHelper.call(req, 15000);
+            a.put("bytes", r.optLong("size", 0));
+            return r.put("package", pkg);
+        } catch (Server.Failure f) {
+            fail = f;
+            throw f;
+        } finally {
+            audit(a, t0, fail);
+        }
+    }
+
     private static void ensureExternal(String pkg, JSONArray parts) throws Server.Failure {
         for (int i = 0; i < parts.length(); i++) {
             String part = parts.optString(i);

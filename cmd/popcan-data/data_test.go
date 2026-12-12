@@ -266,6 +266,11 @@ func TestDecodeRequest(t *testing.T) {
 		`{"op":"export","package":"com.example.app","parts":["system"]}`,
 		`{"op":"export","package":"app.popcan.device"}`,
 		`{"op":"shell"}`,
+		`{"op":"images","package":"com.example.app","since":-1}`,
+		`{"op":"image","package":"com.example.app","path":"data/databases/x.db"}`,
+		`{"op":"image","package":"com.example.app","path":"data/cache/../shared_prefs/a.xml"}`,
+		`{"op":"image","package":"com.example.app","path":"data/cache/a","offset":9000}`,
+		`{"op":"images","package":"app.popcan.device"}`,
 		`nope`,
 	} {
 		if _, f := decodeRequest([]byte(bad)); f == nil {
@@ -275,6 +280,14 @@ func TestDecodeRequest(t *testing.T) {
 	r, f := decodeRequest([]byte(`{"op":"export","package":"com.example.app","parts":["obb","data"]}`))
 	if f != nil || !slices.Equal(r.Parts, []string{"data", "obb"}) {
 		t.Fatal(r.Parts, f)
+	}
+	r, f = decodeRequest([]byte(`{"op":"image","package":"com.example.app","path":"data/cache/img/a.0","offset":12}`))
+	if f != nil || r.Path != "data/cache/img/a.0" || r.Offset != 12 {
+		t.Fatal(r.imageRequest, f)
+	}
+	r, f = decodeRequest([]byte(`{"op":"images","package":"com.example.app","since":1700000000000,"max":100}`))
+	if f != nil || r.Since != 1700000000000 || r.Max != 100 {
+		t.Fatal(r.logQuery, f)
 	}
 }
 
@@ -318,6 +331,8 @@ func TestWorkerGroups(t *testing.T) {
 	}{
 		{"query", nil, []uint32{20075}},
 		{"databases", nil, []uint32{20075}},
+		{"images", nil, []uint32{20075}},
+		{"image", nil, []uint32{20075}},
 		{"export", []string{"data", "user_de"}, []uint32{20075}},
 		{"import", []string{"data", "external"}, []uint32{20075, extDataRW, extObbRW, everybody}},
 		{"export", []string{"obb"}, []uint32{20075, extDataRW, extObbRW, everybody}},
