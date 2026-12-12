@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -165,6 +165,7 @@ Features and what they bring, beyond the methods named after them:
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 | `appImages` | `appdata.images` and `appdata.image`: pictures in an app's caches, read without stopping it ([App data](#app-data)) |
 | `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
+| `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` waits up to 1 s for a window to take it, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 
 ## Requests and replies
 
@@ -177,7 +178,7 @@ Features and what they bring, beyond the methods named after them:
 `id` is any JSON value and is echoed back; replies to one connection come in
 request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
-editor refused the call; for `input.*`, nothing on the display took the event), `timeout`, `nothing_pending`, `hal_unavailable`,
+editor refused the call; for `input.*`, nothing on the display took the event, with `obscured` when Android dropped a touch as untrusted), `timeout`, `nothing_pending`, `hal_unavailable`,
 `enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, a call held for
 [readiness](#readiness) for 60 seconds, contacts and calendar when their sync account couldn't be set up, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`). Messages are for logs only and
 may change.
@@ -677,6 +678,29 @@ the same happens with `wait:false`, whose errors are not reported. A tap
 sent right after `display.launch` may come before the app's window is
 there and be `rejected`; wait for the app (`ui.wait`, or a screenshot) or
 retry.
+
+Android drops a touch as untrusted while a window of another uid that is
+not a trusted overlay covers the point (`InputDispatcher`'s touch
+occlusion, every touch alike, the injected ones included). The window
+manager's dim behind a dialog or bottom sheet is such a window, owned by
+the system (uid 1000): it fades out for about 200 ms after the sheet
+closes, so a tap right then reaches nothing. With `inputSettle` the first
+touch of a gesture (the `down` that starts it) is sent again every 50 ms
+for up to 1 s while Android refuses it at once; the motion after it never
+waits. A touch still refused then is `rejected`, and when Android dropped
+it as untrusted the error names what covered the point:
+
+```json
+{"id":9,"ok":false,"error":{"code":"rejected","message":"…","obscured":{"uid":1000,"package":"","window":"Dim Layer for - Task=42#153"}}}
+```
+
+`obscured.window` is the window's name in the input dispatcher (empty when
+it isn't known) and `package` its owner's package (empty for windows of the
+system); both are untrusted display text, at most 128 characters. The
+device reads them from the dispatcher's log through `popcan-data`, so they
+are left out when the helper is not running. A cover that stays (another
+app's overlay) keeps refusing touches: the device never lifts Android's
+protection.
 
 `input.touch` events are sent in order, each after its `delayMs`. `pointers`
 lists every finger that is down after the event (for `up`, before it);

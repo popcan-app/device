@@ -20,10 +20,18 @@ final class Server {
 
     static final class Failure extends Exception {
         final String code;
+        final String field;
+        final JSONObject value;
 
         Failure(String code, String message) {
+            this(code, message, null, null);
+        }
+
+        Failure(String code, String message, String field, JSONObject value) {
             super(message);
             this.code = code;
+            this.field = field;
+            this.value = value;
         }
     }
 
@@ -170,6 +178,12 @@ final class Server {
             res.put("result", result == null ? new JSONObject() : result);
         } catch (Failure f) {
             fail(res, f.code, f.getMessage());
+            if (f.field != null) {
+                try {
+                    res.getJSONObject("error").put(f.field, f.value);
+                } catch (JSONException ignored) {
+                }
+            }
         } catch (Exception e) {
             fail(res, "internal", String.valueOf(e));
         }

@@ -7,9 +7,25 @@ import java.util.TreeSet;
 public final class PointersTest {
     private static int failures;
 
+    private static final class FakeClock implements Pointers.Clock {
+        long t = 1000;
+
+        @Override
+        public long now() {
+            return t;
+        }
+
+        @Override
+        public void sleep(long ms) {
+            t += ms;
+        }
+    }
+
     private static final class Dispatcher implements Pointers.Sink {
         final TreeSet<Integer> down = new TreeSet<>();
         boolean window;
+        FakeClock clock;
+        long coveredUntil, failCost;
         final List<String> log = new ArrayList<>();
 
         @Override
@@ -37,6 +53,11 @@ public final class PointersTest {
             }
             log.add(name(a) + (consistent ? "" : "!"));
             if (!consistent) return false;
+            if (a == Pointers.DOWN && clock != null && clock.t < coveredUntil) {
+                down.clear();
+                clock.t += failCost;
+                return false;
+            }
             return !wait || window;
         }
     }
@@ -91,6 +112,45 @@ public final class PointersTest {
         check("up refused", s.send(2, Pointers.UP, one, true), false);
         d.window = true;
         check("tap after a refused up", tap(d), true);
+
+        FakeClock c = new FakeClock();
+        d = new Dispatcher();
+        d.window = true;
+        d.clock = c;
+        d.coveredUntil = c.t + 300;
+        s = new Pointers.Stroke(d);
+        check("first touch waits for a fading cover", s.press(c, Pointers.DOWN, one, true), true);
+        check("it landed once the cover went", c.t >= d.coveredUntil && c.t < d.coveredUntil + Pointers.SETTLE_STEP_MS, true);
+        check("then the gesture goes on", s.send(c.t, Pointers.UP, one, true), true);
+        check("nothing held after the settled tap", ids(d), "");
+
+        c = new FakeClock();
+        long start = c.t;
+        d = new Dispatcher();
+        d.window = true;
+        d.clock = c;
+        d.coveredUntil = Long.MAX_VALUE;
+        s = new Pointers.Stroke(d);
+        check("a cover that stays", s.press(c, Pointers.DOWN, one, true), false);
+        check("is given up within the settle time", c.t - start <= Pointers.SETTLE_MS && c.t - start >= Pointers.SETTLE_MS - Pointers.SETTLE_STEP_MS, true);
+        check("nothing held after giving up", ids(d), "");
+
+        c = new FakeClock();
+        d = new Dispatcher();
+        d.window = true;
+        d.clock = c;
+        d.coveredUntil = Long.MAX_VALUE;
+        d.failCost = Pointers.SLOW_MS;
+        s = new Pointers.Stroke(d);
+        check("a slow failure is not retried", s.press(c, Pointers.DOWN, one, true), false);
+        check("one attempt", String.join(" ", d.log), "DOWN CANCEL! DOWN CANCEL!");
+
+        c = new FakeClock();
+        d = new Dispatcher();
+        d.window = false;
+        s = new Pointers.Stroke(d);
+        check("only a first touch waits", s.press(c, Pointers.UP, one, true), false);
+        check("no wait for it", c.t, 1000L);
 
         if (failures > 0) {
             System.err.println(failures + " failures");

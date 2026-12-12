@@ -24,7 +24,7 @@ final class Ops {
     }
 
     static void features(JSONArray f) {
-        f.put("screen").put("files").put("logs").put("appdata").put("appImages").put("appsControl").put("animations").put("mitmWindows").put("caCerts");
+        f.put("screen").put("files").put("logs").put("appdata").put("appImages").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle");
     }
 
     static Server.Handler handler(App app, String method) {

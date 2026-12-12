@@ -3,6 +3,7 @@ package proto
 import (
 	"bufio"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,9 @@ func TestDecode(t *testing.T) {
 		{name: "reply", line: `{"id":7,"ok":true,"result":{"a":1}}`, want: Message{ID: 7, Reply: true, OK: true, Result: []byte(`{"a":1}`)}},
 		{name: "reply without result", line: `{"id":7,"ok":true}` + "\n", want: Message{ID: 7, Reply: true, OK: true, Result: []byte(`{}`)}},
 		{name: "error", line: `{"id":8,"ok":false,"error":{"code":"no_editor","message":"no field"}}`, want: Message{ID: 8, Reply: true, Err: &Error{Code: "no_editor", Message: "no field"}}},
+		{name: "obscured", line: `{"id":8,"ok":false,"error":{"code":"rejected","message":"m","obscured":{"uid":1000,"package":"","window":"Dim Layer for - Task=42#153"}}}`, want: Message{ID: 8, Reply: true, Err: &Error{Code: CodeRejected, Message: "m", Obscured: &Obscured{UID: 1000, Window: "Dim Layer for - Task=42#153"}}}},
+		{name: "obscured malformed", line: `{"id":8,"ok":false,"error":{"code":"rejected","obscured":{"uid":"x"}}}`, want: Message{ID: 8, Reply: true, Err: &Error{Code: CodeRejected}}},
+		{name: "obscured on another code", line: `{"id":8,"ok":false,"error":{"code":"timeout","obscured":{"uid":1}}}`, want: Message{ID: 8, Reply: true, Err: &Error{Code: CodeTimeout}}},
 		{name: "error without body", line: `{"id":8,"ok":false}`, want: Message{ID: 8, Reply: true, Err: &Error{Code: CodeInternal}}},
 		{name: "bad code", line: `{"id":8,"ok":false,"error":{"code":"Not Found!"}}`, want: Message{ID: 8, Reply: true, Err: &Error{Code: CodeInternal}}},
 		{name: "reply without id", line: `{"ok":false,"error":{"code":"bad_request"}}`, want: Message{Reply: true, Err: &Error{Code: CodeBadRequest}}},
@@ -48,7 +52,7 @@ func TestDecode(t *testing.T) {
 				string(m.Result) != string(tt.want.Result) || string(m.Data) != string(tt.want.Data) {
 				t.Fatalf("got %+v, want %+v", m, tt.want)
 			}
-			if (m.Err == nil) != (tt.want.Err == nil) || m.Err != nil && *m.Err != *tt.want.Err {
+			if !reflect.DeepEqual(m.Err, tt.want.Err) {
 				t.Fatalf("err = %+v, want %+v", m.Err, tt.want.Err)
 			}
 		})

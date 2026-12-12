@@ -15,6 +15,7 @@ const (
 	Version        = 1
 	DefaultMaxLine = 32 << 20
 	maxMessage     = 512
+	maxName        = 128
 )
 
 var (
@@ -59,8 +60,15 @@ const (
 )
 
 type Error struct {
-	Code    string
-	Message string
+	Code     string
+	Message  string
+	Obscured *Obscured
+}
+
+type Obscured struct {
+	UID     int    `json:"uid"`
+	Package string `json:"package"`
+	Window  string `json:"window"`
 }
 
 func (e *Error) Error() string { return "proto: device error " + e.Code }
@@ -90,8 +98,9 @@ type Message struct {
 }
 
 type wireError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code     string          `json:"code"`
+	Message  string          `json:"message"`
+	Obscured json.RawMessage `json:"obscured"`
 }
 
 type wireMessage struct {
@@ -143,6 +152,10 @@ func Decode(line []byte) (Message, error) {
 			m.Err.Code = w.Error.Code
 		}
 		m.Err.Message = truncate(w.Error.Message, maxMessage)
+		var o Obscured
+		if m.Err.Code == CodeRejected && len(w.Error.Obscured) > 0 && json.Unmarshal(w.Error.Obscured, &o) == nil {
+			m.Err.Obscured = &Obscured{UID: o.UID, Package: truncate(o.Package, maxName), Window: truncate(o.Window, maxName)}
+		}
 	}
 	return m, nil
 }

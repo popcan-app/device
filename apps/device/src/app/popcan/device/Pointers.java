@@ -4,6 +4,7 @@ final class Pointers {
     static final int DOWN = 0, UP = 1, MOVE = 2, CANCEL = 3, POINTER_DOWN = 5, POINTER_UP = 6;
     private static final int INDEX_SHIFT = 8, MASK = 0xff;
     static final P[] NONE = new P[0];
+    static final long SETTLE_MS = 1000, SETTLE_STEP_MS = 50, SLOW_MS = 500;
 
     static final class P {
         final int id;
@@ -55,6 +56,12 @@ final class Pointers {
         boolean send(long down, long now, int action, P[] ps, boolean wait) throws Exception;
     }
 
+    interface Clock {
+        long now();
+
+        void sleep(long ms);
+    }
+
     static final class Stroke {
         private final Sink sink;
         private long down;
@@ -77,6 +84,17 @@ final class Pointers {
             }
             held = after(action, ps);
             return true;
+        }
+
+        boolean press(Clock c, int action, P[] ps, boolean wait) throws Exception {
+            long start = c.now();
+            while (true) {
+                long t = c.now();
+                if (send(t, action, ps, wait)) return true;
+                long end = c.now();
+                if (!starts(action) || end - t >= SLOW_MS || end + SETTLE_STEP_MS - start > SETTLE_MS) return false;
+                c.sleep(SETTLE_STEP_MS);
+            }
         }
 
         void abandon(long now) {

@@ -23,6 +23,17 @@ final class Input {
     private static final int FRAME_MS = 8;
     private static final long MAX_GESTURE_MS = 60_000;
     private static final Map<Integer, ExecutorService> workers = new ConcurrentHashMap<>();
+    private static final Pointers.Clock CLOCK = new Pointers.Clock() {
+        @Override
+        public long now() {
+            return SystemClock.uptimeMillis();
+        }
+
+        @Override
+        public void sleep(long ms) {
+            SystemClock.sleep(ms);
+        }
+    };
     private static Method inject, setDisplay;
 
     private static synchronized void init() throws Exception {
@@ -97,7 +108,34 @@ final class Input {
     }
 
     private static void step(Pointers.Stroke s, int action, Pointers.P[] ps, boolean wait) throws Exception {
-        if (!s.send(SystemClock.uptimeMillis(), action, ps, wait)) throw rejected();
+        if (!Pointers.starts(action)) {
+            if (!s.send(SystemClock.uptimeMillis(), action, ps, wait)) throw rejected();
+            return;
+        }
+        long since = System.currentTimeMillis() - 10;
+        if (!s.press(CLOCK, action, ps, wait)) throw obscured(since);
+    }
+
+    private static Server.Failure obscured(long since) {
+        Occlusion.Found f;
+        try {
+            JSONObject r = DataHelper.call(new JSONObject().put("op", "logs").put("follow", false).put("since", since).put("max", 200)
+                    .put("uids", new JSONArray().put(android.os.Process.SYSTEM_UID)).put("tags", new JSONArray().put(Occlusion.TAG))
+                    .put("buffers", new JSONArray().put("main").put("system")), 5000);
+            JSONArray entries = r.optJSONArray("entries");
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            for (int i = 0; entries != null && i < entries.length(); i++) lines.add(entries.getJSONObject(i).optString("message"));
+            f = Occlusion.parse(lines);
+        } catch (Exception e) {
+            return rejected();
+        }
+        if (f == null) return rejected();
+        try {
+            return new Server.Failure("rejected", Occlusion.describe(f, Pointers.SETTLE_MS), "obscured",
+                    new JSONObject().put("uid", f.uid).put("package", f.pkg).put("window", f.window));
+        } catch (org.json.JSONException e) {
+            return rejected();
+        }
     }
 
     private static Pointers.P[] one(float x, float y) {

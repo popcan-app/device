@@ -96,6 +96,7 @@ public class MainActivity extends Activity {
         if (write != null) write(Integer.parseInt(write));
         if (getIntent().hasExtra("launcher")) launcher(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("bars")) bars(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("sheet")) sheet(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
         String apk = getIntent().getStringExtra("install");
@@ -669,6 +670,27 @@ public class MainActivity extends Activity {
                     + " inset=" + in.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.mandatorySystemGestures()
                             | android.view.WindowInsets.Type.tappableElement()).top);
         });
+    }
+
+    private void sheet(String id) {
+        android.app.Dialog d = new android.app.Dialog(this);
+        TextView close = new TextView(this);
+        close.setText("Close");
+        close.setGravity(android.view.Gravity.CENTER);
+        close.setBackgroundColor(0xffffffff);
+        close.setTextColor(0xff000000);
+        close.setOnClickListener(v -> d.dismiss());
+        d.setContentView(close);
+        d.setCanceledOnTouchOutside(false);
+        d.setOnDismissListener(x -> log("sheet " + id + " closed"));
+        android.view.Window w = d.getWindow();
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xffffffff));
+        w.setGravity(android.view.Gravity.BOTTOM);
+        w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, getResources().getDisplayMetrics().heightPixels * 3 / 10);
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+        w.setDimAmount(0.6f);
+        d.setOnShowListener(x -> log("sheet " + id + " shown"));
+        d.show();
     }
 
     private void perms(String names) {
