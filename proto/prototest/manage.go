@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net"
 	"slices"
 
@@ -18,6 +19,60 @@ type APK struct {
 }
 
 var permissionLevels = []string{proto.PermissionAllow, proto.PermissionUse, proto.PermissionAsk, proto.PermissionDeny}
+
+func (s *Server) policy() proto.PermissionPolicy {
+	if s.st.Policy == nil {
+		return proto.PermissionPolicy{Mode: proto.PolicyAll, Special: slices.Clone(proto.PermissionSpecials), Exclude: []string{}, Apps: map[string]map[string]string{}}
+	}
+	p := *s.st.Policy
+	p.Special = slices.Clone(p.Special)
+	p.Exclude = slices.Clone(p.Exclude)
+	p.Apps = map[string]map[string]string{}
+	for pkg, m := range s.st.Policy.Apps {
+		p.Apps[pkg] = maps.Clone(m)
+	}
+	return p
+}
+
+func validPolicy(p proto.PermissionPolicy) bool {
+	if p.Mode != proto.PolicyAll && p.Mode != proto.PolicyOff || len(p.Version) > 256 {
+		return false
+	}
+	for _, x := range p.Special {
+		if !slices.Contains(proto.PermissionSpecials, x) {
+			return false
+		}
+	}
+	for _, g := range p.Exclude {
+		if !slices.Contains(proto.PermissionGroups, g) {
+			return false
+		}
+	}
+	for _, m := range p.Apps {
+		for g, lv := range m {
+			if !slices.Contains(proto.PermissionGroups, g) || !slices.Contains(permissionLevels, lv) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (s *Server) choose(pkg, group, level string) {
+	p := s.policy()
+	if level == "" {
+		delete(p.Apps[pkg], group)
+		if len(p.Apps[pkg]) == 0 {
+			delete(p.Apps, pkg)
+		}
+	} else {
+		if p.Apps[pkg] == nil {
+			p.Apps[pkg] = map[string]string{}
+		}
+		p.Apps[pkg][group] = level
+	}
+	s.st.Policy = &p
+}
 
 func (s *Server) installed(pkg string) (int, bool) {
 	i := slices.IndexFunc(s.st.Packages, func(x proto.InstalledPackage) bool { return x.Package == pkg })
@@ -90,7 +145,7 @@ func (s *Server) manage() {
 		if err := c.Decode(&p); err != nil {
 			return nil, err
 		}
-		if !slices.Contains(proto.PermissionGroups, p.Group) || !slices.Contains(permissionLevels, p.Level) {
+		if !slices.Contains(proto.PermissionGroups, p.Group) || !slices.Contains(permissionLevels, p.Level) && p.Level != proto.PermissionDefault {
 			return nil, bad()
 		}
 		s.mu.Lock()
@@ -107,13 +162,20 @@ func (s *Server) manage() {
 			return nil, notFound()
 		}
 		l := &cur.Permissions[i]
-		if len(l.Levels) > 0 && !slices.Contains(l.Levels, p.Level) {
+		if p.Level == proto.PermissionDefault {
+			l.Origin = proto.OriginPopcan
+			s.choose(p.Package, p.Group, "")
+		} else if len(l.Levels) > 0 && !slices.Contains(l.Levels, p.Level) {
 			return nil, bad()
 		}
 		if l.Fixed {
 			return nil, &proto.Error{Code: proto.CodeRejected}
 		}
-		l.Level = p.Level
+		if p.Level != proto.PermissionDefault {
+			l.Level = p.Level
+			l.Origin = proto.OriginOwner
+			s.choose(p.Package, p.Group, p.Level)
+		}
 		j := slices.IndexFunc(s.st.Permissions, func(x proto.AppPermissions) bool { return x.Package == p.Package })
 		if j < 0 {
 			s.st.Permissions = append(s.st.Permissions, cur)
@@ -186,7 +248,8 @@ func (s *Server) manage() {
 			return nil, notFound()
 		}
 		a := s.accessOf(p.Package)
-		if p.Package == proto.SystemApp || (p.Overlay != nil && !a.OverlayRequested) || (p.InstallUnknown != nil && !a.InstallUnknownRequested) {
+		if p.Package == proto.SystemApp || (p.Overlay != nil && !a.OverlayRequested) || (p.InstallUnknown != nil && !a.InstallUnknownRequested) ||
+			(p.ExactAlarm != nil && !a.ExactAlarmRequested) || (p.FullScreen != nil && !a.FullScreenRequested) || (p.AllFiles != nil && !a.AllFilesRequested) {
 			return nil, &proto.Error{Code: proto.CodeRejected}
 		}
 		if p.Battery != "" {
@@ -201,6 +264,10 @@ func (s *Server) manage() {
 		set(&a.Overlay, p.Overlay)
 		set(&a.InstallUnknown, p.InstallUnknown)
 		set(&a.OpenLinks, p.OpenLinks)
+		set(&a.ExactAlarm, p.ExactAlarm)
+		set(&a.Hibernation, p.Hibernation)
+		set(&a.FullScreen, p.FullScreen)
+		set(&a.AllFiles, p.AllFiles)
 		j := slices.IndexFunc(s.st.Access, func(x proto.AppAccess) bool { return x.Package == p.Package })
 		if j < 0 {
 			s.st.Access = append(s.st.Access, a)
@@ -208,6 +275,36 @@ func (s *Server) manage() {
 			s.st.Access[j] = a
 		}
 		return a, nil
+	}
+	h["permissions.policy.get"] = func(*Call) (any, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.policy(), nil
+	}
+	h["permissions.policy.set"] = func(c *Call) (any, error) {
+		var p proto.PermissionPolicy
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		if p.Mode == "" {
+			p.Mode = proto.PolicyAll
+		}
+		if !validPolicy(p) {
+			return nil, bad()
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if p.Special == nil {
+			p.Special = slices.Clone(proto.PermissionSpecials)
+		}
+		if p.Exclude == nil {
+			p.Exclude = []string{}
+		}
+		if p.Apps == nil {
+			p.Apps = s.policy().Apps
+		}
+		s.st.Policy = &p
+		return s.policy(), nil
 	}
 	h["packages.export"] = func(c *Call) (any, error) {
 		var p proto.PackageRef

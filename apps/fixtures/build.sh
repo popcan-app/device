@@ -2,7 +2,8 @@
 # Builds test packages for the installer into /out, never shipped: one app
 # with density, language and ABI splits packed as APK set, APKS, XAPK (with an
 # OBB file) and APKM, an upgrade, a build signed with another key, two
-# packages sharing a uid, and packages the device must refuse (32-bit ARM only, minSdk 37).
+# packages sharing a uid, two versions of a package asking for permissions (the second for one
+# more), and packages the device must refuse (32-bit ARM only, minSdk 37).
 set -eu
 BT=/w/build-tools
 JAR=/w/platform/android.jar
@@ -80,6 +81,15 @@ for n in a b; do
   manifest $PKG.shared$n ' android:sharedUserId="app.popcan.fixture.shared"' 1 30 > src/AndroidManifest.xml
   aapt2 link -o gen/shared-$n.apk -I "$JAR" --manifest src/AndroidManifest.xml res.zip
 done
-for f in v7a future shared-a shared-b; do "$BT/zipalign" -f -P 16 4 "gen/$f.apk" "gen/$f.a.apk"; sign a "gen/$f.a.apk" "/out/fixture-$f.apk"; done
+for v in 1 2; do
+  uses="CAMERA READ_CONTACTS SCHEDULE_EXACT_ALARM WRITE_SECURE_SETTINGS"
+  [ $v = 1 ] || uses="$uses RECORD_AUDIO"
+  { printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="%s.perms" android:versionCode="%s" android:versionName="%s.0">\n' $PKG $v $v
+    printf '  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />\n'
+    for u in $uses; do printf '  <uses-permission android:name="android.permission.%s" />\n' "$u"; done
+    printf '  <application android:label="@string/name" android:hasCode="false" />\n</manifest>\n'; } > src/AndroidManifest.xml
+  aapt2 link -o gen/perms-v$v.apk -I "$JAR" --manifest src/AndroidManifest.xml res.zip
+done
+for f in v7a future shared-a shared-b perms-v1 perms-v2; do "$BT/zipalign" -f -P 16 4 "gen/$f.apk" "gen/$f.a.apk"; sign a "gen/$f.a.apk" "/out/fixture-$f.apk"; done
 rm -rf "$W"
 ls -l /out

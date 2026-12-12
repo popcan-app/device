@@ -11,23 +11,38 @@ import (
 const SystemApp = "app.popcan.device"
 
 const (
-	PermissionAllow = "allow"
-	PermissionUse   = "use"
-	PermissionAsk   = "ask"
-	PermissionDeny  = "deny"
+	PermissionAllow   = "allow"
+	PermissionUse     = "use"
+	PermissionAsk     = "ask"
+	PermissionDeny    = "deny"
+	PermissionDefault = "default"
+
+	OriginPopcan = "popcan"
+	OriginOwner  = "owner"
+	OriginApp    = "app"
+
+	PolicyAll = "all"
+	PolicyOff = "off"
+
+	SpecialExactAlarm    = "exactAlarm"
+	SpecialNoHibernation = "noHibernation"
+	SpecialBattery       = "battery"
 
 	BatteryUnrestricted = "unrestricted"
 	BatteryOptimized    = "optimized"
 	BatteryRestricted   = "restricted"
 )
 
-var PermissionGroups = []string{"contacts", "phone", "sms", "calendar", "camera", "mic", "location", "files", "notifications", "nearby"}
+var PermissionGroups = []string{"contacts", "phone", "sms", "calendar", "camera", "mic", "location", "files", "notifications", "nearby", "activity", "sensors"}
+
+var PermissionSpecials = []string{SpecialExactAlarm, SpecialNoHibernation, SpecialBattery}
 
 type PermissionLevel struct {
 	Group  string   `json:"group"`
 	Level  string   `json:"level"`
 	Levels []string `json:"levels"`
 	Fixed  bool     `json:"fixed,omitempty"`
+	Origin string   `json:"origin,omitempty"`
 }
 
 type AppPermissions struct {
@@ -72,6 +87,13 @@ type AppAccess struct {
 	VerifiedDomains         []string `json:"verifiedDomains"`
 	OverlayRequested        bool     `json:"overlayRequested"`
 	InstallUnknownRequested bool     `json:"installUnknownRequested"`
+	ExactAlarm              bool     `json:"exactAlarm"`
+	ExactAlarmRequested     bool     `json:"exactAlarmRequested"`
+	Hibernation             bool     `json:"hibernation"`
+	FullScreen              bool     `json:"fullScreen"`
+	FullScreenRequested     bool     `json:"fullScreenRequested"`
+	AllFiles                bool     `json:"allFiles"`
+	AllFilesRequested       bool     `json:"allFilesRequested"`
 }
 
 type AppAccessSet struct {
@@ -81,6 +103,36 @@ type AppAccessSet struct {
 	Overlay        *bool  `json:"overlay,omitempty"`
 	InstallUnknown *bool  `json:"installUnknown,omitempty"`
 	OpenLinks      *bool  `json:"openLinks,omitempty"`
+	ExactAlarm     *bool  `json:"exactAlarm,omitempty"`
+	Hibernation    *bool  `json:"hibernation,omitempty"`
+	FullScreen     *bool  `json:"fullScreen,omitempty"`
+	AllFiles       *bool  `json:"allFiles,omitempty"`
+}
+
+type PermissionPolicy struct {
+	Version string                       `json:"version"`
+	Mode    string                       `json:"mode"`
+	Special []string                     `json:"special"`
+	Exclude []string                     `json:"exclude"`
+	Apps    map[string]map[string]string `json:"apps,omitempty"`
+}
+
+type PermissionChoice struct {
+	Group string `json:"group"`
+	Level string `json:"level"`
+}
+
+type PermissionSkip struct {
+	Permission string `json:"permission"`
+	Reason     string `json:"reason"`
+}
+
+type PermissionsReconciled struct {
+	Package string             `json:"package"`
+	Granted []string           `json:"granted"`
+	Special []string           `json:"special"`
+	Applied []PermissionChoice `json:"applied"`
+	Skipped []PermissionSkip   `json:"skipped"`
 }
 
 type ExportFile struct {
@@ -119,6 +171,14 @@ func (a API) AppsPermissions(ctx context.Context, p PackageRef) (AppPermissions,
 
 func (a API) AppsPermissionsSet(ctx context.Context, p AppPermissionSet) (AppPermissions, error) {
 	return call[AppPermissions](ctx, a, "apps.permissions.set", p)
+}
+
+func (a API) PermissionsPolicyGet(ctx context.Context) (PermissionPolicy, error) {
+	return call[PermissionPolicy](ctx, a, "permissions.policy.get", Empty{})
+}
+
+func (a API) PermissionsPolicySet(ctx context.Context, p PermissionPolicy) (PermissionPolicy, error) {
+	return call[PermissionPolicy](ctx, a, "permissions.policy.set", p)
 }
 
 func (a API) AppsEnabledSet(ctx context.Context, p AppEnabled) (AppEnabled, error) {

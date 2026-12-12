@@ -97,6 +97,65 @@ func TestAppSettings(t *testing.T) {
 	}
 }
 
+func TestPermissionPolicy(t *testing.T) {
+	st := appState()
+	st.Permissions[0].Permissions[0].Origin = proto.OriginPopcan
+	st.Access[0].ExactAlarmRequested = true
+	_, c := dial(t, st)
+	x := ctx(t)
+	if !c.Hello().Has(proto.FeaturePermissionPolicy) {
+		t.Fatal("no permissionPolicy feature")
+	}
+	p, err := c.PermissionsPolicyGet(x)
+	if err != nil || p.Mode != proto.PolicyAll || p.Version != "" || !slices.Equal(p.Special, proto.PermissionSpecials) {
+		t.Fatalf("default policy %+v %v", p, err)
+	}
+	for _, c2 := range []struct {
+		name string
+		set  proto.PermissionPolicy
+		ok   bool
+	}{
+		{"all", proto.PermissionPolicy{Version: "v1", Mode: proto.PolicyAll, Exclude: []string{"sms"}}, true},
+		{"off", proto.PermissionPolicy{Version: "v2", Mode: proto.PolicyOff, Special: []string{proto.SpecialBattery}}, true},
+		{"unknown mode", proto.PermissionPolicy{Mode: "some"}, false},
+		{"unknown special", proto.PermissionPolicy{Mode: proto.PolicyAll, Special: []string{"vpn"}}, false},
+		{"unknown group", proto.PermissionPolicy{Mode: proto.PolicyAll, Exclude: []string{"body"}}, false},
+		{"bad level", proto.PermissionPolicy{Mode: proto.PolicyAll, Apps: map[string]map[string]string{"app.example": {"camera": "always"}}}, false},
+	} {
+		got, err := c.PermissionsPolicySet(x, c2.set)
+		if c2.ok && (err != nil || got.Version != c2.set.Version || got.Mode != c2.set.Mode) {
+			t.Errorf("%s: %+v %v", c2.name, got, err)
+		}
+		if !c2.ok && !proto.IsCode(err, proto.CodeBadParams) {
+			t.Errorf("%s: %v, want bad_params", c2.name, err)
+		}
+	}
+	perm, err := c.AppsPermissionsSet(x, proto.AppPermissionSet{Package: "app.example", Group: "camera", Level: proto.PermissionDeny})
+	if err != nil || perm.Permissions[0].Origin != proto.OriginOwner {
+		t.Fatalf("owner's choice %+v %v", perm, err)
+	}
+	if p, err := c.PermissionsPolicyGet(x); err != nil || p.Apps["app.example"]["camera"] != proto.PermissionDeny {
+		t.Fatalf("choice not in the policy %+v %v", p, err)
+	}
+	if p, err := c.PermissionsPolicySet(x, proto.PermissionPolicy{Version: "v3", Mode: proto.PolicyAll}); err != nil || p.Apps["app.example"]["camera"] != proto.PermissionDeny {
+		t.Fatalf("a policy without apps keeps the choices %+v %v", p, err)
+	}
+	perm, err = c.AppsPermissionsSet(x, proto.AppPermissionSet{Package: "app.example", Group: "camera", Level: proto.PermissionDefault})
+	if err != nil || perm.Permissions[0].Origin != proto.OriginPopcan {
+		t.Fatalf("default %+v %v", perm, err)
+	}
+	if p, err := c.PermissionsPolicyGet(x); err != nil || len(p.Apps) != 0 {
+		t.Fatalf("choice kept after default %+v %v", p, err)
+	}
+	yes := true
+	if a, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", ExactAlarm: &yes, Hibernation: &yes}); err != nil || !a.ExactAlarm || !a.Hibernation {
+		t.Fatalf("access exact alarm %+v %v", a, err)
+	}
+	if _, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", FullScreen: &yes}); !proto.IsCode(err, proto.CodeRejected) {
+		t.Fatalf("full screen not requested: %v", err)
+	}
+}
+
 func TestExportPackage(t *testing.T) {
 	st := appState()
 	_, c := dial(t, st)

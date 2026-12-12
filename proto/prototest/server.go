@@ -65,6 +65,7 @@ type State struct {
 	Core          []string
 	Storage       proto.DeviceStorage
 	ImeSuppressed bool
+	Policy        *proto.PermissionPolicy
 }
 
 type Call struct {

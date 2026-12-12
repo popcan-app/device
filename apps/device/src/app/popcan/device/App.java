@@ -54,6 +54,7 @@ public class App extends Application {
         Packages.start(this);
         SystemPackages.start(this);
         Signatures.start(this);
+        PermissionPolicy.start(this);
         Clipboard.start(this);
         ContactsVisibility.start(this);
         Ops.start(this);

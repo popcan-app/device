@@ -37,55 +37,57 @@ var Methods = []string{
 	"web.cookies", "web.cookies.clear", "web.storage", "web.storage.clear", "web.eval", "web.eval.enable", "web.eval.state",
 	"apps.permissions", "apps.permissions.set", "apps.enabled.set", "apps.sizes", "apps.access", "apps.access.set",
 	"packages.export", "ime.suppress", "device.storage", "apps.colors",
+	"permissions.policy.get", "permissions.policy.set",
 }
 
 const (
-	EventHello               = "hello"
-	EventImeStart            = "ime.start"
-	EventImeFinish           = "ime.finish"
-	EventImeShown            = "ime.shown"
-	EventImeHidden           = "ime.hidden"
-	EventImeSelection        = "ime.selection"
-	EventBiometricPrompt     = "biometric.prompt"
-	EventBiometricCancel     = "biometric.cancel"
-	EventBiometricAnswered   = "biometric.answered"
-	EventBiometricEnrolled   = "biometric.enrolled"
-	EventNotificationPosted  = "notification.posted"
-	EventNotificationRemoved = "notification.removed"
-	EventNotificationReady   = "notification.ready"
-	EventPasskeyCreate       = "passkey.create"
-	EventPasskeyGet          = "passkey.get"
-	EventPasskeyCancel       = "passkey.cancel"
-	EventComposeRequest      = "compose.request"
-	EventComposeCancel       = "compose.cancel"
-	EventCameraOpened        = "camera.opened"
-	EventCameraClosed        = "camera.closed"
-	EventMicrophoneStarted   = "microphone.started"
-	EventMicrophoneStopped   = "microphone.stopped"
-	EventSensorsActive       = "sensors.active"
-	EventNetChanged          = "net.changed"
-	EventNetUids             = "net.uids"
-	EventNetHelper           = "net.helper"
-	EventNfcState            = "nfc.state"
-	EventNfcActivated        = "nfc.activated"
-	EventNfcDeactivated      = "nfc.deactivated"
-	EventNfcRemoved          = "nfc.removed"
-	EventNfcAPDU             = "nfc.apdu"
-	EventNfcTagWritten       = "nfc.tag.written"
-	EventUIChanged           = "ui.changed"
-	EventBrowserOpened       = "browser.opened"
-	EventBrowserClosed       = "browser.closed"
-	EventClipboardChanged    = "clipboard.changed"
-	EventPackagesProgress    = "packages.progress"
-	EventPackagesInstalled   = "packages.installed"
-	EventPackagesFailed      = "packages.failed"
-	EventSignaturesChanged   = "signatures.changed"
-	EventWebEvaluated        = "web.evaluated"
-	EventWebEvalPolicy       = "web.evalPolicy"
-	EventContactsChanged     = "contacts.changed"
-	EventCalendarChanged     = "calendar.changed"
-	EventAppDataAudit        = "appdata.audit"
-	EventDeviceReady         = "device.ready"
+	EventHello                 = "hello"
+	EventImeStart              = "ime.start"
+	EventImeFinish             = "ime.finish"
+	EventImeShown              = "ime.shown"
+	EventImeHidden             = "ime.hidden"
+	EventImeSelection          = "ime.selection"
+	EventBiometricPrompt       = "biometric.prompt"
+	EventBiometricCancel       = "biometric.cancel"
+	EventBiometricAnswered     = "biometric.answered"
+	EventBiometricEnrolled     = "biometric.enrolled"
+	EventNotificationPosted    = "notification.posted"
+	EventNotificationRemoved   = "notification.removed"
+	EventNotificationReady     = "notification.ready"
+	EventPasskeyCreate         = "passkey.create"
+	EventPasskeyGet            = "passkey.get"
+	EventPasskeyCancel         = "passkey.cancel"
+	EventComposeRequest        = "compose.request"
+	EventComposeCancel         = "compose.cancel"
+	EventCameraOpened          = "camera.opened"
+	EventCameraClosed          = "camera.closed"
+	EventMicrophoneStarted     = "microphone.started"
+	EventMicrophoneStopped     = "microphone.stopped"
+	EventSensorsActive         = "sensors.active"
+	EventNetChanged            = "net.changed"
+	EventNetUids               = "net.uids"
+	EventNetHelper             = "net.helper"
+	EventNfcState              = "nfc.state"
+	EventNfcActivated          = "nfc.activated"
+	EventNfcDeactivated        = "nfc.deactivated"
+	EventNfcRemoved            = "nfc.removed"
+	EventNfcAPDU               = "nfc.apdu"
+	EventNfcTagWritten         = "nfc.tag.written"
+	EventUIChanged             = "ui.changed"
+	EventBrowserOpened         = "browser.opened"
+	EventBrowserClosed         = "browser.closed"
+	EventClipboardChanged      = "clipboard.changed"
+	EventPackagesProgress      = "packages.progress"
+	EventPackagesInstalled     = "packages.installed"
+	EventPackagesFailed        = "packages.failed"
+	EventSignaturesChanged     = "signatures.changed"
+	EventWebEvaluated          = "web.evaluated"
+	EventWebEvalPolicy         = "web.evalPolicy"
+	EventContactsChanged       = "contacts.changed"
+	EventCalendarChanged       = "calendar.changed"
+	EventAppDataAudit          = "appdata.audit"
+	EventDeviceReady           = "device.ready"
+	EventPermissionsReconciled = "permissions.reconciled"
 )
 
 type ImeSelection struct {
@@ -262,52 +264,53 @@ type Dirty struct {
 }
 
 var eventTypes = map[string]func() any{
-	EventHello:               func() any { return new(Hello) },
-	EventImeStart:            func() any { return new(Editor) },
-	EventImeFinish:           func() any { return new(Empty) },
-	EventImeShown:            func() any { return new(Empty) },
-	EventImeHidden:           func() any { return new(Empty) },
-	EventImeSelection:        func() any { return new(ImeSelection) },
-	EventBiometricPrompt:     func() any { return new(BiometricPrompt) },
-	EventBiometricCancel:     func() any { return new(BiometricEvent) },
-	EventBiometricAnswered:   func() any { return new(BiometricEvent) },
-	EventBiometricEnrolled:   func() any { return new(BiometricEvent) },
-	EventNotificationPosted:  func() any { return new(Notification) },
-	EventNotificationRemoved: func() any { return new(NotificationRemoved) },
-	EventNotificationReady:   func() any { return new(Empty) },
-	EventPasskeyCreate:       func() any { return new(PasskeyCreate) },
-	EventPasskeyGet:          func() any { return new(PasskeyGet) },
-	EventPasskeyCancel:       func() any { return new(RequestRef) },
-	EventComposeRequest:      func() any { return new(ComposeRequest) },
-	EventComposeCancel:       func() any { return new(RequestRef) },
-	EventCameraOpened:        func() any { return new(CameraOpened) },
-	EventCameraClosed:        func() any { return new(CameraRef) },
-	EventMicrophoneStarted:   func() any { return new(PackagesEvent) },
-	EventMicrophoneStopped:   func() any { return new(Empty) },
-	EventSensorsActive:       func() any { return new(SensorActive) },
-	EventNetChanged:          func() any { return new(NetState) },
-	EventNetUids:             func() any { return new(UidsChanged) },
-	EventNetHelper:           func() any { return new(HelperEvent) },
-	EventNfcState:            func() any { return new(NfcStateChanged) },
-	EventNfcActivated:        func() any { return new(NfcEvent) },
-	EventNfcDeactivated:      func() any { return new(NfcEvent) },
-	EventNfcRemoved:          func() any { return new(NfcEvent) },
-	EventNfcAPDU:             func() any { return new(NfcAPDUEvent) },
-	EventNfcTagWritten:       func() any { return new(NfcTagWritten) },
-	EventUIChanged:           func() any { return new(UIChanged) },
-	EventBrowserOpened:       func() any { return new(BrowserOpened) },
-	EventBrowserClosed:       func() any { return new(BrowserClosed) },
-	EventClipboardChanged:    func() any { return new(Clip) },
-	EventPackagesProgress:    func() any { return new(PackagesProgress) },
-	EventPackagesInstalled:   func() any { return new(PackagesInstalled) },
-	EventPackagesFailed:      func() any { return new(PackagesFailed) },
-	EventSignaturesChanged:   func() any { return new(SignatureState) },
-	EventWebEvaluated:        func() any { return new(WebEvaluated) },
-	EventWebEvalPolicy:       func() any { return new(EvalState) },
-	EventContactsChanged:     func() any { return new(Dirty) },
-	EventCalendarChanged:     func() any { return new(Dirty) },
-	EventAppDataAudit:        func() any { return new(AppDataAudit) },
-	EventDeviceReady:         func() any { return new(Empty) },
+	EventHello:                 func() any { return new(Hello) },
+	EventImeStart:              func() any { return new(Editor) },
+	EventImeFinish:             func() any { return new(Empty) },
+	EventImeShown:              func() any { return new(Empty) },
+	EventImeHidden:             func() any { return new(Empty) },
+	EventImeSelection:          func() any { return new(ImeSelection) },
+	EventBiometricPrompt:       func() any { return new(BiometricPrompt) },
+	EventBiometricCancel:       func() any { return new(BiometricEvent) },
+	EventBiometricAnswered:     func() any { return new(BiometricEvent) },
+	EventBiometricEnrolled:     func() any { return new(BiometricEvent) },
+	EventNotificationPosted:    func() any { return new(Notification) },
+	EventNotificationRemoved:   func() any { return new(NotificationRemoved) },
+	EventNotificationReady:     func() any { return new(Empty) },
+	EventPasskeyCreate:         func() any { return new(PasskeyCreate) },
+	EventPasskeyGet:            func() any { return new(PasskeyGet) },
+	EventPasskeyCancel:         func() any { return new(RequestRef) },
+	EventComposeRequest:        func() any { return new(ComposeRequest) },
+	EventComposeCancel:         func() any { return new(RequestRef) },
+	EventCameraOpened:          func() any { return new(CameraOpened) },
+	EventCameraClosed:          func() any { return new(CameraRef) },
+	EventMicrophoneStarted:     func() any { return new(PackagesEvent) },
+	EventMicrophoneStopped:     func() any { return new(Empty) },
+	EventSensorsActive:         func() any { return new(SensorActive) },
+	EventNetChanged:            func() any { return new(NetState) },
+	EventNetUids:               func() any { return new(UidsChanged) },
+	EventNetHelper:             func() any { return new(HelperEvent) },
+	EventNfcState:              func() any { return new(NfcStateChanged) },
+	EventNfcActivated:          func() any { return new(NfcEvent) },
+	EventNfcDeactivated:        func() any { return new(NfcEvent) },
+	EventNfcRemoved:            func() any { return new(NfcEvent) },
+	EventNfcAPDU:               func() any { return new(NfcAPDUEvent) },
+	EventNfcTagWritten:         func() any { return new(NfcTagWritten) },
+	EventUIChanged:             func() any { return new(UIChanged) },
+	EventBrowserOpened:         func() any { return new(BrowserOpened) },
+	EventBrowserClosed:         func() any { return new(BrowserClosed) },
+	EventClipboardChanged:      func() any { return new(Clip) },
+	EventPackagesProgress:      func() any { return new(PackagesProgress) },
+	EventPackagesInstalled:     func() any { return new(PackagesInstalled) },
+	EventPackagesFailed:        func() any { return new(PackagesFailed) },
+	EventSignaturesChanged:     func() any { return new(SignatureState) },
+	EventWebEvaluated:          func() any { return new(WebEvaluated) },
+	EventWebEvalPolicy:         func() any { return new(EvalState) },
+	EventContactsChanged:       func() any { return new(Dirty) },
+	EventCalendarChanged:       func() any { return new(Dirty) },
+	EventAppDataAudit:          func() any { return new(AppDataAudit) },
+	EventDeviceReady:           func() any { return new(Empty) },
+	EventPermissionsReconciled: func() any { return new(PermissionsReconciled) },
 }
 
 func Events() []string { return slices.Sorted(maps.Keys(eventTypes)) }
