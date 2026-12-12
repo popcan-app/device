@@ -4,13 +4,18 @@ import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.util.Base64;
 import android.util.Log;
+import android.util.TypedValue;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -83,6 +88,73 @@ final class Apps {
         b.compress(Bitmap.CompressFormat.PNG, 100, out);
         b.recycle();
         return new JSONObject().put("package", pkg).put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+    }
+
+    static JSONObject colors(Context c, JSONObject p) throws Exception {
+        String pkg = installed(c, p);
+        PackageManager pm = c.getPackageManager();
+        List<ResolveInfo> l = launchable(c, pkg);
+        JSONObject out = new JSONObject().put("package", pkg);
+        Drawable icon;
+        int theme;
+        try {
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            theme = l.isEmpty() ? ai.theme : l.get(0).activityInfo.getThemeResource();
+            icon = l.isEmpty() ? pm.getApplicationIcon(pkg) : l.get(0).loadIcon(pm);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new Server.Failure("not_found", pkg + " is not installed");
+        }
+        if (theme != 0) {
+            try {
+                Resources r = c.createPackageContext(pkg, 0).getResources();
+                Resources.Theme t = r.newTheme();
+                t.applyStyle(theme, true);
+                putColor(out, "primary", declared(r, t, pkg, "colorPrimary", android.R.attr.colorPrimary));
+                putColor(out, "accent", declared(r, t, pkg, "colorAccent", android.R.attr.colorAccent));
+                if (!out.has("accent")) putColor(out, "accent", declared(r, t, pkg, "colorSecondary", 0));
+            } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+                Log.w(App.TAG, "theme colors of " + pkg + ": " + e);
+            }
+        }
+        if (icon instanceof AdaptiveIconDrawable) {
+            Drawable bg = ((AdaptiveIconDrawable) icon).getBackground();
+            if (bg instanceof ColorDrawable) putColor(out, "background", ((ColorDrawable) bg).getColor());
+        }
+        return out;
+    }
+
+    private static final String[] LIBRARY_STYLES = {
+        "Base.", "Platform.", "ThemeOverlay.", "Theme.AppCompat", "Theme.MaterialComponents", "Theme.Material3", "Theme.Design",
+    };
+
+    private static Integer declared(Resources r, Resources.Theme t, String pkg, String appAttr, int platformAttr) {
+        int own = r.getIdentifier(appAttr, "attr", pkg);
+        for (int attr : new int[] {own, platformAttr}) {
+            if (attr == 0) continue;
+            TypedValue v = new TypedValue();
+            if (!t.resolveAttribute(attr, v, true)) continue;
+            if (v.type < TypedValue.TYPE_FIRST_COLOR_INT || v.type > TypedValue.TYPE_LAST_COLOR_INT) continue;
+            if (!fromApp(r, v.sourceResourceId)) continue;
+            return v.data;
+        }
+        return null;
+    }
+
+    private static boolean fromApp(Resources r, int style) {
+        if (style == 0 || (style >>> 24) != 0x7f) return false;
+        String name;
+        try {
+            name = r.getResourceEntryName(style);
+        } catch (Resources.NotFoundException e) {
+            return false;
+        }
+        for (String lib : LIBRARY_STYLES) if (name.startsWith(lib)) return false;
+        return true;
+    }
+
+    private static void putColor(JSONObject out, String key, Integer argb) throws Exception {
+        if (argb == null || (argb >>> 24) < 0x80) return;
+        out.put(key, String.format("#%06x", argb & 0xffffff));
     }
 
     static String installed(Context c, JSONObject p) throws Server.Failure {

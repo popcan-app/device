@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -155,6 +155,7 @@ Features and what they bring, beyond the methods named after them:
 | `appPermissions` | `apps.permissions`, `apps.permissions.set` ([App settings](#app-settings)) |
 | `appEnabled` | `apps.enabled.set`; `packages.list` lists disabled apps too ([App settings](#app-settings)) |
 | `appSizes` | `apps.sizes` ([App settings](#app-settings)) |
+| `appColors` | `apps.colors` ([App colours](#app-colours)) |
 | `appAccess` | `apps.access`, `apps.access.set` ([App settings](#app-settings)) |
 | `packageExport` | `packages.export` and `{"op":"export"}` on `@popcan.packages` ([Export](#export)) |
 | `packageSigners` | `signers` and `signerLineage` in `packages.list` items and `PackageInfo` ([Export](#export)) |
@@ -202,6 +203,7 @@ may change.
 | `recents.show` | | opens the recents screen |
 | `apps.list` | `{includeHidden?=false}` | `{apps:[{package, activity, label, system, hidden?}]}`: launchable activities, without Settings and Contacts unless `includeHidden` |
 | `apps.icon` | `{package}` | `{package, png}`: the launcher icon, 192 px, base64 |
+| `apps.colors` | `{package}` | `{package, primary?, accent?, background?}`: colours the app declares, `#rrggbb` ([App colours](#app-colours)) |
 | `contacts.push` | `{contacts:[Contact]}` | `{upserted, deleted, items:[{id, localId}\|{id, deleted}]}` |
 | `contacts.pull` | `{limit?=100}` | `{changes:[Change], more}` |
 | `contacts.ack` | `{items:[{localId, localVersion, id?, version?}]}` | `{acked, stale:[localId]}` |
@@ -1424,6 +1426,10 @@ Backups and clones are tar streams over their own socket (the peer rule of `@pop
 
 `apps.launch` starts an app's launcher activity (or `activity`) on a display, the main screen by default, exactly as `display.launch`. `apps.stop` force-stops it. `apps.clearData` wipes its data and `apps.clearCache` only its caches, as Settings would; both act on installed apps and refuse the system app. `apps.list` items carry `running`; `apps.running` lists processes with their packages and `importance` (Android's `RunningAppProcessInfo` values: 100 foreground, 125 foreground service, 200 visible, 300 service, 400 cached). Installing, updating (an install over the installed app) and uninstalling are [Packages](#packages).
 
+
+## App colours
+
+`apps.colors` (feature `appColors`) reads the colours an app declares for itself, so a client can draw its cards in the app's look. The theme is the launcher activity's (else the application's), applied to a fresh theme of the app's own resources; nothing of the app runs. `primary` is the theme's `colorPrimary` (the app's own attribute, as AppCompat and Material Components declare it, else `android:colorPrimary`), `accent` its `colorAccent` (else `android:colorAccent`, else Material's `colorSecondary`). A value counts only when a style of the app itself set it: values from the platform's themes and from the AppCompat, Material Components and Material 3 library themes (`Base.*`, `Platform.*`, `ThemeOverlay.*`, `Theme.AppCompat*`, `Theme.MaterialComponents*`, `Theme.Material3*`, `Theme.Design*`) are left out, so a library's default purple never passes as the app's brand. `background` is the background layer of an adaptive launcher icon when it is a plain colour. Colours less than half opaque are left out, the alpha of the others dropped. Each field is absent when the app doesn't declare it. Errors: `not_found`.
 
 ## App settings
 

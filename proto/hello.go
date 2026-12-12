@@ -62,6 +62,7 @@ const (
 	FeatureDeviceStorage      = "deviceStorage"
 	FeaturePendingChoices     = "pendingChoices"
 	FeatureGuardedBinds       = "guardedBinds"
+	FeatureAppColors          = "appColors"
 )
 
 var Features = []string{
@@ -77,7 +78,7 @@ var Features = []string{
 	FeatureAudioOut,
 	FeatureAppPermissions, FeatureAppEnabled, FeatureAppSizes, FeatureAppAccess, FeaturePackageExport, FeaturePackageSigners,
 	FeatureImeSuppress, FeatureDeviceStorage,
-	FeaturePendingChoices, FeatureGuardedBinds,
+	FeaturePendingChoices, FeatureGuardedBinds, FeatureAppColors,
 }
 
 type Image struct {

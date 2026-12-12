@@ -65,7 +65,7 @@ final class AppSettings {
 
     static void features(JSONArray f) {
         f.put("appPermissions").put("appEnabled").put("appSizes").put("appAccess").put("packageExport").put("packageSigners")
-                .put("imeSuppress").put("deviceStorage");
+                .put("imeSuppress").put("deviceStorage").put("appColors");
     }
 
     static Server.Handler handler(App app, String method) {

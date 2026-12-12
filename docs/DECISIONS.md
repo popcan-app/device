@@ -439,3 +439,11 @@ The maintainer asked for a main screen without Android's status bar (clock, Wi-F
 - **Not disable flags alone.** `StatusBarManager.disable` empties the bar but leaves the strip and the 63-pixel inset. `hideOnDevice` still uses the flags for the shade and heads-ups, and with it off a swipe from the top edge opens the shade as before.
 - **The WebView's developer tools icon.** The WebView provider's APK has a launcher activity for them. Repacking the APK would break its signature, so `popcan-hidden-components.xml` in `/system/etc/sysconfig` disables that one class with `component-override`, which PackageManager applies to the parsed package at every boot, also on devices that already have data. The developer tools themselves still open by their explicit intent; no launcher offers them.
 - **Stream sizes.** The stream's encoder size was the display's scaled down and each side cut to a multiple of 8, so 1080 × 2400 became 872 × 1944 and the mirror was letterboxed with black lines at the top and bottom. `FrameSize` searches the sizes within 5% of the largest the encoder takes for the closest ratio; 1080 × 2400 is now 904 × 2008, less than half a pixel off.
+
+## 72. An app's declared colours, read from its own theme (2026-12-12)
+
+Popcan draws a Wallet card in its app's look: the launcher icon and the app's colours. `apps.colors` reads them on the device instead of shipping the APK to the server and parsing `resources.arsc` there.
+
+- **A theme of the app's resources.** The system app applies the launcher activity's theme (else the application's) to a new theme of `createPackageContext(pkg, 0)`'s resources and resolves `colorPrimary` and `colorAccent`. Only resources are loaded; none of the app's code runs.
+- **Only what the app itself declares.** `TypedValue.sourceResourceId` names the style that set the value. A value counts only when that style is in the app's package and is not a style AppCompat, Material Components or Material 3 compile into every app (`Base.*`, `Platform.*`, `ThemeOverlay.*`, `Theme.AppCompat*`, `Theme.MaterialComponents*`, `Theme.Material3*`, `Theme.Design*`): their defaults (Material's purple) would otherwise paint every app the same.
+- **The adaptive icon's background** is the third colour when it is plain; the server falls back to the icon's dominant colours when the app declares none.

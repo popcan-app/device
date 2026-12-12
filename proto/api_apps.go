@@ -28,6 +28,13 @@ type AppIcon struct {
 	PNG     []byte `json:"png"`
 }
 
+type AppColors struct {
+	Package    string `json:"package"`
+	Primary    string `json:"primary,omitempty"`
+	Accent     string `json:"accent,omitempty"`
+	Background string `json:"background,omitempty"`
+}
+
 type AppLaunch struct {
 	Package  string `json:"package"`
 	Display  int    `json:"display"`
@@ -64,6 +71,10 @@ func (a API) AppsList(ctx context.Context, p AppsList) (Apps, error) {
 
 func (a API) AppsIcon(ctx context.Context, p PackageRef) (AppIcon, error) {
 	return call[AppIcon](ctx, a, "apps.icon", p)
+}
+
+func (a API) AppsColors(ctx context.Context, p PackageRef) (AppColors, error) {
+	return call[AppColors](ctx, a, "apps.colors", p)
 }
 
 func (a API) AppsLaunch(ctx context.Context, p AppLaunch) (AppLaunched, error) {

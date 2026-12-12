@@ -244,6 +244,8 @@ final class Server {
                 return p -> Apps.list(app, p);
             case "apps.icon":
                 return p -> Apps.icon(app, p);
+            case "apps.colors":
+                return p -> Apps.colors(app, p);
             case "contacts.push":
                 return p -> contacts().push(p);
             case "contacts.pull":
