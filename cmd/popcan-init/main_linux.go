@@ -96,6 +96,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init:", err)
 		os.Exit(1)
 	}
+	if err := allowDumpableRestore(); err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init: dumpable filter:", err)
+		os.Exit(1)
+	}
 	args := append(append([]string{"/init"}, rest...), serialArg(vals, "/data"))
 	err = syscall.Exec("/init", args, androidEnv(os.Environ()))
 	fmt.Fprintln(os.Stderr, "popcan-init: exec /init:", err)

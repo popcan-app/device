@@ -1,1 +1,2 @@
 cmd/popcan-net/bpfsys_linux.go
+cmd/popcan-init/seccomp_linux.go

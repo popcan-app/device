@@ -9,7 +9,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 ## Layout
 
 - `Dockerfile`: every change to redroid as a build stage; what the image embeds is pinned in `versions/16.yaml` (checked and turned into build arguments by `cmd/pins`)
-- `cmd/popcan-init`: the entrypoint (cgroup isolation, sysctl guard, device identity, then `/init`)
+- `cmd/popcan-init`: the entrypoint (cgroup isolation, sysctl guard, device identity, the dumpable filter, then `/init`)
 - `cmd/devicectl`: reference client of the control protocol
 - `cmd/popcan-net`: root helper that steers apps' traffic by uid into route and MITM listeners (nf_tables, policy routing), driven by the system app over `@popcan.net`
 - `cmd/popcan-data`: root helper with only SETUID, SETGID, KILL and DAC_READ_SEARCH that reads logs as `log` and exports, imports and queries app data as the app, driven by the system app over `@popcan.data`
@@ -17,7 +17,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `internal/peer`: the SO_PEERCRED check helpers use to admit only root and the system app
 - `apps/device`: the Popcan system app `app.popcan.device` (Java, built with the SDK's `javac`, `d8` and `aapt2` by `apps/build.sh`); host tests of its plain-Java parts in `apps/device/test` run in the image build
 - `apps/device/res-translations`: the system app's strings vendored from popcan-app/translations by `make translations` (`scripts/translations.sh`); never edited by hand, `make check` verifies them
-- `apps/probe`: a test app with a text field, a `BiometricPrompt`, a WebView activity, a contacts reader (`--es contacts <query>`), a camera reader (`--es camera back|front`, optional `--es preview surface|texture`), a tone player (`--es tone <Hz>`, with `seconds`, `usage` and `capture`), a data writer (`--es write <bytes>` into its files and cache), a permission check as the app sees it (`--es perms CAMERA,…`), App Links for `links.popcan.test`, notifications and network checks run as an app uid, DNS lookups through the resolver included (started by `popcanprobe://run?...` URIs, results in its log), built as the `probe` target, never shipped
+- `apps/probe`: a test app with a text field, a `BiometricPrompt`, a WebView activity, a contacts reader (`--es contacts <query>`), a camera reader (`--es camera back|front`, optional `--es preview surface|texture`), a tone player (`--es tone <Hz>`, with `seconds`, `usage` and `capture`), a data writer (`--es write <bytes>` into its files and cache), a permission check as the app sees it (`--es perms CAMERA,…`), App Links for `links.popcan.test`, a native stack dump of itself (`--es dump ''`) and a blocked main thread (`--es block <seconds>`), notifications and network checks run as an app uid, DNS lookups through the resolver included (started by `popcanprobe://run?...` URIs, results in its log), built as the `probe` target, never shipped
 - `apps/fixtures`: test packages for the installer (split bundles in every format, packages the device must refuse), built as the `fixtures` target, never shipped
 - `build/biometrics`: fake AIDL fingerprint and face HALs (C++, NDK)
 - `build/gralloc`: `gralloc.popcan.so`, the guest-mode gralloc module that adds YUV 4:2:0 and BLOB buffers on top of the base's `gralloc.redroid` (DECISIONS 63)

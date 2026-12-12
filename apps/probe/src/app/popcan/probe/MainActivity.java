@@ -118,6 +118,8 @@ public class MainActivity extends Activity {
         String cam = getIntent().getStringExtra("camera");
         if (cam != null) withPreview(getIntent().getStringExtra("preview"), surface -> camera(cam, surface));
         if (getIntent().hasExtra("record")) record();
+        if (getIntent().hasExtra("dump")) dump(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("block")) block(getIntent().getStringExtra("id"), Integer.parseInt(getIntent().getStringExtra("block")));
         if (getIntent().hasExtra("nfc")) readTags();
         String open = getIntent().getStringExtra("open");
         if (open != null) root.postDelayed(() -> open(open, getIntent().getStringExtra("via")), 1500);
@@ -655,6 +657,32 @@ public class MainActivity extends Activity {
             }
         }
         log("write " + getIntent().getStringExtra("id") + " done");
+    }
+
+    private void dump(String id) {
+        String set = "ok";
+        int now = -1;
+        try {
+            android.system.Os.prctl(4, 2, 0, 0, 0);
+        } catch (android.system.ErrnoException e) {
+            set = android.system.OsConstants.errnoName(e.errno);
+        }
+        try {
+            now = android.system.Os.prctl(3, 0, 0, 0, 0);
+        } catch (android.system.ErrnoException e) {
+        }
+        log("dump " + id + " set2=" + set + " dumpable=" + now);
+        log("dump " + id + " pid=" + android.os.Process.myPid());
+        android.os.Process.sendSignal(android.os.Process.myPid(), 35);
+        root.postDelayed(() -> log("dump " + id + " alive pid=" + android.os.Process.myPid()), 5000);
+    }
+
+    private void block(String id, int seconds) {
+        log("block " + id + " pid=" + android.os.Process.myPid());
+        root.post(() -> {
+            SystemClock.sleep(seconds * 1000L);
+            log("block " + id + " done");
+        });
     }
 
     private void log(String s) {
