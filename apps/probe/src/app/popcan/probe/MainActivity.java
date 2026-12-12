@@ -98,6 +98,8 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("bars")) bars(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
+        String apk = getIntent().getStringExtra("install");
+        if (apk != null) install(apk);
         String fetch = getIntent().getStringExtra("fetch");
         if (fetch != null) {
             new Thread(() -> {
@@ -469,9 +471,42 @@ public class MainActivity extends Activity {
         log("notified");
     }
 
+    private static final String INSTALLED = "app.popcan.probe.INSTALLED";
+
+    private void install(String name) {
+        new Thread(() -> {
+            try {
+                java.io.File f = new java.io.File(getFilesDir(), new java.io.File(name).getName());
+                android.content.pm.PackageInstaller pi = getPackageManager().getPackageInstaller();
+                int sid = pi.createSession(new android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+                try (android.content.pm.PackageInstaller.Session s = pi.openSession(sid)) {
+                    try (java.io.OutputStream out = s.openWrite("base.apk", 0, f.length()); java.io.InputStream in = new java.io.FileInputStream(f)) {
+                        in.transferTo(out);
+                        s.fsync(out);
+                    }
+                    android.content.Intent i = new android.content.Intent(INSTALLED).setClass(this, Receiver.class);
+                    s.commit(android.app.PendingIntent.getBroadcast(this, sid, i,
+                            android.app.PendingIntent.FLAG_MUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT).getIntentSender());
+                }
+                log("install committed " + f.getName());
+            } catch (Exception e) {
+                log("install error " + e);
+            }
+        }).start();
+    }
+
     public static class Receiver extends android.content.BroadcastReceiver {
         @Override
         public void onReceive(android.content.Context c, android.content.Intent i) {
+            if (INSTALLED.equals(i.getAction())) {
+                int status = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
+                Log.i(TAG, "PROBE install status " + status);
+                android.content.Intent confirm = i.getParcelableExtra(android.content.Intent.EXTRA_INTENT, android.content.Intent.class);
+                if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION && confirm != null) {
+                    c.startActivity(confirm.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
+                return;
+            }
             Bundle r = android.app.RemoteInput.getResultsFromIntent(i);
             Log.i(TAG, "PROBE action " + i.getAction() + (r != null ? " text=" + r.getCharSequence("text") : ""));
         }

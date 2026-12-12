@@ -51,15 +51,39 @@ final class Grants {
         return false;
     }
 
+    static final Set<String> ACCESS = Set.of("exactAlarm", "hibernation", "fullScreen", "allFiles", "battery");
+
     static final class Policy {
         String version = "";
+        boolean configured = true;
         boolean on = true;
         Set<String> special = new TreeSet<>(SPECIAL);
         Set<String> exclude = new TreeSet<>();
         Map<String, Map<String, String>> choices = new TreeMap<>();
+        Map<String, Map<String, String>> access = new TreeMap<>();
+
+        static Policy unconfigured() {
+            Policy p = new Policy();
+            p.configured = false;
+            p.on = false;
+            return p;
+        }
+
+        Policy forInstall() {
+            if (configured) return this;
+            Policy p = new Policy();
+            p.choices = choices;
+            p.access = access;
+            return p;
+        }
 
         Map<String, String> choices(String pkg) {
             Map<String, String> m = choices.get(pkg);
+            return m == null ? Map.of() : m;
+        }
+
+        Map<String, String> access(String pkg) {
+            Map<String, String> m = access.get(pkg);
             return m == null ? Map.of() : m;
         }
 

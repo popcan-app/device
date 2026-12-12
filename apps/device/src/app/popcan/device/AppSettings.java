@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -157,6 +158,7 @@ final class AppSettings {
         if (g.background != null) all.add(g.background);
         String origin = PermissionPolicy.origin(pkg, g.name, all, granted || background);
         if (origin != null) o.put("origin", origin);
+        if (PermissionPolicy.refused(pkg, g.name, all)) o.put("refused", true);
         return o;
     }
 
@@ -405,30 +407,82 @@ final class AppSettings {
         }
         if (overlay != null) setOp(c, OP_OVERLAY, uid, pkg, overlay ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
         if (install != null) setOp(c, OP_INSTALL, uid, pkg, install ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
-        if (exact != null) setOp(c, PermissionPolicy.OP_EXACT_ALARM, uid, pkg, exact ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
-        if (hibernation != null) setOp(c, PermissionPolicy.OP_HIBERNATION, uid, pkg, hibernation ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED);
-        if (full != null) setOp(c, PermissionPolicy.OP_FULL_SCREEN, uid, pkg, full ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
-        if (files != null) setOp(c, OP_ALL_FILES, uid, pkg, files ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
         if (links != null) {
             DomainVerificationManager dvm = c.getSystemService(DomainVerificationManager.class);
             call(DomainVerificationManager.class.getMethod("setDomainVerificationLinkHandlingAllowed", String.class, boolean.class), dvm, pkg, links);
         }
-        if (battery != null) {
-            PermissionPolicy.batteryChosen(pkg);
-            Class<?> pem = Class.forName("android.os.PowerExemptionManager");
-            Object m = c.getSystemService(pem);
-            try {
-                call(pem.getMethod(battery.equals("unrestricted") ? "addToPermanentAllowList" : "removeFromPermanentAllowList", String.class), m, pkg);
-            } catch (Server.Failure f) {
-                throw new Server.Failure("rejected", pkg + " stays unrestricted: the system keeps it on its allowlist");
-            }
-            setOp(c, OP_RUN_ANY, uid, pkg, battery.equals("restricted") ? AppOpsManager.MODE_IGNORED : AppOpsManager.MODE_ALLOWED);
-        }
+        Map<String, String> chosen = new TreeMap<>();
+        if (exact != null) chosen.put("exactAlarm", exact.toString());
+        if (hibernation != null) chosen.put("hibernation", hibernation.toString());
+        if (full != null) chosen.put("fullScreen", full.toString());
+        if (files != null) chosen.put("allFiles", files.toString());
+        if (battery != null) chosen.put("battery", battery);
+        for (Map.Entry<String, String> e : chosen.entrySet()) applyAccess(c, pkg, e.getKey(), e.getValue());
         JSONObject now = access(c, pkg);
-        if (battery != null && !battery.equals(now.getString("battery"))) {
+        boolean stays = battery != null && !battery.equals(now.getString("battery"));
+        if (stays) chosen.remove("battery");
+        if (!chosen.isEmpty()) PermissionPolicy.chooseAccess(pkg, chosen);
+        if (stays) {
             throw new Server.Failure("rejected", pkg + " stays " + now.getString("battery") + ": the system keeps it on its allowlist");
         }
         return now;
+    }
+
+    static boolean accessRequested(Context c, String pkg, String name) throws Exception {
+        switch (name) {
+            case "exactAlarm":
+                return requests(c, pkg, PermissionPolicy.EXACT_ALARM);
+            case "fullScreen":
+                return requests(c, pkg, PermissionPolicy.FULL_SCREEN);
+            case "allFiles":
+                return requests(c, pkg, ALL_FILES);
+            default:
+                return true;
+        }
+    }
+
+    private static String accessOp(String name) {
+        switch (name) {
+            case "exactAlarm":
+                return PermissionPolicy.OP_EXACT_ALARM;
+            case "fullScreen":
+                return PermissionPolicy.OP_FULL_SCREEN;
+            case "allFiles":
+                return OP_ALL_FILES;
+            default:
+                return PermissionPolicy.OP_HIBERNATION;
+        }
+    }
+
+    static boolean accessIs(Context c, String pkg, String name, String value) throws Exception {
+        int uid = uid(c, pkg);
+        if (name.equals("battery")) return value.equals(access(c, pkg).getString("battery"));
+        int mode = c.getSystemService(AppOpsManager.class).unsafeCheckOpRawNoThrow(accessOp(name), uid, pkg);
+        boolean on = value.equals("true");
+        if (name.equals("hibernation")) return on == (mode != AppOpsManager.MODE_IGNORED);
+        return mode == (on ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
+    }
+
+    static void applyAccess(Context c, String pkg, String name, String value) throws Exception {
+        int uid = uid(c, pkg);
+        boolean on = value.equals("true");
+        switch (name) {
+            case "battery":
+                Class<?> pem = Class.forName("android.os.PowerExemptionManager");
+                Object m = c.getSystemService(pem);
+                try {
+                    call(pem.getMethod(value.equals("unrestricted") ? "addToPermanentAllowList" : "removeFromPermanentAllowList", String.class), m, pkg);
+                } catch (Server.Failure f) {
+                    throw new Server.Failure("rejected", pkg + " stays unrestricted: the system keeps it on its allowlist");
+                }
+                setOp(c, OP_RUN_ANY, uid, pkg, value.equals("restricted") ? AppOpsManager.MODE_IGNORED : AppOpsManager.MODE_ALLOWED);
+                return;
+            case "hibernation":
+                setOp(c, accessOp(name), uid, pkg, on ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED);
+                return;
+            default:
+                setOp(c, accessOp(name), uid, pkg, on ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
+        }
     }
 
     private static Object call(Method m, Object target, Object... args) throws Exception {

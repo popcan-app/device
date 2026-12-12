@@ -167,7 +167,7 @@ final class Packages {
     private static void run(String id, List<Uploads.Upload> ups, Options o) {
         long start = SystemClock.elapsedRealtime();
         String pkg = null, shared = null;
-        boolean drop = false;
+        boolean drop = false, holding = false;
         try {
             progress(id, "inspecting", -1, -1);
             try (Bundles.Plan plan = Bundles.inspect(ctx, ups, o.all)) {
@@ -191,6 +191,7 @@ final class Packages {
                 shared = plan.info.sharedUserId;
                 Network.joining(pkg, shared, true);
                 List<String> grants = PermissionPolicy.atInstall(plan.info, o.grant);
+                holding = true;
                 Intent r = commit(id, plan, o, grants);
                 int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
                 if (status != PackageInstaller.STATUS_SUCCESS) {
@@ -198,6 +199,7 @@ final class Packages {
                     return;
                 }
                 Network.packagesChanged();
+                holding = false;
                 PermissionPolicy.installed(pkg, grants);
                 JSONObject done = new JSONObject().put("id", id).put("package", pkg).put("format", plan.format)
                         .put("versionCode", plan.base.versionCode).put("splits", splitNames(plan.chosen));
@@ -222,6 +224,7 @@ final class Packages {
             Log.w(App.TAG, "install " + id, e);
             failed(id, pkg, "internal", String.valueOf(e), false);
         } finally {
+            if (holding) PermissionPolicy.installFailed(pkg);
             Network.joining(pkg, shared, false);
             Uploads.release(ups, drop);
         }

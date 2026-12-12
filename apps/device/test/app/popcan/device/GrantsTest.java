@@ -44,6 +44,7 @@ public final class GrantsTest {
         Grants.Policy all = new Grants.Policy();
         Grants.Policy off = new Grants.Policy();
         off.on = false;
+        Grants.Policy none = Grants.Policy.unconfigured();
         Grants.Policy noSms = new Grants.Policy();
         noSms.exclude.add("sms");
         List<Grants.Perm> mixed = List.of(perm("ACCESS_BACKGROUND_LOCATION", ""), perm("ACCESS_FINE_LOCATION", ""), perm("CAMERA", ""),
@@ -54,6 +55,9 @@ public final class GrantsTest {
             {"all: runtime ones, background last", all, false, Map.of(), mixed,
                 List.of("ACCESS_FINE_LOCATION", "CAMERA", "READ_SMS", "ACTIVITY_RECOGNITION", "BODY_SENSORS", "ACCESS_BACKGROUND_LOCATION"), List.of()},
             {"off: nothing", off, false, Map.of(), mixed, List.of(), List.of()},
+            {"not configured: nothing", none, false, Map.of(), mixed, List.of(), List.of()},
+            {"not configured, at install: runtime ones", none.forInstall(), false, Map.of(), List.of(perm("CAMERA", ""), perm("WRITE_SECURE_SETTINGS", "special")),
+                List.of("CAMERA"), List.of()},
             {"held: nothing", all, true, Map.of(), mixed, List.of(), List.of()},
             {"excluded group", noSms, false, Map.of(), List.of(perm("READ_SMS", ""), perm("CAMERA", "")), List.of("CAMERA"), List.of()},
             {"owner's choice wins", all, false, Map.of("camera", "deny"), List.of(perm("CAMERA", ""), perm("READ_CONTACTS", "")),
@@ -89,7 +93,11 @@ public final class GrantsTest {
         check("exact alarm off in policy", Grants.exactAlarm(noAlarm, false, true, true), false);
         check("exact alarm with mode off", Grants.exactAlarm(off, false, true, true), false);
         check("exact alarm held", Grants.exactAlarm(all, true, true, true), false);
+        check("exact alarm not configured", Grants.exactAlarm(none, false, true, true), false);
+        check("exact alarm not configured, at install", Grants.exactAlarm(none.forInstall(), false, true, true), true);
+        check("a configured policy is kept for installs", all.forInstall() == all, true);
         check("no hibernation", Grants.noHibernation(all, false, true), true);
+        check("no hibernation not configured", Grants.noHibernation(none, false, true), false);
         check("no hibernation set by someone", Grants.noHibernation(all, false, false), false);
         check("battery", Grants.battery(all, false, true, true, false, false), true);
         check("battery without notifications", Grants.battery(all, false, true, false, false, false), false);

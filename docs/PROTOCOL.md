@@ -164,7 +164,7 @@ Features and what they bring, beyond the methods named after them:
 | `pendingChoices` | `net.apps.set` takes packages that aren't installed, `newApps` in `NetState`, a package joining a shared uid keeps the stricter choice, apps are steered from their first packet, and the rest of the fail-closed rules of [Network routes](#network-routes): connections of a moved app are closed, protocols a route can't carry are refused |
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 | `appImages` | `appdata.images` and `appdata.image`: pictures in an app's caches, read without stopping it ([App data](#app-data)) |
-| `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
+| `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
 
 ## Requests and replies
 
@@ -333,7 +333,7 @@ may change.
 | `apps.sizes` | `{packages?:[package]}` | `{sizes:[{package, app, data, cache}]}`: bytes on internal storage, every installed package (at most 1000) when `packages` is omitted |
 | `apps.access` | `{package}` | `AppAccess`: battery use, background data, overlay, unknown sources, links, exact alarms, hibernation, full-screen intents, all files |
 | `apps.access.set` | `{package, battery?, backgroundData?, overlay?, installUnknown?, openLinks?, exactAlarm?, hibernation?, fullScreen?, allFiles?}` | `AppAccess` after the change; absent fields stay as they are |
-| `permissions.policy.get` | | `PermissionPolicy`: what the device grants apps by itself ([Permission policy](#permission-policy)) |
+| `permissions.policy.get` | | `PermissionPolicy`: what the device grants apps by itself, with `lastPass` once a pass over every app finished ([Permission policy](#permission-policy)) |
 | `permissions.policy.set` | `PermissionPolicy` | `PermissionPolicy` as stored; every app is reconciled with it in the background |
 | `packages.export` | `{package}` | `PackageExport`: what an [export](#export) of the installed app would send |
 | `ime.suppress` | `{on}` | `{suppressed}`: keeps the keyboard hidden while typing through `ime.*` and `input.key` still works, kept across restarts |
@@ -388,7 +388,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `web.evalPolicy` | `EvalState`: `web.eval` turned on or off |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 | `device.ready` | `{}`: the device finished booting; calls held for it are answered now ([Readiness](#readiness)) |
-| `permissions.reconciled` | `{package, granted:[permission], special:[name], applied:[{group, level}], skipped:[{permission, reason}]}`: the permission policy changed something for an app or failed to ([Permission policy](#permission-policy)) |
+| `permissions.reconciled` | `{package, granted:[permission], special:[name], applied:[{group, level}], skipped:[{permission, reason}]}` (`applied` also lists access choices, `group` naming the access and `level` its value): the permission policy changed something for an app or failed to ([Permission policy](#permission-policy)) |
 | `appdata.audit` | `{op:"databases"\|"query"\|"images"\|"image"\|"export"\|"import", package?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, path?, peerUid?}`: after every app data operation, successful or not |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
@@ -1480,7 +1480,7 @@ Call log permissions count as `phone`. Only permissions whose protection is `dan
 - `ask`: not granted and not denied for good, or granted only once (a one-time grant).
 - `deny`: not granted and fixed by the user (Settings' "Don't allow"; the app can't ask again).
 
-`levels` lists what the group can be set to: `use`, `ask`, `deny` for `camera` and `mic`; for `location` also `allow` when the app requests background location; `allow`, `ask`, `deny` for the rest. `fixed` marks a group that a device policy or the system holds; it can't be changed. `origin` (feature `permissionPolicy`) tells who decided: `owner` when the owner chose a level with `apps.permissions.set`, `popcan` when the [permission policy](#permission-policy) granted it, `app` when it is granted some other way (a dialog in the app, Android's own settings); absent for a group nobody granted.
+`levels` lists what the group can be set to: `use`, `ask`, `deny` for `camera` and `mic`; for `location` also `allow` when the app requests background location; `allow`, `ask`, `deny` for the rest. `fixed` marks a group that a device policy or the system holds; it can't be changed. `origin` (feature `permissionPolicy`) tells who decided: `owner` when the owner chose a level with `apps.permissions.set`, `popcan` when the [permission policy](#permission-policy) granted it, `app` when it is granted some other way (a dialog in the app, Android's own settings); absent for a group nobody granted. `refused` (feature `permissionPolicy`) marks a group where Android refused a grant the policy tried, or an owner's choice the device couldn't apply, for the installed version of the app.
 
 `apps.permissions.set` sets one group as Settings does: `allow` and `use` grant the group's requested permissions (background location only for `allow`), allowlisting restricted ones; permissions Android won't grant to this app (storage permissions for apps targeting Android 13 or later) are skipped. `ask` revokes them and, for `camera`, `mic` and `location`, asks every time (one-time grants). `deny` revokes them and fixes the denial. Revoking a granted permission kills the app's processes, as Android always does. With feature `permissionPolicy` the level is also remembered as the owner's choice for that app and group: it is applied again after an update or a reinstall, and the policy never grants that group by itself. `level:"default"` drops the choice, clears the user flags Android keeps on the group's permissions and lets the policy grant the group again. Errors: `bad_params` (unknown group or level, or a level not in `levels`), `not_found` (the app doesn't request the group), `rejected` (a `fixed` group, or the group didn't reach the level).
 
@@ -1516,24 +1516,26 @@ With feature `permissionPolicy` the system app grants apps their permissions by 
 
 ```json
 {"version":"3f2a","mode":"all","special":["exactAlarm","noHibernation","battery"],"exclude":["sms"],
- "apps":{"com.example.app":{"camera":"deny"}}}
+ "apps":{"com.example.app":{"camera":"deny"}},"access":{"com.example.app":{"exactAlarm":false,"battery":"restricted"}}}
 ```
 
 - `version`: any string up to 256 characters the server picks, returned as stored, so it can tell whether the device has its current policy (empty until the first `permissions.policy.set`).
-- `mode`: `all` grants by default, `off` grants nothing by itself (installs with `grant` grant nothing either); the owner's choices still apply.
+- `mode`: `all` grants by default, `off` grants nothing by itself (installs with `grant` grant nothing either); the owner's choices still apply. `permissions.policy.get` answers `none` until the first `permissions.policy.set` (it is refused in a set): see below.
 - `special`: which special accesses `all` grants: `exactAlarm` (the exact alarm app op, for apps that request `SCHEDULE_EXACT_ALARM`), `noHibernation` (Android never takes the app's permissions away for being unused), `battery` (the power allowlist, for apps that request `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` and hold `POST_NOTIFICATIONS`). Absent means all three.
 - `exclude`: groups never granted by default.
-- `apps`: the owner's choices, package to group to level; `apps.permissions.set` adds to it. A `permissions.policy.set` without `apps` (or with `null`) keeps the stored choices; with `apps`, the choices are replaced, and a dropped choice is handled as `level:"default"`. A `null` `special` or `exclude` counts as omitted.
+- `apps`: the owner's choices, package to group to level; `apps.permissions.set` adds to it. A `permissions.policy.set` without `apps` (or with `null`) keeps the stored choices; with `apps`, the choices are replaced (`{}` drops them all), and a dropped choice is handled as `level:"default"`. A `null` `special` or `exclude` counts as omitted.
+- `access`: the owner's special-access choices, package to `exactAlarm`, `hibernation`, `fullScreen`, `allFiles` (true or false, as in `apps.access.set`) and `battery` (`unrestricted`, `optimized`, `restricted`); `apps.access.set` adds the fields it is given. Kept and replaced like `apps`. A dropped choice leaves the app op as it is.
+- `lastPass` (only in `permissions.policy.get`): `{version, at, changed}` of the last pass over every app since the system app started: the policy version it used, when it ended (Unix milliseconds), and the packages it changed (those it sent `permissions.reconciled` for). Absent until the first pass ends.
 
-Before any `permissions.policy.set` the device works as `{"mode":"all"}`. The system app reconciles an app when it is installed or updated (any installer), for every app when it starts and after `permissions.policy.set`, and synchronously right after its own installs, before `packages.installed`. For each app (user apps and user system packages; never the system app):
+Until the first `permissions.policy.set` the policy is not configured (`mode:"none"`): passes apply only the owner's choices, and installs with `grant` grant the permissions `all` would grant in the session but no special access. So a device whose server turned grants off, or whose owner installed apps with `grant:false`, gets nothing extra before the server pushes its policy. When the system app first starts with this feature (or after its data was wiped) it also holds every installed app that misses a permission `all` would grant, as if installed with `grant:false`; apps that already hold all of theirs are not held. The system app reconciles an app when it is installed or updated (any installer), for every app when it starts and after `permissions.policy.set`, and synchronously right after its own installs, before `packages.installed`. For each app (user apps and user system packages; never the system app):
 
-1. The owner's choices are applied when the group isn't at that level.
+1. The owner's choices are applied when the group (or the access) isn't at that level. A choice the device can't apply is reported once per app version as `skipped` with reason `rejected` and not tried again until the app is updated or the choice changes.
 2. With `mode:"all"`, each requested permission of the groups above that isn't granted is granted (allowlisting restricted ones, background permissions after the foreground ones), unless its group has an owner's choice or is excluded, or Android's flags say the user set or fixed it in Android's own UI (skipped as `user`) or a policy or the system fixed it (`fixed`). Grants the policy made are remembered; their review and one-time flags are cleared.
-3. The special accesses above, each only while its app op is at Android's default (so an owner's `apps.access.set` stays), the power allowlist once per app. Full-screen intents are turned off once per app that requests them (they would cover display 0); `apps.access.set` turns them back on.
+3. The special accesses above, each only while its app op is at Android's default and the owner has no access choice for it, the power allowlist once per app. Full-screen intents are turned off once per app that requests them (they would cover display 0) unless the owner chose `fullScreen`.
 
 Nothing is ever revoked by the policy itself: only an owner's `ask` or `deny` revokes. Permissions outside the groups above (development, signature and app-op permissions, `SYSTEM_ALERT_WINDOW`, `MANAGE_EXTERNAL_STORAGE`, `REQUEST_INSTALL_PACKAGES`, roles, accessibility, notification listeners, device admin, VPN) are never granted. A grant Android refuses is reported once per app version as `skipped` with reason `rejected` and not retried until the app is updated.
 
-Installs with `grant:false` (and system packages staged with it) are left alone by steps 2 and 3 until they are installed again with `grant:true`. A second pass with nothing to change does nothing and sends no event. `permissions.reconciled` is sent when a pass granted, applied or failed something.
+Installs with `grant:false` (and system packages staged with it) are left alone by steps 2 and 3 until they are installed again with `grant:true`; an install that fails leaves the app held or not as it was. A second pass with nothing to change does nothing and sends no event. `permissions.reconciled` is sent when a pass granted, applied or failed something.
 
 ### Keyboard and storage
 

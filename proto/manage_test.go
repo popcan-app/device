@@ -107,7 +107,7 @@ func TestPermissionPolicy(t *testing.T) {
 		t.Fatal("no permissionPolicy feature")
 	}
 	p, err := c.PermissionsPolicyGet(x)
-	if err != nil || p.Mode != proto.PolicyAll || p.Version != "" || !slices.Equal(p.Special, proto.PermissionSpecials) {
+	if err != nil || p.Mode != proto.PolicyNone || p.Version != "" || !slices.Equal(p.Special, proto.PermissionSpecials) {
 		t.Fatalf("default policy %+v %v", p, err)
 	}
 	for _, c2 := range []struct {
@@ -150,6 +150,28 @@ func TestPermissionPolicy(t *testing.T) {
 	yes := true
 	if a, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", ExactAlarm: &yes, Hibernation: &yes}); err != nil || !a.ExactAlarm || !a.Hibernation {
 		t.Fatalf("access exact alarm %+v %v", a, err)
+	}
+	if p, err := c.PermissionsPolicyGet(x); err != nil || p.Access["app.example"].ExactAlarm == nil || !*p.Access["app.example"].ExactAlarm || p.Access["app.example"].FullScreen != nil {
+		t.Fatalf("access choice not in the policy %+v %v", p, err)
+	}
+	if _, err := c.AppsPermissionsSet(x, proto.AppPermissionSet{Package: "app.example", Group: "camera", Level: proto.PermissionDeny}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name         string
+		set          proto.PermissionPolicy
+		apps, access int
+	}{
+		{"nil keeps", proto.PermissionPolicy{Version: "v4", Mode: proto.PolicyAll}, 1, 1},
+		{"empty clears", proto.PermissionPolicy{Version: "v5", Mode: proto.PolicyAll, Apps: map[string]map[string]string{}, Access: map[string]proto.AccessChoice{}}, 0, 0},
+	} {
+		if p, err := c.PermissionsPolicySet(x, tc.set); err != nil || len(p.Apps) != tc.apps || len(p.Access) != tc.access {
+			t.Fatalf("%s: %+v %v", tc.name, p, err)
+		}
+	}
+	bad := "always"
+	if _, err := c.PermissionsPolicySet(x, proto.PermissionPolicy{Mode: proto.PolicyAll, Access: map[string]proto.AccessChoice{"app.example": {Battery: bad}}}); !proto.IsCode(err, proto.CodeBadParams) {
+		t.Fatalf("bad battery choice: %v", err)
 	}
 	if _, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", FullScreen: &yes}); !proto.IsCode(err, proto.CodeRejected) {
 		t.Fatalf("full screen not requested: %v", err)

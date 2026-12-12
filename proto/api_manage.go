@@ -21,8 +21,9 @@ const (
 	OriginOwner  = "owner"
 	OriginApp    = "app"
 
-	PolicyAll = "all"
-	PolicyOff = "off"
+	PolicyAll  = "all"
+	PolicyOff  = "off"
+	PolicyNone = "none"
 
 	SpecialExactAlarm    = "exactAlarm"
 	SpecialNoHibernation = "noHibernation"
@@ -38,11 +39,12 @@ var PermissionGroups = []string{"contacts", "phone", "sms", "calendar", "camera"
 var PermissionSpecials = []string{SpecialExactAlarm, SpecialNoHibernation, SpecialBattery}
 
 type PermissionLevel struct {
-	Group  string   `json:"group"`
-	Level  string   `json:"level"`
-	Levels []string `json:"levels"`
-	Fixed  bool     `json:"fixed,omitempty"`
-	Origin string   `json:"origin,omitempty"`
+	Group   string   `json:"group"`
+	Level   string   `json:"level"`
+	Levels  []string `json:"levels"`
+	Fixed   bool     `json:"fixed,omitempty"`
+	Origin  string   `json:"origin,omitempty"`
+	Refused bool     `json:"refused,omitempty"`
 }
 
 type AppPermissions struct {
@@ -110,11 +112,27 @@ type AppAccessSet struct {
 }
 
 type PermissionPolicy struct {
-	Version string                       `json:"version"`
-	Mode    string                       `json:"mode"`
-	Special []string                     `json:"special"`
-	Exclude []string                     `json:"exclude"`
-	Apps    map[string]map[string]string `json:"apps,omitempty"`
+	Version  string                       `json:"version"`
+	Mode     string                       `json:"mode"`
+	Special  []string                     `json:"special"`
+	Exclude  []string                     `json:"exclude"`
+	Apps     map[string]map[string]string `json:"apps"`
+	Access   map[string]AccessChoice      `json:"access"`
+	LastPass *PolicyPass                  `json:"lastPass,omitempty"`
+}
+
+type AccessChoice struct {
+	ExactAlarm  *bool  `json:"exactAlarm,omitempty"`
+	Hibernation *bool  `json:"hibernation,omitempty"`
+	FullScreen  *bool  `json:"fullScreen,omitempty"`
+	AllFiles    *bool  `json:"allFiles,omitempty"`
+	Battery     string `json:"battery,omitempty"`
+}
+
+type PolicyPass struct {
+	Version string   `json:"version"`
+	At      int64    `json:"at"`
+	Changed []string `json:"changed"`
 }
 
 type PermissionChoice struct {

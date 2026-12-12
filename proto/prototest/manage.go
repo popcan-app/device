@@ -22,7 +22,8 @@ var permissionLevels = []string{proto.PermissionAllow, proto.PermissionUse, prot
 
 func (s *Server) policy() proto.PermissionPolicy {
 	if s.st.Policy == nil {
-		return proto.PermissionPolicy{Mode: proto.PolicyAll, Special: slices.Clone(proto.PermissionSpecials), Exclude: []string{}, Apps: map[string]map[string]string{}}
+		return proto.PermissionPolicy{Mode: proto.PolicyNone, Special: slices.Clone(proto.PermissionSpecials), Exclude: []string{},
+			Apps: map[string]map[string]string{}, Access: map[string]proto.AccessChoice{}}
 	}
 	p := *s.st.Policy
 	p.Special = slices.Clone(p.Special)
@@ -31,8 +32,14 @@ func (s *Server) policy() proto.PermissionPolicy {
 	for pkg, m := range s.st.Policy.Apps {
 		p.Apps[pkg] = maps.Clone(m)
 	}
+	p.Access = maps.Clone(s.st.Policy.Access)
+	if p.Access == nil {
+		p.Access = map[string]proto.AccessChoice{}
+	}
 	return p
 }
+
+var batteryModes = []string{proto.BatteryUnrestricted, proto.BatteryOptimized, proto.BatteryRestricted}
 
 func validPolicy(p proto.PermissionPolicy) bool {
 	if p.Mode != proto.PolicyAll && p.Mode != proto.PolicyOff || len(p.Version) > 256 {
@@ -55,7 +62,31 @@ func validPolicy(p proto.PermissionPolicy) bool {
 			}
 		}
 	}
+	for _, a := range p.Access {
+		if a.Battery != "" && !slices.Contains(batteryModes, a.Battery) {
+			return false
+		}
+	}
 	return true
+}
+
+func (s *Server) chooseAccess(pkg string, set proto.AppAccessSet) {
+	if set.ExactAlarm == nil && set.Hibernation == nil && set.FullScreen == nil && set.AllFiles == nil && set.Battery == "" {
+		return
+	}
+	p := s.policy()
+	a := p.Access[pkg]
+	for _, x := range []struct{ dst, v **bool }{{&a.ExactAlarm, &set.ExactAlarm}, {&a.Hibernation, &set.Hibernation}, {&a.FullScreen, &set.FullScreen}, {&a.AllFiles, &set.AllFiles}} {
+		if *x.v != nil {
+			v := **x.v
+			*x.dst = &v
+		}
+	}
+	if set.Battery != "" {
+		a.Battery = set.Battery
+	}
+	p.Access[pkg] = a
+	s.st.Policy = &p
 }
 
 func (s *Server) choose(pkg, group, level string) {
@@ -268,6 +299,7 @@ func (s *Server) manage() {
 		set(&a.Hibernation, p.Hibernation)
 		set(&a.FullScreen, p.FullScreen)
 		set(&a.AllFiles, p.AllFiles)
+		s.chooseAccess(p.Package, p)
 		j := slices.IndexFunc(s.st.Access, func(x proto.AppAccess) bool { return x.Package == p.Package })
 		if j < 0 {
 			s.st.Access = append(s.st.Access, a)
@@ -303,6 +335,10 @@ func (s *Server) manage() {
 		if p.Apps == nil {
 			p.Apps = s.policy().Apps
 		}
+		if p.Access == nil {
+			p.Access = s.policy().Access
+		}
+		p.LastPass = nil
 		s.st.Policy = &p
 		return s.policy(), nil
 	}

@@ -12,7 +12,6 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.PowerManager;
 import android.os.Process;
-import android.os.SystemClock;
 import android.os.UserHandle;
 import android.util.Log;
 import java.io.File;
@@ -31,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -44,10 +44,13 @@ final class PermissionPolicy {
     private static final String NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
     private static final String FULL_SCREEN_OFF = "fullScreenOff";
     private static final Set<String> LEVELS = Set.of(Levels.ALLOW, Levels.USE, Levels.ASK, Levels.DENY);
+    private static final Set<String> BATTERY_MODES = Set.of("unrestricted", "optimized", "restricted");
     private static final int MAX_APPS = 2000;
 
     private static Context ctx;
     private static Handler work;
+    private static final AtomicBoolean queued = new AtomicBoolean();
+    private static volatile JSONObject lastPass;
 
     private PermissionPolicy() {}
 
@@ -60,6 +63,8 @@ final class PermissionPolicy {
         HandlerThread t = new HandlerThread("popcan-permissions");
         t.start();
         work = new Handler(t.getLooper());
+        work.post(PermissionPolicy::baseline);
+        queueAll();
         IntentFilter f = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
         f.addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED);
         f.addDataScheme("package");
@@ -72,19 +77,33 @@ final class PermissionPolicy {
                 else reconcile(pkg);
             }
         }, f, null, work, Context.RECEIVER_NOT_EXPORTED);
-        work.post(PermissionPolicy::reconcileAll);
     }
 
-    static synchronized JSONObject get(JSONObject p) throws Exception {
-        return json(load());
+    private static void queueAll() {
+        if (!queued.compareAndSet(false, true)) return;
+        work.post(() -> {
+            queued.set(false);
+            reconcileAll();
+        });
+    }
+
+    static JSONObject get(JSONObject p) throws Exception {
+        JSONObject out;
+        synchronized (PermissionPolicy.class) {
+            out = json(load());
+        }
+        JSONObject pass = lastPass;
+        if (pass != null) out.put("lastPass", pass);
+        return out;
     }
 
     static JSONObject set(JSONObject p) throws Exception {
-        Grants.Policy next = parse(p);
+        Grants.Policy next = parse(p, false);
         JSONObject out;
         synchronized (PermissionPolicy.class) {
             Grants.Policy old = load();
             if (p.isNull("apps")) next.choices = old.choices;
+            if (p.isNull("access")) next.access = old.access;
             save(next);
             for (Map.Entry<String, Map<String, String>> e : old.choices.entrySet()) {
                 Map<String, String> now = next.choices(e.getKey());
@@ -92,12 +111,11 @@ final class PermissionPolicy {
             }
             out = json(next);
         }
-        work.post(PermissionPolicy::reconcileAll);
+        queueAll();
         return out;
     }
 
-    private static final long INSTALL_WINDOW_MS = 10 * 60 * 1000;
-    private static final Map<String, Long> installing = new HashMap<>();
+    private static final Map<String, Boolean> heldBefore = new HashMap<>();
 
     static synchronized List<String> atInstall(PackageInfo archive, boolean grant) {
         List<String> out = new ArrayList<>();
@@ -105,14 +123,14 @@ final class PermissionPolicy {
         String pkg = archive.packageName;
         try {
             JSONObject st = state();
+            heldBefore.put(pkg, held(st, pkg));
             hold(st, pkg, !grant);
             saveState(st);
-            installing.put(pkg, SystemClock.elapsedRealtime());
         } catch (Exception e) {
             Log.w(App.TAG, "permissions: " + e);
         }
         if (!grant) return out;
-        Grants.Policy pol = load();
+        Grants.Policy pol = load().forInstall();
         PackageManager pm = ctx.getPackageManager();
         PackageInfo now = installed(pkg);
         Set<String> had = new HashSet<>(now == null || now.requestedPermissions == null ? List.of() : Arrays.asList(now.requestedPermissions));
@@ -122,8 +140,22 @@ final class PermissionPolicy {
         return out;
     }
 
+    static synchronized void installFailed(String pkg) {
+        Boolean was = heldBefore.remove(pkg);
+        if (was == null) return;
+        try {
+            JSONObject st = state();
+            if (installed(pkg) == null) st.getJSONObject("apps").remove(pkg);
+            else hold(st, pkg, was);
+            saveState(st);
+        } catch (Exception e) {
+            Log.w(App.TAG, "permissions: " + e);
+        }
+    }
+
     static void installed(String pkg, List<String> granted) {
         synchronized (PermissionPolicy.class) {
+            heldBefore.remove(pkg);
             try {
                 JSONObject st = state();
                 PackageManager pm = ctx.getPackageManager();
@@ -177,15 +209,23 @@ final class PermissionPolicy {
         reconcile(pkg);
     }
 
-    static synchronized void batteryChosen(String pkg) {
+    static synchronized void chooseAccess(String pkg, Map<String, String> chosen) throws IOException {
+        Grants.Policy pol = load();
+        pol.access.computeIfAbsent(pkg, k -> new TreeMap<>()).putAll(chosen);
+        save(pol);
+    }
+
+    static synchronized boolean refused(String pkg, String group, List<String> perms) {
         try {
-            JSONObject st = state();
-            JSONArray done = special(st, pkg);
-            if (!contains(done, Grants.BATTERY)) done.put(Grants.BATTERY);
-            saveState(st);
+            JSONObject a = state().getJSONObject("apps").optJSONObject(pkg);
+            if (a == null) return false;
+            JSONArray r = a.optJSONArray("rejected"), rc = a.optJSONArray("rejectedChoices");
+            if (r != null) for (String perm : perms) if (contains(r, perm)) return true;
+            if (rc != null) for (int i = 0; i < rc.length(); i++) if (rc.optString(i).startsWith(group + "=")) return true;
         } catch (Exception e) {
             Log.w(App.TAG, "permissions: " + e);
         }
+        return false;
     }
 
     static synchronized String origin(String pkg, String group, List<String> perms, boolean granted) {
@@ -200,42 +240,98 @@ final class PermissionPolicy {
         return "app";
     }
 
-    static synchronized void reconcileAll() {
+    private static synchronized void baseline() {
         try {
-            for (PackageInfo pi : ctx.getPackageManager().getInstalledPackages(PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS))) {
-                reconcile(pi.packageName);
+            JSONObject st = state();
+            if (st.optBoolean("baseline")) return;
+            Grants.Policy all = new Grants.Policy(), pol = load();
+            PackageManager pm = ctx.getPackageManager();
+            JSONObject apps = st.getJSONObject("apps");
+            for (PackageInfo pi : pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS))) {
+                if (!eligible(pi) || apps.has(pi.packageName)) continue;
+                List<Grants.Perm> perms = new ArrayList<>();
+                for (String name : Packages.runtime(pi)) perms.add(perm(pm, pi.packageName, name));
+                if (!Grants.plan(all, false, Set.of(), pol.choices(pi.packageName), perms).grant.isEmpty()) hold(st, pi.packageName, true);
+            }
+            st.put("baseline", true);
+            saveState(st);
+        } catch (Exception e) {
+            Log.w(App.TAG, "permissions: baseline: " + e);
+        }
+    }
+
+    static void reconcileAll() {
+        String version;
+        synchronized (PermissionPolicy.class) {
+            version = load().version;
+        }
+        JSONArray changed = new JSONArray();
+        try {
+            for (PackageInfo pi : ctx.getPackageManager().getInstalledPackages(PackageManager.PackageInfoFlags.of(0))) {
+                if (reconcile(pi.packageName)) changed.put(pi.packageName);
             }
         } catch (RuntimeException e) {
             Log.w(App.TAG, "permissions: " + e);
         }
-    }
-
-    static synchronized void reconcile(String pkg) {
         try {
-            PackageInfo pi = installed(pkg);
-            if (pi == null || !eligible(pi)) return;
-            run(pkg, pi);
-        } catch (Exception e) {
-            Log.w(App.TAG, "permissions " + pkg + ": " + e);
+            lastPass = new JSONObject().put("version", version).put("at", System.currentTimeMillis()).put("changed", changed);
+        } catch (org.json.JSONException e) {
+            Log.w(App.TAG, "permissions: " + e);
         }
     }
 
-    private static void run(String pkg, PackageInfo pi) throws Exception {
+    static synchronized boolean reconcile(String pkg) {
+        try {
+            PackageInfo pi = installed(pkg);
+            if (pi == null || !eligible(pi)) return false;
+            return run(pkg, pi);
+        } catch (Exception e) {
+            Log.w(App.TAG, "permissions " + pkg + ": " + e);
+            return false;
+        }
+    }
+
+    private static boolean run(String pkg, PackageInfo pi) throws Exception {
         Grants.Policy pol = load();
         JSONObject st = state();
         boolean held = held(st, pkg);
         PackageManager pm = ctx.getPackageManager();
-        Map<String, String> choices = pol.choices(pkg);
+        Map<String, String> choices = pol.choices(pkg), access = pol.access(pkg);
         JSONArray applied = new JSONArray(), granted = new JSONArray(), skipped = new JSONArray(), specials = new JSONArray();
         boolean rejected = false;
+        JSONObject app = app(st, pkg);
+        if (app.optLong("versionCode", -1) != pi.getLongVersionCode()) {
+            app.put("versionCode", pi.getLongVersionCode()).put("rejected", new JSONArray()).put("rejectedChoices", new JSONArray());
+        }
+        JSONArray refused = app.optJSONArray("rejected");
+        if (refused == null) app.put("rejected", refused = new JSONArray());
+        JSONArray refusedChoices = app.optJSONArray("rejectedChoices");
+        if (refusedChoices == null) app.put("rejectedChoices", refusedChoices = new JSONArray());
         for (Map.Entry<String, String> c : choices.entrySet()) {
+            String key = c.getKey() + "=" + c.getValue();
+            if (contains(refusedChoices, key)) continue;
             try {
                 String now = AppSettings.currentLevel(ctx, pkg, c.getKey());
                 if (now == null || now.equals(c.getValue())) continue;
                 AppSettings.apply(ctx, pkg, c.getKey(), c.getValue());
                 applied.put(new JSONObject().put("group", c.getKey()).put("level", c.getValue()));
-            } catch (Server.Failure f) {
+            } catch (Exception f) {
                 skipped.put(new JSONObject().put("permission", c.getKey()).put("reason", "rejected"));
+                refusedChoices.put(key);
+                rejected = true;
+            }
+        }
+        for (Map.Entry<String, String> c : access.entrySet()) {
+            String key = c.getKey() + "=" + c.getValue();
+            if (contains(refusedChoices, key)) continue;
+            try {
+                if (!AppSettings.accessRequested(ctx, pkg, c.getKey()) || AppSettings.accessIs(ctx, pkg, c.getKey(), c.getValue())) continue;
+                AppSettings.applyAccess(ctx, pkg, c.getKey(), c.getValue());
+                if (!AppSettings.accessIs(ctx, pkg, c.getKey(), c.getValue())) throw new Server.Failure("rejected", c.getKey() + " stays");
+                applied.put(new JSONObject().put("group", c.getKey()).put("level", c.getValue()));
+            } catch (Exception f) {
+                skipped.put(new JSONObject().put("permission", c.getKey()).put("reason", "rejected"));
+                refusedChoices.put(key);
                 rejected = true;
             }
         }
@@ -245,13 +341,8 @@ final class PermissionPolicy {
         Set<String> mine = new HashSet<>();
         for (int i = 0; i < ours.length(); i++) mine.add(ours.optString(i));
         Grants.Plan plan = Grants.plan(pol, held, mine, choices, perms);
-        JSONObject app = app(st, pkg);
-        if (app.optLong("versionCode", -1) != pi.getLongVersionCode()) {
-            app.put("versionCode", pi.getLongVersionCode()).put("rejected", new JSONArray());
-        }
-        JSONArray refused = app.optJSONArray("rejected");
-        if (refused == null) app.put("rejected", refused = new JSONArray());
-        plan.grant.removeIf(perm -> contains(app.optJSONArray("rejected"), perm));
+        JSONArray refusedNow = refused;
+        plan.grant.removeIf(perm -> contains(refusedNow, perm));
         Method grant = PackageManager.class.getMethod("grantRuntimePermission", String.class, String.class, UserHandle.class);
         UserHandle user = Process.myUserHandle();
         for (String perm : plan.grant) {
@@ -279,19 +370,20 @@ final class PermissionPolicy {
         int uid = pi.applicationInfo.uid;
         AppOpsManager ops = ctx.getSystemService(AppOpsManager.class);
         JSONArray done = special(st, pkg);
-        if (Grants.exactAlarm(pol, held, asked.contains(EXACT_ALARM), ops.unsafeCheckOpRawNoThrow(OP_EXACT_ALARM, uid, pkg) == AppOpsManager.MODE_DEFAULT)) {
+        if (!access.containsKey("exactAlarm")
+                && Grants.exactAlarm(pol, held, asked.contains(EXACT_ALARM), ops.unsafeCheckOpRawNoThrow(OP_EXACT_ALARM, uid, pkg) == AppOpsManager.MODE_DEFAULT)) {
             if (setOp(OP_EXACT_ALARM, uid, pkg, AppOpsManager.MODE_ALLOWED)) specials.put(Grants.EXACT_ALARM);
         }
-        if (Grants.noHibernation(pol, held, ops.unsafeCheckOpRawNoThrow(OP_HIBERNATION, uid, pkg) == AppOpsManager.MODE_DEFAULT)) {
+        if (!access.containsKey("hibernation") && Grants.noHibernation(pol, held, ops.unsafeCheckOpRawNoThrow(OP_HIBERNATION, uid, pkg) == AppOpsManager.MODE_DEFAULT)) {
             if (setOp(OP_HIBERNATION, uid, pkg, AppOpsManager.MODE_IGNORED)) specials.put(Grants.NO_HIBERNATION);
         }
-        if (!held && pol.on && asked.contains(FULL_SCREEN) && !contains(done, FULL_SCREEN_OFF)) {
+        if (!held && pol.on && asked.contains(FULL_SCREEN) && !access.containsKey("fullScreen") && !contains(done, FULL_SCREEN_OFF)) {
             if (ops.unsafeCheckOpRawNoThrow(OP_FULL_SCREEN, uid, pkg) == AppOpsManager.MODE_DEFAULT) setOp(OP_FULL_SCREEN, uid, pkg, AppOpsManager.MODE_ERRORED);
             done.put(FULL_SCREEN_OFF);
         }
         boolean exempt = ctx.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(pkg);
         boolean notifies = pm.checkPermission(NOTIFICATIONS, pkg) == PackageManager.PERMISSION_GRANTED;
-        if (Grants.battery(pol, held, asked.contains(BATTERY), notifies, exempt, contains(done, Grants.BATTERY))) {
+        if (Grants.battery(pol, held, asked.contains(BATTERY), notifies, exempt, access.containsKey("battery") || contains(done, Grants.BATTERY))) {
             try {
                 Class<?> pem = Class.forName("android.os.PowerExemptionManager");
                 pem.getMethod("addToPermanentAllowList", String.class).invoke(ctx.getSystemService(pem), pkg);
@@ -303,9 +395,10 @@ final class PermissionPolicy {
             done.put(Grants.BATTERY);
         }
         saveState(st);
-        if (applied.length() == 0 && granted.length() == 0 && specials.length() == 0 && !rejected) return;
+        if (applied.length() == 0 && granted.length() == 0 && specials.length() == 0 && !rejected) return false;
         Server.emit("permissions.reconciled", new JSONObject().put("package", pkg).put("granted", granted).put("special", specials)
                 .put("applied", applied).put("skipped", skipped));
+        return true;
     }
 
     private static boolean eligible(PackageInfo pi) {
@@ -317,8 +410,7 @@ final class PermissionPolicy {
     private static synchronized void removed(String pkg) {
         try {
             JSONObject st = state();
-            Long at = installing.get(pkg);
-            boolean keep = held(st, pkg) && at != null && SystemClock.elapsedRealtime() - at < INSTALL_WINDOW_MS;
+            boolean keep = held(st, pkg) && (heldBefore.containsKey(pkg) || installed(pkg) != null);
             st.getJSONObject("apps").remove(pkg);
             if (keep) hold(st, pkg, true);
             saveState(st);
@@ -393,14 +485,18 @@ final class PermissionPolicy {
         }
     }
 
-    static Grants.Policy parse(JSONObject p) throws Server.Failure {
+    static Grants.Policy parse(JSONObject p, boolean stored) throws Server.Failure {
         Grants.Policy pol = new Grants.Policy();
         Object v = p.opt("version");
         if (v != null && !(v instanceof String)) throw new Server.Failure("bad_params", "version must be a string");
         pol.version = v == null ? "" : (String) v;
         if (pol.version.length() > Limits.ID) throw new Server.Failure("bad_params", "version is too long");
         String mode = p.optString("mode", "all");
-        if (!mode.equals("all") && !mode.equals("off")) throw new Server.Failure("bad_params", "mode must be all or off");
+        if (stored && mode.equals("none")) {
+            pol.configured = false;
+        } else if (!mode.equals("all") && !mode.equals("off")) {
+            throw new Server.Failure("bad_params", "mode must be all or off");
+        }
         pol.on = mode.equals("all");
         if (!p.isNull("special")) {
             pol.special.clear();
@@ -435,14 +531,42 @@ final class PermissionPolicy {
                 if (!m.isEmpty()) pol.choices.put(pkg, m);
             }
         }
+        if (!p.isNull("access")) {
+            JSONObject access = p.optJSONObject("access");
+            if (access == null || access.length() > MAX_APPS) throw new Server.Failure("bad_params", "access must be an object of at most " + MAX_APPS + " packages");
+            for (Iterator<String> it = access.keys(); it.hasNext();) {
+                String pkg = it.next();
+                if (!Packages.PACKAGE.matcher(pkg).matches() || pkg.length() > Limits.ID) throw new Server.Failure("bad_params", "access must be keyed by package names");
+                JSONObject a = access.optJSONObject(pkg);
+                if (a == null) throw new Server.Failure("bad_params", "access." + pkg + " must be an object");
+                Map<String, String> m = new TreeMap<>();
+                for (Iterator<String> k = a.keys(); k.hasNext();) {
+                    String name = k.next();
+                    Object val = a.opt(name);
+                    if (name.equals("battery") && BATTERY_MODES.contains(val)) m.put(name, (String) val);
+                    else if (Grants.ACCESS.contains(name) && !name.equals("battery") && val instanceof Boolean) m.put(name, val.toString());
+                    else throw new Server.Failure("bad_params", "access." + pkg + "." + name + " is not exactAlarm, hibernation, fullScreen or allFiles (true or false) or battery");
+                }
+                if (!m.isEmpty()) pol.access.put(pkg, m);
+            }
+        }
         return pol;
     }
 
     static JSONObject json(Grants.Policy pol) throws Exception {
         JSONObject apps = new JSONObject();
         for (Map.Entry<String, Map<String, String>> e : pol.choices.entrySet()) apps.put(e.getKey(), new JSONObject(e.getValue()));
-        return new JSONObject().put("version", pol.version).put("mode", pol.on ? "all" : "off").put("special", new JSONArray(pol.special))
-                .put("exclude", new JSONArray(pol.exclude)).put("apps", apps);
+        JSONObject access = new JSONObject();
+        for (Map.Entry<String, Map<String, String>> e : pol.access.entrySet()) {
+            JSONObject a = new JSONObject();
+            for (Map.Entry<String, String> v : e.getValue().entrySet()) {
+                a.put(v.getKey(), v.getKey().equals("battery") ? v.getValue() : (Object) Boolean.valueOf(v.getValue()));
+            }
+            access.put(e.getKey(), a);
+        }
+        String mode = !pol.configured ? "none" : pol.on ? "all" : "off";
+        return new JSONObject().put("version", pol.version).put("mode", mode).put("special", new JSONArray(pol.special))
+                .put("exclude", new JSONArray(pol.exclude)).put("apps", apps).put("access", access);
     }
 
     private static File dir() {
@@ -451,12 +575,12 @@ final class PermissionPolicy {
 
     private static Grants.Policy load() {
         File f = new File(dir(), "policy.json");
-        if (!f.exists()) return new Grants.Policy();
+        if (!f.exists()) return Grants.Policy.unconfigured();
         try {
-            return parse(new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)));
+            return parse(new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)), true);
         } catch (Exception e) {
             Log.w(App.TAG, "permissions: policy: " + e);
-            return new Grants.Policy();
+            return Grants.Policy.unconfigured();
         }
     }
 
