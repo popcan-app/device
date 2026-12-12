@@ -660,21 +660,29 @@ public class MainActivity extends Activity {
     }
 
     private void dump(String id) {
-        String set = "ok";
-        int now = -1;
-        try {
-            android.system.Os.prctl(4, 2, 0, 0, 0);
-        } catch (android.system.ErrnoException e) {
-            set = android.system.OsConstants.errnoName(e.errno);
-        }
-        try {
-            now = android.system.Os.prctl(3, 0, 0, 0, 0);
-        } catch (android.system.ErrnoException e) {
-        }
-        log("dump " + id + " set2=" + set + " dumpable=" + now);
-        log("dump " + id + " pid=" + android.os.Process.myPid());
-        android.os.Process.sendSignal(android.os.Process.myPid(), 35);
-        root.postDelayed(() -> log("dump " + id + " alive pid=" + android.os.Process.myPid()), 5000);
+        new Thread(() -> {
+            try {
+                String level = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/sys/fs/suid_dumpable"))).trim();
+                java.io.File dir = new java.io.File(getFilesDir(), "dump");
+                dir.mkdirs();
+                java.io.File bin = new java.io.File(dir, "toybox");
+                java.nio.file.Files.copy(java.nio.file.Paths.get("/system/bin/toybox"), bin.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                android.system.Os.chmod(bin.getPath(), 0100);
+                Process p = new ProcessBuilder(bin.getPath(), "cat").start();
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("pid=(\\d+)").matcher(p.toString());
+                if (!m.find()) throw new IllegalStateException("no pid in " + p);
+                int pid = Integer.parseInt(m.group(1));
+                SystemClock.sleep(500);
+                boolean hidden = !new java.io.File("/proc/" + pid).exists();
+                android.os.Process.sendSignal(pid, 35);
+                SystemClock.sleep(2000);
+                p.getOutputStream().close();
+                int exit = p.waitFor();
+                log("dump " + id + " suid_dumpable=" + level + " hidden=" + hidden + " exit=" + exit);
+            } catch (Exception e) {
+                log("dump " + id + " error " + e);
+            }
+        }).start();
     }
 
     private void block(String id, int seconds) {

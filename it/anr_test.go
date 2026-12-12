@@ -16,15 +16,17 @@ func TestDumpableRestore(t *testing.T) {
 	since := time.Now().UnixMilli() - 1000
 	id := probe(t, 0, url.Values{"dump": {""}})
 	prefix := "PROBE dump " + id + " "
-	if set := probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix+"set2=") }, 30*time.Second); !strings.HasPrefix(set, prefix+"set2=ok ") {
-		t.Fatalf("prctl(PR_SET_DUMPABLE, 2) in an app: %q, want set2=ok", set)
+	got := strings.TrimPrefix(probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix) }, 60*time.Second), prefix)
+	if !strings.HasPrefix(got, "suid_dumpable=") {
+		t.Fatalf("probe: %q", got)
 	}
-	started := strings.TrimPrefix(probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix+"pid=") }, 30*time.Second), prefix)
-	alive := probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix+"alive ") }, 30*time.Second)
-	if want := prefix + "alive " + started; alive != want {
-		t.Fatalf("got %q, want %q", alive, want)
+	if !strings.HasPrefix(got, "suid_dumpable=2 ") {
+		t.Skipf("host fs.suid_dumpable is not 2, nothing starts at dumpable 2: %q", got)
 	}
 	noDumpableAbort(t, since)
+	if want := "suid_dumpable=2 hidden=true exit=0"; got != want {
+		t.Fatalf("native dump of a process at dumpable 2: %q, want %q", got, want)
+	}
 }
 
 func TestANRKeepsSystemServer(t *testing.T) {
