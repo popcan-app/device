@@ -456,3 +456,12 @@ Popcan's server replaces a crop of the screen an agent saves with the original p
 - **Offsets, not formats.** Cache formats put a header before the picture (Chromium's simple cache its key, some HTTP caches their own header); searching for the signature in the first 8 KiB covers them without code per library.
 - **Incremental by `since`.** Files older than the client's last listing are listed with their size and time only, so a repeated listing costs a directory walk and no reads; the client keeps the index. The walk stops at 20000 entries and lists the newest 5000 at most.
 - **Not verified on a booted image yet.** The helper's walk and reads are covered by host tests; the system app's routing of the two methods runs only in the image.
+
+## 74. An install grants runtime permissions only, never development ones (2026-12-12)
+
+Installs set PackageInstaller's `INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS`. Android grants with it every requested permission that is runtime *or development*, skipping only system- and policy-fixed ones, so any uploaded app that asked for `WRITE_SECURE_SETTINGS`, `READ_LOGS`, `DUMP`, `PACKAGE_USAGE_STATS`, `SYSTEM_ALERT_WINDOW`, `CHANGE_CONFIGURATION` or `SET_DEBUG_APP` got it, and with `WRITE_SECURE_SETTINGS` could change the settings Popcan relies on.
+
+- **The flag is gone.** With `grant` the session lists the permissions to grant with `SessionParams.setPermissionState(GRANTED)` (API 34), so they are granted when the package is committed, before the app can start. The list is the requested permissions whose protection is `dangerous` and carries neither the `development` nor the `appop` flag. `INSTALL_ALL_WHITELIST_RESTRICTED_PERMISSIONS` stays, so SMS, call log and background location are allowlisted and granted.
+- **Same filter everywhere.** `apps.permissions` and the one-time grant to user system packages after their first boot use the same check.
+- **Permissions an app defines itself** are not known before the commit and are not granted. Signature override's own reconciliation stays as it was (DECISIONS 32); it no longer has an install flag to undo.
+- The integration suite's probe requests `WRITE_SECURE_SETTINGS`, `READ_LOGS` and `SYSTEM_ALERT_WINDOW` next to camera, background location and SMS, and checks as the app that only the last three are held.

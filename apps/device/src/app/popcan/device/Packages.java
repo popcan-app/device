@@ -197,7 +197,6 @@ final class Packages {
                     return;
                 }
                 Network.packagesChanged();
-                if (o.grant && optional("INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS") == 0) grantAll(pkg);
                 JSONObject done = new JSONObject().put("id", id).put("package", pkg).put("format", plan.format)
                         .put("versionCode", plan.base.versionCode).put("splits", splitNames(plan.chosen));
                 if (plan.info.versionName != null) done.put("versionName", plan.info.versionName);
@@ -235,7 +234,10 @@ final class Packages {
         sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         sp.setSize(plan.bytes());
         int flags = optional("INSTALL_ALLOW_TEST");
-        if (o.grant) flags |= optional("INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS") | optional("INSTALL_ALL_WHITELIST_RESTRICTED_PERMISSIONS");
+        if (o.grant) {
+            flags |= optional("INSTALL_ALL_WHITELIST_RESTRICTED_PERMISSIONS");
+            for (String perm : runtime(plan.info)) sp.setPermissionState(perm, PackageInstaller.SessionParams.PERMISSION_STATE_GRANTED);
+        }
         if (o.downgrade) flags |= hidden("INSTALL_REQUEST_DOWNGRADE");
         java.lang.reflect.Field installFlags = PackageInstaller.SessionParams.class.getField("installFlags");
         installFlags.setInt(sp, installFlags.getInt(sp) | flags);
@@ -290,17 +292,34 @@ final class Packages {
         }
     }
 
+    static List<String> runtime(PackageInfo pi) {
+        List<String> out = new ArrayList<>();
+        if (pi == null || pi.requestedPermissions == null) return out;
+        for (String perm : pi.requestedPermissions) {
+            if (runtime(ctx.getPackageManager(), perm)) out.add(perm);
+        }
+        return out;
+    }
+
+    static boolean runtime(PackageManager pm, String perm) {
+        try {
+            android.content.pm.PermissionInfo info = pm.getPermissionInfo(perm, 0);
+            int odd = android.content.pm.PermissionInfo.PROTECTION_FLAG_DEVELOPMENT | android.content.pm.PermissionInfo.PROTECTION_FLAG_APPOP;
+            return info.getProtection() == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS && (info.getProtectionFlags() & odd) == 0;
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return false;
+        }
+    }
+
     static void grantAll(String pkg) {
         PackageManager pm = ctx.getPackageManager();
         try {
             PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS));
-            if (pi.requestedPermissions == null) return;
             java.lang.reflect.Method grant = PackageManager.class.getMethod("grantRuntimePermission", String.class, String.class, android.os.UserHandle.class);
-            for (String perm : pi.requestedPermissions) {
+            for (String perm : runtime(pi)) {
                 try {
-                    if ((pm.getPermissionInfo(perm, 0).getProtection()) != android.content.pm.PermissionInfo.PROTECTION_DANGEROUS) continue;
                     grant.invoke(pm, pkg, perm, android.os.Process.myUserHandle());
-                } catch (PackageManager.NameNotFoundException | ReflectiveOperationException | RuntimeException e) {
+                } catch (ReflectiveOperationException | RuntimeException e) {
                     Log.d(App.TAG, "grant " + perm + ": " + e);
                 }
             }

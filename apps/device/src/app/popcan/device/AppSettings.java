@@ -125,7 +125,7 @@ final class AppSettings {
         for (String[] g : GROUPS) {
             Group group = new Group(g[0]);
             for (int i = 1; i < g.length; i++) {
-                if (!asked.contains(g[i]) || !runtime(pm, g[i])) continue;
+                if (!asked.contains(g[i]) || !Packages.runtime(pm, g[i])) continue;
                 if (g[i].equals(BACKGROUND_LOCATION)) group.background = g[i];
                 else group.foreground.add(g[i]);
             }
@@ -133,14 +133,6 @@ final class AppSettings {
             else out.add(group);
         }
         return out;
-    }
-
-    private static boolean runtime(PackageManager pm, String perm) {
-        try {
-            return pm.getPermissionInfo(perm, 0).getProtection() == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS;
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
-        }
     }
 
     private static int flagsOf(PackageManager pm, String perm, String pkg) throws Exception {

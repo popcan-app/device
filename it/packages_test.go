@@ -49,6 +49,27 @@ func TestInstallBundles(t *testing.T) {
 	}
 }
 
+func TestInstallGrants(t *testing.T) {
+	phase(t, "")
+	got := probePerms(t, "WRITE_SECURE_SETTINGS", "READ_LOGS", "SYSTEM_ALERT_WINDOW", "FAKE_PACKAGE_SIGNATURE", "CAMERA", "ACCESS_BACKGROUND_LOCATION", "READ_SMS")
+	for _, c := range []struct {
+		perm string
+		want bool
+	}{
+		{"WRITE_SECURE_SETTINGS", false},
+		{"READ_LOGS", false},
+		{"SYSTEM_ALERT_WINDOW", false},
+		{"FAKE_PACKAGE_SIGNATURE", false},
+		{"CAMERA", true},
+		{"ACCESS_BACKGROUND_LOCATION", true},
+		{"READ_SMS", true},
+	} {
+		if got[c.perm] != c.want {
+			t.Errorf("%s granted %v, want %v", c.perm, got[c.perm], c.want)
+		}
+	}
+}
+
 func fakeCertSHA(t *testing.T) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(assets, "probe-strings.xml"))

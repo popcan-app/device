@@ -72,7 +72,7 @@ func TestAppsPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if level(p, "camera") != proto.PermissionUse || level(p, "location") != proto.PermissionAllow || level(p, "mic") != proto.PermissionUse ||
-		level(p, "contacts") != proto.PermissionAllow || !slices.Contains(p.NotRequested, "sms") {
+		level(p, "contacts") != proto.PermissionAllow || level(p, "sms") != proto.PermissionAllow || !slices.Contains(p.NotRequested, "calendar") {
 		t.Fatalf("granted probe: %+v", p)
 	}
 	t.Cleanup(func() {
@@ -108,7 +108,7 @@ func TestAppsPermissions(t *testing.T) {
 	}{
 		{proto.AppPermissionSet{Package: probePkg, Group: "camera", Level: proto.PermissionAllow}, proto.CodeBadParams},
 		{proto.AppPermissionSet{Package: probePkg, Group: "body", Level: proto.PermissionAllow}, proto.CodeBadParams},
-		{proto.AppPermissionSet{Package: probePkg, Group: "sms", Level: proto.PermissionAllow}, proto.CodeNotFound},
+		{proto.AppPermissionSet{Package: probePkg, Group: "calendar", Level: proto.PermissionAllow}, proto.CodeNotFound},
 		{proto.AppPermissionSet{Package: proto.SystemApp, Group: "contacts", Level: proto.PermissionDeny}, proto.CodeRejected},
 	} {
 		if _, err := dev.AppsPermissionsSet(ctx, c.set); !proto.IsCode(err, c.code) {
