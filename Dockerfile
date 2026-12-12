@@ -230,15 +230,17 @@ RUN set -eux; \
 COPY apps/device/ /w/app/
 COPY apps/build.sh /w/
 RUN set -eux; mkdir /w/test-classes; \
-    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/src/app/popcan/device/Pointers.java /w/app/src/app/popcan/device/Pcm.java /w/app/src/app/popcan/device/Levels.java /w/app/src/app/popcan/device/NetChoice.java /w/app/src/app/popcan/device/FrameSize.java \
+    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/src/app/popcan/device/Pointers.java /w/app/src/app/popcan/device/Pcm.java /w/app/src/app/popcan/device/Levels.java /w/app/src/app/popcan/device/NetChoice.java /w/app/src/app/popcan/device/FrameSize.java /w/app/src/app/popcan/device/Grants.java \
       /w/app/test/app/popcan/device/SplitsTest.java /w/app/test/app/popcan/device/PointersTest.java /w/app/test/app/popcan/device/PcmTest.java \
-      /w/app/test/app/popcan/device/LevelsTest.java /w/app/test/app/popcan/device/NetChoiceTest.java /w/app/test/app/popcan/device/FrameSizeTest.java; \
+      /w/app/test/app/popcan/device/LevelsTest.java /w/app/test/app/popcan/device/NetChoiceTest.java /w/app/test/app/popcan/device/FrameSizeTest.java \
+      /w/app/test/app/popcan/device/GrantsTest.java; \
     java -cp /w/test-classes app.popcan.device.SplitsTest; \
     java -cp /w/test-classes app.popcan.device.PointersTest; \
     java -cp /w/test-classes app.popcan.device.PcmTest; \
     java -cp /w/test-classes app.popcan.device.LevelsTest; \
     java -cp /w/test-classes app.popcan.device.NetChoiceTest; \
     java -cp /w/test-classes app.popcan.device.FrameSizeTest; \
+    java -cp /w/test-classes app.popcan.device.GrantsTest; \
     rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \
     [ "$(aapt2 dump packagename /out/device.apk)" = app.popcan.device ]; \

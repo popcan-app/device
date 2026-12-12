@@ -25,31 +25,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class AppSettings {
-    static final String BACKGROUND_LOCATION = "android.permission.ACCESS_BACKGROUND_LOCATION";
-    static final String[][] GROUPS = {
-        {"contacts", "android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS", "android.permission.GET_ACCOUNTS"},
-        {"phone", "android.permission.READ_PHONE_STATE", "android.permission.READ_PHONE_NUMBERS", "android.permission.CALL_PHONE",
-            "android.permission.ANSWER_PHONE_CALLS", "com.android.voicemail.permission.ADD_VOICEMAIL", "android.permission.USE_SIP",
-            "android.permission.ACCEPT_HANDOVER", "android.permission.READ_CALL_LOG", "android.permission.WRITE_CALL_LOG",
-            "android.permission.PROCESS_OUTGOING_CALLS"},
-        {"sms", "android.permission.SEND_SMS", "android.permission.RECEIVE_SMS", "android.permission.READ_SMS",
-            "android.permission.RECEIVE_WAP_PUSH", "android.permission.RECEIVE_MMS", "android.permission.READ_CELL_BROADCASTS"},
-        {"calendar", "android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"},
-        {"camera", "android.permission.CAMERA"},
-        {"mic", "android.permission.RECORD_AUDIO"},
-        {"location", "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", BACKGROUND_LOCATION},
-        {"files", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_IMAGES",
-            "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
-            "android.permission.ACCESS_MEDIA_LOCATION"},
-        {"notifications", "android.permission.POST_NOTIFICATIONS"},
-        {"nearby", "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_ADVERTISE",
-            "android.permission.NEARBY_WIFI_DEVICES", "android.permission.UWB_RANGING", "android.permission.RANGING"},
-    };
+    static final String BACKGROUND_LOCATION = Grants.BACKGROUND_LOCATION;
+    static final String[][] GROUPS = Grants.GROUPS;
     private static final Set<String> LEVELS = Set.of(Levels.ALLOW, Levels.USE, Levels.ASK, Levels.DENY);
+    private static final String DEFAULT = "default";
     static final Set<String> CORE = Set.of("android", "com.android.systemui", "com.android.shell", "com.android.permissioncontroller",
             "com.android.webview", "com.android.networkstack", "com.android.networkstack.tethering", "com.android.packageinstaller",
             "com.android.inputdevices", "com.android.externalstorage", "com.android.server.telecom", "com.android.location.fused",
@@ -57,7 +41,10 @@ final class AppSettings {
     private static final String OP_RUN_ANY = "android:run_any_in_background";
     private static final String OP_OVERLAY = "android:system_alert_window";
     private static final String OP_INSTALL = "android:request_install_packages";
+    private static final String OP_ALL_FILES = "android:manage_external_storage";
     private static final String OVERLAY = "android.permission.SYSTEM_ALERT_WINDOW";
+    private static final String ALL_FILES = "android.permission.MANAGE_EXTERNAL_STORAGE";
+    private static final String USE_EXACT_ALARM = "android.permission.USE_EXACT_ALARM";
     private static final String INSTALL = "android.permission.REQUEST_INSTALL_PACKAGES";
     private static final int MAX_SIZES = 1000;
 
@@ -66,6 +53,7 @@ final class AppSettings {
     static void features(JSONArray f) {
         f.put("appPermissions").put("appEnabled").put("appSizes").put("appAccess").put("packageExport").put("packageSigners")
                 .put("imeSuppress").put("deviceStorage").put("appColors");
+        PermissionPolicy.features(f);
     }
 
     static Server.Handler handler(App app, String method) {
@@ -88,6 +76,10 @@ final class AppSettings {
                 return Ime::suppress;
             case "device.storage":
                 return p -> storage();
+            case "permissions.policy.get":
+                return PermissionPolicy::get;
+            case "permissions.policy.set":
+                return PermissionPolicy::set;
             default:
                 return null;
         }
@@ -125,7 +117,7 @@ final class AppSettings {
         for (String[] g : GROUPS) {
             Group group = new Group(g[0]);
             for (int i = 1; i < g.length; i++) {
-                if (!asked.contains(g[i]) || !runtime(pm, g[i])) continue;
+                if (!asked.contains(g[i]) || !Packages.runtime(pm, g[i])) continue;
                 if (g[i].equals(BACKGROUND_LOCATION)) group.background = g[i];
                 else group.foreground.add(g[i]);
             }
@@ -133,14 +125,6 @@ final class AppSettings {
             else out.add(group);
         }
         return out;
-    }
-
-    private static boolean runtime(PackageManager pm, String perm) {
-        try {
-            return pm.getPermissionInfo(perm, 0).getProtection() == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS;
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
-        }
     }
 
     private static int flagsOf(PackageManager pm, String perm, String pkg) throws Exception {
@@ -170,6 +154,11 @@ final class AppSettings {
         String level = Levels.level(g.name, g.background != null, granted, background, oneTime, userFixed);
         JSONObject o = new JSONObject().put("group", g.name).put("level", level).put("levels", new JSONArray(levels(g)));
         if (fixed) o.put("fixed", true);
+        List<String> all = new ArrayList<>(g.foreground);
+        if (g.background != null) all.add(g.background);
+        String origin = PermissionPolicy.origin(pkg, g.name, all, granted || background);
+        if (origin != null) o.put("origin", origin);
+        if (PermissionPolicy.refused(pkg, g.name, all)) o.put("refused", true);
         return o;
     }
 
@@ -184,10 +173,30 @@ final class AppSettings {
         String pkg = target(c, p);
         String name = Limits.id(p, "group");
         String lv = Limits.id(p, "level");
-        if (!LEVELS.contains(lv)) throw new Server.Failure("bad_params", "level must be allow, use, ask or deny");
-        if (Arrays.stream(GROUPS).noneMatch(g -> g[0].equals(name))) throw new Server.Failure("bad_params", "unknown group " + name);
-        Group g = null;
-        for (Group x : requested(c, pkg, new ArrayList<>())) if (x.name.equals(name)) g = x;
+        if (!LEVELS.contains(lv) && !lv.equals(DEFAULT)) throw new Server.Failure("bad_params", "level must be allow, use, ask, deny or default");
+        if (!Grants.known(name)) throw new Server.Failure("bad_params", "unknown group " + name);
+        if (lv.equals(DEFAULT)) {
+            if (group(c, pkg, name) == null) throw new Server.Failure("not_found", pkg + " doesn't request " + name);
+            PermissionPolicy.forget(pkg, name);
+            return permissions(c, pkg);
+        }
+        apply(c, pkg, name, lv);
+        PermissionPolicy.choose(pkg, name, lv);
+        return permissions(c, pkg);
+    }
+
+    private static Group group(Context c, String pkg, String name) throws Exception {
+        for (Group x : requested(c, pkg, new ArrayList<>())) if (x.name.equals(name)) return x;
+        return null;
+    }
+
+    static String currentLevel(Context c, String pkg, String name) throws Exception {
+        Group g = group(c, pkg, name);
+        return g == null ? null : level(c, pkg, g).getString("level");
+    }
+
+    static void apply(Context c, String pkg, String name, String lv) throws Exception {
+        Group g = group(c, pkg, name);
         if (g == null) throw new Server.Failure("not_found", pkg + " doesn't request " + name);
         if (!levels(g).contains(lv)) throw new Server.Failure("bad_params", name + " has no level " + lv + " for " + pkg);
         if (level(c, pkg, g).optBoolean("fixed")) throw new Server.Failure("rejected", name + " is fixed by policy or the system");
@@ -217,7 +226,6 @@ final class AppSettings {
         }
         String now = level(c, pkg, g).getString("level");
         if (!now.equals(lv)) throw new Server.Failure("rejected", name + " of " + pkg + " stays " + now);
-        return permissions(c, pkg);
     }
 
     private static void allow(PackageManager pm, Method grant, String pkg, String perm, UserHandle user) {
@@ -358,8 +366,22 @@ final class AppSettings {
             throw new Server.Failure("not_found", pkg + " is not installed");
         }
         Collections.sort(verified);
+        AppOpsManager ops = c.getSystemService(AppOpsManager.class);
+        int alarm = ops.unsafeCheckOpRawNoThrow(PermissionPolicy.OP_EXACT_ALARM, uid, pkg);
+        boolean alarmRequested = requests(c, pkg, PermissionPolicy.EXACT_ALARM);
+        boolean exact = requests(c, pkg, USE_EXACT_ALARM) || alarm == AppOpsManager.MODE_ALLOWED
+                || (alarm == AppOpsManager.MODE_DEFAULT && alarmRequested && targetSdk(c, pkg) < 33);
         return o.put("openLinks", links).put("verifiedDomains", new JSONArray(verified))
-                .put("overlayRequested", requests(c, pkg, OVERLAY)).put("installUnknownRequested", requests(c, pkg, INSTALL));
+                .put("overlayRequested", requests(c, pkg, OVERLAY)).put("installUnknownRequested", requests(c, pkg, INSTALL))
+                .put("exactAlarm", exact).put("exactAlarmRequested", alarmRequested)
+                .put("hibernation", ops.unsafeCheckOpRawNoThrow(PermissionPolicy.OP_HIBERNATION, uid, pkg) != AppOpsManager.MODE_IGNORED)
+                .put("fullScreen", opAllowed(c, PermissionPolicy.OP_FULL_SCREEN, PermissionPolicy.FULL_SCREEN, uid, pkg))
+                .put("fullScreenRequested", requests(c, pkg, PermissionPolicy.FULL_SCREEN))
+                .put("allFiles", opAllowed(c, OP_ALL_FILES, ALL_FILES, uid, pkg)).put("allFilesRequested", requests(c, pkg, ALL_FILES));
+    }
+
+    private static int targetSdk(Context c, String pkg) throws Exception {
+        return c.getPackageManager().getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0)).targetSdkVersion;
     }
 
     static JSONObject setAccess(Context c, JSONObject p) throws Exception {
@@ -373,7 +395,11 @@ final class AppSettings {
             }
         }
         Boolean data = bool(p, "backgroundData"), overlay = bool(p, "overlay"), install = bool(p, "installUnknown"), links = bool(p, "openLinks");
+        Boolean exact = bool(p, "exactAlarm"), hibernation = bool(p, "hibernation"), full = bool(p, "fullScreen"), files = bool(p, "allFiles");
         if (overlay != null && !requests(c, pkg, OVERLAY)) throw new Server.Failure("rejected", pkg + " doesn't request SYSTEM_ALERT_WINDOW");
+        if (exact != null && !requests(c, pkg, PermissionPolicy.EXACT_ALARM)) throw new Server.Failure("rejected", pkg + " doesn't request SCHEDULE_EXACT_ALARM");
+        if (full != null && !requests(c, pkg, PermissionPolicy.FULL_SCREEN)) throw new Server.Failure("rejected", pkg + " doesn't request USE_FULL_SCREEN_INTENT");
+        if (files != null && !requests(c, pkg, ALL_FILES)) throw new Server.Failure("rejected", pkg + " doesn't request MANAGE_EXTERNAL_STORAGE");
         if (install != null && !requests(c, pkg, INSTALL)) throw new Server.Failure("rejected", pkg + " doesn't request REQUEST_INSTALL_PACKAGES");
         if (data != null) {
             Object npm = policy(c);
@@ -385,21 +411,78 @@ final class AppSettings {
             DomainVerificationManager dvm = c.getSystemService(DomainVerificationManager.class);
             call(DomainVerificationManager.class.getMethod("setDomainVerificationLinkHandlingAllowed", String.class, boolean.class), dvm, pkg, links);
         }
-        if (battery != null) {
-            Class<?> pem = Class.forName("android.os.PowerExemptionManager");
-            Object m = c.getSystemService(pem);
-            try {
-                call(pem.getMethod(battery.equals("unrestricted") ? "addToPermanentAllowList" : "removeFromPermanentAllowList", String.class), m, pkg);
-            } catch (Server.Failure f) {
-                throw new Server.Failure("rejected", pkg + " stays unrestricted: the system keeps it on its allowlist");
-            }
-            setOp(c, OP_RUN_ANY, uid, pkg, battery.equals("restricted") ? AppOpsManager.MODE_IGNORED : AppOpsManager.MODE_ALLOWED);
-        }
+        Map<String, String> chosen = new TreeMap<>();
+        if (exact != null) chosen.put("exactAlarm", exact.toString());
+        if (hibernation != null) chosen.put("hibernation", hibernation.toString());
+        if (full != null) chosen.put("fullScreen", full.toString());
+        if (files != null) chosen.put("allFiles", files.toString());
+        if (battery != null) chosen.put("battery", battery);
+        for (Map.Entry<String, String> e : chosen.entrySet()) applyAccess(c, pkg, e.getKey(), e.getValue());
         JSONObject now = access(c, pkg);
-        if (battery != null && !battery.equals(now.getString("battery"))) {
+        boolean stays = battery != null && !battery.equals(now.getString("battery"));
+        if (stays) chosen.remove("battery");
+        if (!chosen.isEmpty()) PermissionPolicy.chooseAccess(pkg, chosen);
+        if (stays) {
             throw new Server.Failure("rejected", pkg + " stays " + now.getString("battery") + ": the system keeps it on its allowlist");
         }
         return now;
+    }
+
+    static boolean accessRequested(Context c, String pkg, String name) throws Exception {
+        switch (name) {
+            case "exactAlarm":
+                return requests(c, pkg, PermissionPolicy.EXACT_ALARM);
+            case "fullScreen":
+                return requests(c, pkg, PermissionPolicy.FULL_SCREEN);
+            case "allFiles":
+                return requests(c, pkg, ALL_FILES);
+            default:
+                return true;
+        }
+    }
+
+    private static String accessOp(String name) {
+        switch (name) {
+            case "exactAlarm":
+                return PermissionPolicy.OP_EXACT_ALARM;
+            case "fullScreen":
+                return PermissionPolicy.OP_FULL_SCREEN;
+            case "allFiles":
+                return OP_ALL_FILES;
+            default:
+                return PermissionPolicy.OP_HIBERNATION;
+        }
+    }
+
+    static boolean accessIs(Context c, String pkg, String name, String value) throws Exception {
+        int uid = uid(c, pkg);
+        if (name.equals("battery")) return value.equals(access(c, pkg).getString("battery"));
+        int mode = c.getSystemService(AppOpsManager.class).unsafeCheckOpRawNoThrow(accessOp(name), uid, pkg);
+        boolean on = value.equals("true");
+        if (name.equals("hibernation")) return on == (mode != AppOpsManager.MODE_IGNORED);
+        return mode == (on ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
+    }
+
+    static void applyAccess(Context c, String pkg, String name, String value) throws Exception {
+        int uid = uid(c, pkg);
+        boolean on = value.equals("true");
+        switch (name) {
+            case "battery":
+                Class<?> pem = Class.forName("android.os.PowerExemptionManager");
+                Object m = c.getSystemService(pem);
+                try {
+                    call(pem.getMethod(value.equals("unrestricted") ? "addToPermanentAllowList" : "removeFromPermanentAllowList", String.class), m, pkg);
+                } catch (Server.Failure f) {
+                    throw new Server.Failure("rejected", pkg + " stays unrestricted: the system keeps it on its allowlist");
+                }
+                setOp(c, OP_RUN_ANY, uid, pkg, value.equals("restricted") ? AppOpsManager.MODE_IGNORED : AppOpsManager.MODE_ALLOWED);
+                return;
+            case "hibernation":
+                setOp(c, accessOp(name), uid, pkg, on ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED);
+                return;
+            default:
+                setOp(c, accessOp(name), uid, pkg, on ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
+        }
     }
 
     private static Object call(Method m, Object target, Object... args) throws Exception {

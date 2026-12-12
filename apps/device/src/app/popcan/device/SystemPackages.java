@@ -51,6 +51,19 @@ final class SystemPackages {
         return new File(ctx.getFilesDir(), "system-packages");
     }
 
+    static boolean user(String pkg) {
+        try {
+            JSONArray list = read().getJSONArray("packages");
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject e = list.getJSONObject(i);
+                if (pkg.equals(e.optString("package")) && e.optString("state").equals("active")) return true;
+            }
+        } catch (IOException | org.json.JSONException e) {
+            Log.w(App.TAG, "system packages: " + e);
+        }
+        return false;
+    }
+
     static void refuse(Bundles.Plan plan) {
         String pkg = plan.base.pkg;
         if (pkg.equals("android")) plan.problem("blocked", "android is the framework");
@@ -64,6 +77,7 @@ final class SystemPackages {
 
     static synchronized JSONObject stage(Bundles.Plan plan, boolean grant) throws Bundles.Fail, IOException, org.json.JSONException {
         String pkg = plan.base.pkg;
+        PermissionPolicy.hold(pkg, !grant);
         JSONObject state = read();
         JSONArray list = state.getJSONArray("packages");
         int kept = 0;
@@ -239,7 +253,7 @@ final class SystemPackages {
                 }
                 JSONObject m = meta.optJSONObject(id);
                 if (e.getString("state").equals("active") && m != null && m.optBoolean("grant") && !m.optBoolean("granted")) {
-                    Packages.grantAll(e.getString("package"));
+                    PermissionPolicy.reconcile(e.getString("package"));
                     m.put("granted", true);
                     changed = true;
                 }

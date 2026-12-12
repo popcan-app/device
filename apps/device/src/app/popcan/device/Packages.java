@@ -167,7 +167,7 @@ final class Packages {
     private static void run(String id, List<Uploads.Upload> ups, Options o) {
         long start = SystemClock.elapsedRealtime();
         String pkg = null, shared = null;
-        boolean drop = false;
+        boolean drop = false, holding = false;
         try {
             progress(id, "inspecting", -1, -1);
             try (Bundles.Plan plan = Bundles.inspect(ctx, ups, o.all)) {
@@ -190,14 +190,17 @@ final class Packages {
                 }
                 shared = plan.info.sharedUserId;
                 Network.joining(pkg, shared, true);
-                Intent r = commit(id, plan, o);
+                List<String> grants = PermissionPolicy.atInstall(plan.info, o.grant);
+                holding = true;
+                Intent r = commit(id, plan, o, grants);
                 int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
                 if (status != PackageInstaller.STATUS_SUCCESS) {
                     failed(id, pkg, code(status, r.getIntExtra(LEGACY_STATUS, 0)), message(r), false);
                     return;
                 }
                 Network.packagesChanged();
-                if (o.grant && optional("INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS") == 0) grantAll(pkg);
+                holding = false;
+                PermissionPolicy.installed(pkg, grants);
                 JSONObject done = new JSONObject().put("id", id).put("package", pkg).put("format", plan.format)
                         .put("versionCode", plan.base.versionCode).put("splits", splitNames(plan.chosen));
                 if (plan.info.versionName != null) done.put("versionName", plan.info.versionName);
@@ -221,12 +224,13 @@ final class Packages {
             Log.w(App.TAG, "install " + id, e);
             failed(id, pkg, "internal", String.valueOf(e), false);
         } finally {
+            if (holding) PermissionPolicy.installFailed(pkg);
             Network.joining(pkg, shared, false);
             Uploads.release(ups, drop);
         }
     }
 
-    private static Intent commit(String id, Bundles.Plan plan, Options o) throws Exception {
+    private static Intent commit(String id, Bundles.Plan plan, Options o, List<String> grants) throws Exception {
         PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         sp.setAppPackageName(plan.base.pkg);
@@ -235,7 +239,10 @@ final class Packages {
         sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         sp.setSize(plan.bytes());
         int flags = optional("INSTALL_ALLOW_TEST");
-        if (o.grant) flags |= optional("INSTALL_GRANT_ALL_REQUESTED_PERMISSIONS") | optional("INSTALL_ALL_WHITELIST_RESTRICTED_PERMISSIONS");
+        if (o.grant) {
+            flags |= optional("INSTALL_ALL_WHITELIST_RESTRICTED_PERMISSIONS");
+            for (String perm : grants) sp.setPermissionState(perm, PackageInstaller.SessionParams.PERMISSION_STATE_GRANTED);
+        }
         if (o.downgrade) flags |= hidden("INSTALL_REQUEST_DOWNGRADE");
         java.lang.reflect.Field installFlags = PackageInstaller.SessionParams.class.getField("installFlags");
         installFlags.setInt(sp, installFlags.getInt(sp) | flags);
@@ -290,22 +297,22 @@ final class Packages {
         }
     }
 
-    static void grantAll(String pkg) {
-        PackageManager pm = ctx.getPackageManager();
+    static List<String> runtime(PackageInfo pi) {
+        List<String> out = new ArrayList<>();
+        if (pi == null || pi.requestedPermissions == null) return out;
+        for (String perm : pi.requestedPermissions) {
+            if (runtime(ctx.getPackageManager(), perm)) out.add(perm);
+        }
+        return out;
+    }
+
+    static boolean runtime(PackageManager pm, String perm) {
         try {
-            PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS));
-            if (pi.requestedPermissions == null) return;
-            java.lang.reflect.Method grant = PackageManager.class.getMethod("grantRuntimePermission", String.class, String.class, android.os.UserHandle.class);
-            for (String perm : pi.requestedPermissions) {
-                try {
-                    if ((pm.getPermissionInfo(perm, 0).getProtection()) != android.content.pm.PermissionInfo.PROTECTION_DANGEROUS) continue;
-                    grant.invoke(pm, pkg, perm, android.os.Process.myUserHandle());
-                } catch (PackageManager.NameNotFoundException | ReflectiveOperationException | RuntimeException e) {
-                    Log.d(App.TAG, "grant " + perm + ": " + e);
-                }
-            }
-        } catch (PackageManager.NameNotFoundException | ReflectiveOperationException e) {
-            Log.w(App.TAG, "grant: " + e);
+            android.content.pm.PermissionInfo info = pm.getPermissionInfo(perm, 0);
+            int odd = android.content.pm.PermissionInfo.PROTECTION_FLAG_DEVELOPMENT | android.content.pm.PermissionInfo.PROTECTION_FLAG_APPOP;
+            return info.getProtection() == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS && (info.getProtectionFlags() & odd) == 0;
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return false;
         }
     }
 

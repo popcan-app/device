@@ -64,6 +64,7 @@ const (
 	FeatureGuardedBinds       = "guardedBinds"
 	FeatureAppColors          = "appColors"
 	FeatureAppImages          = "appImages"
+	FeaturePermissionPolicy   = "permissionPolicy"
 )
 
 var Features = []string{
@@ -81,6 +82,7 @@ var Features = []string{
 	FeatureImeSuppress, FeatureDeviceStorage,
 	FeaturePendingChoices, FeatureGuardedBinds, FeatureAppColors,
 	FeatureAppImages,
+	FeaturePermissionPolicy,
 }
 
 type Image struct {
