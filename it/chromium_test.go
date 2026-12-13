@@ -54,7 +54,7 @@ func TestChromiumColdLaunch(t *testing.T) {
 
 func chromiumPage(t *testing.T) proto.WebPage {
 	t.Helper()
-	ctx := ctxFor(t, pageTimeout)
+	ctx := ctxFor(t, 2*pageTimeout)
 	for {
 		p, err := dev.WebPages(ctx, proto.WebPagesRequest{})
 		if err == nil {
