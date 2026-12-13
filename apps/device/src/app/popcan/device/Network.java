@@ -50,6 +50,8 @@ final class Network {
     private static final String PRIVATE_DNS_MODE = "private_dns_mode";
     private static final int FIRST_APP_UID = 10000;
     private static final int LAST_APP_UID = 19999;
+    private static final int PER_USER_RANGE = 100000;
+    private static final int MAX_USER = 99;
     private static final int SDK_SANDBOX_OFFSET = 10000;
     private static final int MAX_ROUTES = 16;
     private static final int MAX_MITM_PORTS = 16;
@@ -58,16 +60,26 @@ final class Network {
     private static final Pattern ROUTE_ID = Pattern.compile("[a-z0-9-]{1,32}");
 
     private static final class Uid {
+        final int user;
         final List<String> packages;
         final String shared;
 
-        Uid(List<String> packages, String shared) {
+        Uid(int user, List<String> packages, String shared) {
+            this.user = user;
             this.packages = packages;
             this.shared = shared;
         }
 
         String key() {
-            return shared != null ? "shared:" + shared : packages.get(0);
+            String base = shared != null ? "shared:" + shared : packages.get(0);
+            return user == 0 ? base : user + ":" + base;
+        }
+
+        boolean ownsKey(String key) {
+            if (key().equals(key)) return true;
+            if (user == 0) return packages.contains(key);
+            String prefix = user + ":";
+            return key.startsWith(prefix) && packages.contains(key.substring(prefix.length()));
         }
     }
 
@@ -165,12 +177,34 @@ final class Network {
         prefs().edit().putString("config", c.toString()).commit();
     }
 
+    static boolean isAppUid(int uid) {
+        int user = uid / PER_USER_RANGE;
+        int appId = uid % PER_USER_RANGE;
+        return uid >= FIRST_APP_UID && user >= 0 && user <= MAX_USER && appId >= FIRST_APP_UID && appId <= LAST_APP_UID;
+    }
+
+    @SuppressWarnings("unchecked")
     private static Map<Integer, Uid> snapshot() {
         PackageManager pm = app.getPackageManager();
         Map<Integer, List<String>> pkgs = new TreeMap<>();
-        for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
-            if (ai.uid < FIRST_APP_UID || ai.uid > LAST_APP_UID) continue;
-            pkgs.computeIfAbsent(ai.uid, k -> new ArrayList<>()).add(ai.packageName);
+        for (int user : Profiles.userIds(app)) {
+            List<ApplicationInfo> list;
+            if (user == 0) {
+                list = pm.getInstalledApplications(0);
+            } else {
+                try {
+                    list = (List<ApplicationInfo>) PackageManager.class
+                            .getMethod("getInstalledApplicationsAsUser", int.class, int.class)
+                            .invoke(pm, 0, user);
+                } catch (ReflectiveOperationException e) {
+                    continue;
+                }
+            }
+            if (list == null) continue;
+            for (ApplicationInfo ai : list) {
+                if (!isAppUid(ai.uid)) continue;
+                pkgs.computeIfAbsent(ai.uid, k -> new ArrayList<>()).add(ai.packageName);
+            }
         }
         Map<Integer, Uid> m = new TreeMap<>();
         for (Map.Entry<Integer, List<String>> e : pkgs.entrySet()) {
@@ -178,7 +212,7 @@ final class Network {
             l.sort(null);
             String name = pm.getNameForUid(e.getKey());
             String shared = name != null && name.indexOf(':') > 0 ? name.substring(0, name.indexOf(':')) : null;
-            m.put(e.getKey(), new Uid(l, shared));
+            m.put(e.getKey(), new Uid(e.getKey() / PER_USER_RANGE, l, shared));
         }
         return m;
     }
@@ -223,13 +257,13 @@ final class Network {
         boolean m = defMitm;
         if (e != null && e.has("route")) route = e.optString("route", DIRECT);
         if (e != null && e.has("mitm") && !expired(e)) m = e.optBoolean("mitm", false);
-        if (base < FIRST_APP_UID || base > LAST_APP_UID || base == Process.myUid()) return new String[] {DIRECT, "false"};
+        if (!isAppUid(base) || base % PER_USER_RANGE == Process.myUid()) return new String[] {DIRECT, "false"};
         return new String[] {route, String.valueOf(m)};
     }
 
     private static boolean dnsOn(int uid, String route) {
         int base = baseUid(uid);
-        if (dnsPort == 0 || !route.equals(DIRECT) || base < FIRST_APP_UID || base > LAST_APP_UID || base == Process.myUid()) return false;
+        if (dnsPort == 0 || !route.equals(DIRECT) || !isAppUid(base) || base % PER_USER_RANGE == Process.myUid()) return false;
         JSONObject e = entry(uid);
         return e == null || !e.has("dns") || e.optBoolean("dns", true);
     }
@@ -243,7 +277,8 @@ final class Network {
     }
 
     private static int baseUid(int uid) {
-        return uid > LAST_APP_UID ? uid - SDK_SANDBOX_OFFSET : uid;
+        int appId = uid % PER_USER_RANGE;
+        return appId > LAST_APP_UID ? uid - SDK_SANDBOX_OFFSET : uid;
     }
 
     private static JSONObject entry(int uid) {
@@ -266,7 +301,7 @@ final class Network {
         members.addAll(joining.getOrDefault(u.shared, Set.of()));
         if (members.stream().noneMatch(apps::containsKey)) return own;
         List<NetChoice> choices = new ArrayList<>();
-        for (String p : members) choices.add(stored(p));
+        for (String p : members) choices.add(stored(u.user == 0 ? p : u.user + ":" + p));
         NetChoice c = NetChoice.strictest(stored(u.key()), choices, new NetChoice(defRoute, defMitm, 0, true, "always"));
         try {
             JSONObject e = new JSONObject().put("route", c.route).put("mitm", c.mitm).put("dns", c.dns).put("decrypt", c.decrypt);
@@ -294,7 +329,7 @@ final class Network {
     }
 
     private static Uid installed(String key) {
-        for (Uid u : uids.values()) if (u.key().equals(key) || u.packages.contains(key)) return u;
+        for (Uid u : uids.values()) if (u.ownsKey(key)) return u;
         return null;
     }
 
@@ -374,12 +409,13 @@ final class Network {
             throw new Server.Failure("bad_params", "durationMs must be 0 to " + MAX_WINDOW_MS);
         }
         long ms = ((Number) d).longValue();
+        int user = Apps.user(p);
         Set<Integer> targets = new java.util.TreeSet<>();
         JSONArray pk = Limits.list(p, "packages");
         for (int i = 0; i < pk.length(); i++) {
             String pkg = pk.optString(i, "");
             try {
-                targets.add(app.getPackageManager().getPackageUid(pkg, 0));
+                targets.add(Apps.packageUid(app, pkg, user));
             } catch (PackageManager.NameNotFoundException e) {
                 throw new Server.Failure("not_found", "no package " + pkg);
             }
@@ -388,7 +424,7 @@ final class Network {
         for (int i = 0; i < us.length(); i++) targets.add(us.optInt(i, -1));
         if (targets.isEmpty()) throw new Server.Failure("bad_params", "name packages or uids");
         for (int uid : targets) {
-            if (uid < FIRST_APP_UID || uid > LAST_APP_UID) throw new Server.Failure("bad_params", "uid " + uid + " is not an app uid");
+            if (!isAppUid(uid)) throw new Server.Failure("bad_params", "uid " + uid + " is not an app uid");
         }
         long until = System.currentTimeMillis() + ms;
         for (int uid : targets) {
@@ -578,10 +614,18 @@ final class Network {
         for (Map.Entry<String, JSONObject> e : apps.entrySet()) {
             JSONObject o = new JSONObject();
             String key = e.getKey();
-            if (key.startsWith("shared:")) o.put("sharedUserId", key.substring(7));
-            else o.put("package", key);
+            int keyUser = 0;
+            String bare = key;
+            int colon = key.indexOf(':');
+            if (colon > 0 && key.substring(0, colon).chars().allMatch(Character::isDigit)) {
+                keyUser = Integer.parseInt(key.substring(0, colon));
+                bare = key.substring(colon + 1);
+            }
+            if (keyUser != 0) o.put("user", keyUser);
+            if (bare.startsWith("shared:")) o.put("sharedUserId", bare.substring(7));
+            else o.put("package", bare);
             for (Map.Entry<Integer, Uid> u : uids.entrySet()) {
-                if (u.getValue().key().equals(key) || u.getValue().packages.contains(key)) {
+                if (u.getValue().ownsKey(key)) {
                     o.put("uid", u.getKey()).put("packages", new JSONArray(u.getValue().packages));
                     if (u.getValue().shared != null) o.put("sharedUserId", u.getValue().shared);
                     String[] c = choice(u.getKey());
@@ -732,12 +776,13 @@ final class Network {
         for (int i = 0; i < in.length(); i++) {
             JSONObject a = in.optJSONObject(i);
             if (a == null) throw new Server.Failure("bad_params", "apps must hold objects");
+            int user = Apps.user(a);
             int uid;
             String pkg = null;
             if (a.has("package")) {
                 pkg = Limits.id(a, "package");
                 try {
-                    uid = pm.getPackageUid(pkg, 0);
+                    uid = Apps.packageUid(app, pkg, user);
                 } catch (PackageManager.NameNotFoundException e) {
                     if (a.has("uid")) throw new Server.Failure("not_found", "no package " + pkg);
                     if (!Packages.PACKAGE.matcher(pkg).matches()) throw new Server.Failure("bad_params", "package must be a package name");
@@ -749,23 +794,26 @@ final class Network {
             } else {
                 throw new Server.Failure("bad_params", "each app needs package or uid");
             }
-            String key = pkg;
+            String key = user == 0 || pkg == null ? pkg : user + ":" + pkg;
             if (uid != 0) {
-                if (uid < FIRST_APP_UID || uid > LAST_APP_UID) throw new Server.Failure("bad_params", "uid " + uid + " is not an app uid");
+                if (!isAppUid(uid)) throw new Server.Failure("bad_params", "uid " + uid + " is not an app uid");
                 Uid u = uids.get(uid);
                 if (u == null) throw new Server.Failure("not_found", "no app with uid " + uid);
                 if (u.shared != null && !a.has("uid")) {
                     throw new Server.Failure("bad_params", "shares uid " + uid + " with " + u.packages + "; pass uid to set them together");
                 }
                 key = u.key();
-                if (u.shared != null && u.packages.stream().anyMatch(next::containsKey)) {
+                String prefix = u.user == 0 ? "" : u.user + ":";
+                List<String> scopedPkgs = new ArrayList<>(u.packages.size());
+                for (String pName : u.packages) scopedPkgs.add(prefix + pName);
+                if (u.shared != null && scopedPkgs.stream().anyMatch(next::containsKey)) {
                     JSONObject merged = effective(u);
-                    List<String> from = new ArrayList<>(u.packages);
+                    List<String> from = new ArrayList<>(scopedPkgs);
                     from.add(key);
                     for (String f : new String[] {"route", "mitm", "dns", "decrypt"}) {
                         if (from.stream().noneMatch(k -> next.containsKey(k) && next.get(k).has(f))) merged.remove(f);
                     }
-                    next.keySet().removeAll(u.packages);
+                    next.keySet().removeAll(scopedPkgs);
                     next.put(key, merged);
                 }
             }

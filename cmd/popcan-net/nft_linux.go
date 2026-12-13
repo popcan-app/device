@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"net/netip"
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/binaryutil"
@@ -145,6 +146,47 @@ var (
 
 func table() *nftables.Table {
 	return &nftables.Table{Name: tableName, Family: nftables.TableFamilyINet}
+}
+
+func applyMasquerade(oif, saddr string) error {
+	c, err := nftables.New()
+	if err != nil {
+		return err
+	}
+	t := c.AddTable(&nftables.Table{
+		Name:   "popcan",
+		Family: nftables.TableFamilyIPv4,
+	})
+	accept := nftables.ChainPolicyAccept
+	ch := c.AddChain(&nftables.Chain{
+		Name:     "postrouting",
+		Table:    t,
+		Type:     nftables.ChainTypeNAT,
+		Hooknum:  nftables.ChainHookPostrouting,
+		Priority: nftables.ChainPriorityNATSource,
+		Policy:   &accept,
+	})
+	var exprs []expr.Any
+	if saddr != "" {
+		pfx, err := netip.ParsePrefix(saddr)
+		if err != nil || !pfx.Addr().Is4() {
+			return fmt.Errorf("masquerade source %q must be an IPv4 CIDR", saddr)
+		}
+		bits := pfx.Bits()
+		var maskVal uint32
+		if bits > 0 {
+			maskVal = ^uint32(0) << (32 - bits)
+		}
+		addr4 := pfx.Masked().Addr().As4()
+		exprs = append(exprs,
+			&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 12, Len: 4},
+			&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 4, Mask: binaryutil.BigEndian.PutUint32(maskVal), Xor: make([]byte, 4)},
+			eq(addr4[:]),
+		)
+	}
+	exprs = append(exprs, load(expr.MetaKeyOIFNAME), eq(ifname(oif)), &expr.Masq{})
+	c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: exprs})
+	return c.Flush()
 }
 
 func batch(c *nftables.Conn, t *nftables.Table, rs Ruleset, progs map[string]int) error {

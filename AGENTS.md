@@ -28,7 +28,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards
 - `vendor/`: init scripts and shell services copied into `/vendor`
 - `it/`: the integration suite (`//go:build it`), driven by `scripts/it.sh` (on the machine running `make`) and `scripts/it-host.sh` (on the Docker host)
-- `scripts/go-licenses.sh`, `scripts/alpine-sources.sh`, `scripts/check-licenses.sh`: the licence texts the build puts under `/system/etc/popcan/licenses/` and the Alpine sources of the `source` target, published as `<tag>-source` (DECISIONS 70); `THIRD-PARTY-GO` lists the Go modules in the image
+- `scripts/go-licenses.sh`, `scripts/check-licenses.sh`: the licence texts the build puts under `/system/etc/popcan/licenses/`; `THIRD-PARTY-GO` lists the Go modules in the image
 - `scripts/boot.sh`: runs the image the way Popcan's Docker provider does; `check-fast.sh` and `fuzz.sh` come from `formula sync`
 
 ## Commands

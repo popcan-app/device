@@ -4,10 +4,12 @@ import android.app.AlarmManager;
 import android.app.UiModeManager;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationManager;
 import android.location.provider.ProviderProperties;
 import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -19,13 +21,18 @@ import android.os.Process;
 import android.os.ResultReceiver;
 import android.os.SystemClock;
 import android.os.UserHandle;
+import android.provider.DeviceConfig;
 import android.provider.Settings;
 import android.util.Log;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
+import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
+import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
@@ -37,6 +44,7 @@ final class DeviceControl {
 
     private static Handler handler;
     private static JSONObject location;
+    private static final Map<Integer, JSONObject> uidLocations = new TreeMap<>();
     private static JSONObject battery = new JSONObject();
     private static final Runnable repeat = DeviceControl::repeatLocation;
 
@@ -66,7 +74,7 @@ final class DeviceControl {
         s.put("accent", t.has("android.theme.customization.system_palette") ? "#" + t.optString("android.theme.customization.system_palette") : JSONObject.NULL);
         s.put("style", t.optString("android.theme.customization.theme_style", "TONAL_SPOT"));
         s.put("airplane", Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) == 1);
-        s.put("wifi", c.getSystemService(WifiManager.class).isWifiEnabled());
+        s.put("wifi", hasWifiTransport(c) || c.getSystemService(WifiManager.class).isWifiEnabled());
         s.put("animations", animations(cr));
         s.put("ready", Ready.get());
         return s;
@@ -108,6 +116,15 @@ final class DeviceControl {
         }
         JSONObject l = new JSONObject().put("latitude", lat).put("longitude", lon).put("accuracy", p.optDouble("accuracy", 5));
         for (String k : new String[] {"altitude", "speed", "bearing"}) if (p.has(k)) l.put(k, p.getDouble(k));
+        if (p.has("package") || p.has("uid")) {
+            int uid = locationUid(c, p);
+            allowMockForUser(c, uid / 100000);
+            synchronized (DeviceControl.class) {
+                uidLocations.put(uid, l);
+                syncUidLocations();
+            }
+            return new JSONObject(l.toString()).put("uid", uid);
+        }
         LocationManager lm = c.getSystemService(LocationManager.class);
         synchronized (DeviceControl.class) {
             if (location == null) {
@@ -130,11 +147,21 @@ final class DeviceControl {
         return l;
     }
 
-    static JSONObject clearLocation(Context c) {
+    static JSONObject clearLocation(Context c, JSONObject p) throws Exception {
+        if (p.has("package") || p.has("uid")) {
+            int uid = locationUid(c, p);
+            synchronized (DeviceControl.class) {
+                uidLocations.remove(uid);
+                syncUidLocations();
+            }
+            return new JSONObject();
+        }
         handler.removeCallbacks(repeat);
         LocationManager lm = c.getSystemService(LocationManager.class);
         synchronized (DeviceControl.class) {
             location = null;
+            uidLocations.clear();
+            syncUidLocations();
             for (String name : PROVIDERS) {
                 try {
                     lm.removeTestProvider(name);
@@ -143,6 +170,54 @@ final class DeviceControl {
             }
         }
         return new JSONObject();
+    }
+
+    private static int locationUid(Context c, JSONObject p) throws Exception {
+        int user = Apps.user(p);
+        if (p.has("package")) {
+            String pkg = Limits.id(p, "package");
+            Profiles.require(c, user);
+            try {
+                int uid = Apps.packageUid(c, pkg, user);
+                if (p.has("uid") && p.optInt("uid", -1) != uid) throw new Server.Failure("bad_params", pkg + " has uid " + uid);
+                return uid;
+            } catch (PackageManager.NameNotFoundException e) {
+                throw new Server.Failure("not_found", pkg + " is not installed");
+            }
+        }
+        int uid = p.optInt("uid", -1);
+        if (!Network.isAppUid(uid)) throw new Server.Failure("bad_params", "uid " + uid + " is not an app uid");
+        return uid;
+    }
+
+    private static void syncUidLocations() {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Integer, JSONObject> e : uidLocations.entrySet()) {
+            JSONObject l = e.getValue();
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(String.format(Locale.ROOT, "%d %.8f %.8f %.4f %s %s %s",
+                    e.getKey(),
+                    l.optDouble("latitude"),
+                    l.optDouble("longitude"),
+                    l.optDouble("accuracy", 5),
+                    l.has("altitude") ? Double.toString(l.optDouble("altitude")) : "NaN",
+                    l.has("speed") ? Double.toString(l.optDouble("speed")) : "NaN",
+                    l.has("bearing") ? Double.toString(l.optDouble("bearing")) : "NaN"));
+        }
+        try {
+            DeviceConfig.setProperty("popcan", "locations", sb.toString(), false);
+        } catch (Throwable t) {
+            Log.w(App.TAG, "uid locations config: " + t);
+        }
+    }
+
+    private static void allowMockForUser(Context c, int user) throws Exception {
+        allowMock(c);
+        if (user > 0) {
+            LocationManager lm = c.getSystemService(LocationManager.class);
+            LocationManager.class.getMethod("setLocationEnabledForUser", boolean.class, UserHandle.class)
+                    .invoke(lm, true, Profiles.of(user));
+        }
     }
 
     private static void repeatLocation() {
@@ -304,12 +379,37 @@ final class DeviceControl {
             ConnectivityManager.class.getMethod("setAirplaneMode", boolean.class).invoke(cm, p.getBoolean("airplane"));
         }
         if (p.has("wifi")) {
-            WifiManager wm = c.getSystemService(WifiManager.class);
             boolean on = p.getBoolean("wifi");
+            if (hasUplink()) {
+                Object em = c.getSystemService("ethernet");
+                if (em != null) {
+                    em.getClass().getMethod("setEthernetEnabled", boolean.class).invoke(em, on);
+                    return new JSONObject();
+                }
+            }
+            WifiManager wm = c.getSystemService(WifiManager.class);
             if (!wm.setWifiEnabled(on)) throw new Server.Failure("rejected", "Wi-Fi refused the change");
             if (on) handler.post(() -> join(wm, 20));
         }
         return new JSONObject();
+    }
+
+    private static boolean hasUplink() {
+        try {
+            return NetworkInterface.getByName("uplink0") != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean hasWifiTransport(Context c) {
+        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+        if (cm == null) return false;
+        for (android.net.Network n : cm.getAllNetworks()) {
+            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+            if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return true;
+        }
+        return false;
     }
 
     @SuppressWarnings("deprecation")

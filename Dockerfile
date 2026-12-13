@@ -13,7 +13,6 @@ ARG CAMERA=on
 ARG NFC=on
 ARG NDK_TRANSLATION=off
 ARG GO_IMAGE=docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f
-ARG ALPINE_IMAGE=docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f
 ARG DEBIAN_IMAGE=docker.io/library/debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f
 
 FROM ${REDROID_IMAGE} AS redroid
@@ -169,6 +168,20 @@ RUN sh /w/build.sh
 FROM scratch AS gralloc
 COPY --from=gralloc-build /out/ /
 
+FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS hwcomposer-test
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+COPY build/hwcomposer/rate.h build/hwcomposer/rate_test.c /src/
+RUN gcc -std=c11 -O2 -Wall -Wextra -Werror -o /rate-test /src/rate_test.c && /rate-test > /passed
+
+FROM sdk AS hwcomposer-build
+ARG TARGETARCH
+COPY --from=hwcomposer-test /passed /w/hwcomposer-test-passed
+COPY build/hwcomposer/hwcomposer.c build/hwcomposer/rate.h build/hwcomposer/build.sh /w/
+RUN sh /w/build.sh
+
+FROM scratch AS hwcomposer
+COPY --from=hwcomposer-build /out/ /
+
 FROM aosp AS biometrics-build
 ARG TARGETARCH
 RUN rm -rf hardware-interfaces && mv hardware-interfaces-16 hardware-interfaces
@@ -323,34 +336,19 @@ ARG NDK_TRANSLATION
 COPY build/lpunpack.py /usr/local/bin/lpunpack
 WORKDIR /dl
 RUN set -eux; \
-    case "$TARGETARCH" in \
-      amd64) zip="$SYSTEM_IMAGE_ZIP"; sha="$SYSTEM_IMAGE_SHA256"; dir=x86_64 ;; \
-      arm64) zip="$SYSTEM_IMAGE_ZIP_ARM64"; sha="$SYSTEM_IMAGE_SHA256_ARM64"; dir=arm64-v8a ;; \
-      *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSLo sys.zip "https://dl.google.com/android/repository/sys-img/google_apis/$zip"; \
-    echo "$sha  sys.zip" | sha256sum -c -; \
-    translate=0; [ "$TARGETARCH" != amd64 ] || [ "$NDK_TRANSLATION" != on ] || translate=1; \
-    if [ $translate = 1 ]; then unzip -q sys.zip "$dir/system.img" "$dir/vendor.img"; else unzip -q sys.zip "$dir/vendor.img"; fi; \
-    rm sys.zip; \
-    start=$(sfdisk -d "$dir/vendor.img" | sed -n 's/.*start= *\([0-9]*\).*/\1/p' | head -1); \
-    dd if="$dir/vendor.img" of=vendor.ext4 bs=512 skip="$start" status=none; \
-    rm "$dir/vendor.img"; \
-    mkdir -p /emu/lib64 /emulib /out; \
-    for f in bin/hw/android.hardware.wifi-service bin/hw/wpa_supplicant bin/mac80211_create_radios \
-      etc/init/android.hardware.wifi-service.rc etc/init/hw/init.ranchu.rc etc/wifi/wpa_supplicant.conf \
-      etc/vintf/manifest/android.hardware.wifi-service.xml etc/vintf/manifest/android.hardware.wifi.supplicant.xml \
-      etc/vintf/manifest/manifest.xml lib64/libwifi-hal.so; do \
-      mkdir -p "/emu/$(dirname $f)"; echo "dump -p /$f /emu/$f"; \
-    done > cmds; \
-    echo "rdump /lib64 /emulib" >> cmds; \
-    debugfs -f cmds vendor.ext4 >/dev/null 2>&1; \
-    rm vendor.ext4 cmds; \
-    test -f /emu/bin/hw/wpa_supplicant; \
-    test -f /emu/lib64/libwifi-hal.so; \
-    test -f /emulib/lib64/libwifi-hal.so; \
+    mkdir -p /out; \
     : > /ndk_translation.prop; \
+    translate=0; [ "$TARGETARCH" != amd64 ] || [ "$NDK_TRANSLATION" != on ] || translate=1; \
     if [ $translate = 1 ]; then \
+      case "$TARGETARCH" in \
+        amd64) zip="$SYSTEM_IMAGE_ZIP"; sha="$SYSTEM_IMAGE_SHA256"; dir=x86_64 ;; \
+        arm64) zip="$SYSTEM_IMAGE_ZIP_ARM64"; sha="$SYSTEM_IMAGE_SHA256_ARM64"; dir=arm64-v8a ;; \
+        *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+      esac; \
+      curl -fsSLo sys.zip "https://dl.google.com/android/repository/sys-img/google_apis/$zip"; \
+      echo "$sha  sys.zip" | sha256sum -c -; \
+      unzip -q sys.zip "$dir/system.img"; \
+      rm sys.zip; \
       lpunpack "$dir/system.img" system system.ext4; \
       rm -r "$dir"; \
       mkdir -p /out/system/lib64 /out/system/bin /out/system/etc; \
@@ -363,66 +361,11 @@ RUN set -eux; \
         echo "cat /system/build.prop"; \
       } > cmds; \
       debugfs -f cmds system.ext4 | { grep '^ro.ndk_translation.version=' || true; } > /ndk_translation.prop; \
-      rm system.ext4; \
+      rm system.ext4 cmds; \
       test -f /out/system/lib64/libndk_translation.so; \
       test -f /out/system/lib64/arm64/libc.so; \
       test -f /out/system/bin/arm64/linker64; \
-    else \
-      rm -r "$dir"; \
     fi
-
-FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS wifi
-RUN apt-get update && apt-get install -y --no-install-recommends binutils && rm -rf /var/lib/apt/lists/*
-COPY --from=emu /emu/ /emu/
-COPY --from=emu /emulib/lib64/ /emu/lib64/
-COPY --from=redroid /vendor/lib64/ /redroid/lib64/
-COPY vendor/etc/init/popcan-wifi.rc vendor/bin/popcan-wifi.sh build/wifi/freq-list.sh /in/
-RUN set -eux; \
-    mkdir -p /out/vendor/lib64; \
-    cd /emu; \
-    for f in bin/hw/android.hardware.wifi-service bin/hw/wpa_supplicant bin/mac80211_create_radios \
-      etc/init/android.hardware.wifi-service.rc etc/wifi/wpa_supplicant.conf \
-      etc/vintf/manifest/android.hardware.wifi-service.xml etc/vintf/manifest/android.hardware.wifi.supplicant.xml \
-      lib64/libwifi-hal.so; do \
-      [ ! -f "$f" ] || { mkdir -p "/out/vendor/$(dirname $f)"; cp "$f" "/out/vendor/$f"; }; \
-    done; \
-    if [ ! -f etc/vintf/manifest/android.hardware.wifi.supplicant.xml ]; then \
-      grep -q '<name>android.hardware.wifi.supplicant</name>' etc/vintf/manifest/manifest.xml; \
-      cp etc/vintf/manifest/manifest.xml /out/vendor/etc/vintf/manifest/android.hardware.wifi.supplicant.xml; \
-    fi; \
-    test -f /out/vendor/bin/hw/android.hardware.wifi-service; \
-    added=1; while [ $added = 1 ]; do added=0; \
-      for b in $(find /out/vendor -type f \( -path '*/bin/*' -o -name '*.so' \)); do \
-        for l in $(readelf -d "$b" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do \
-          [ ! -e "/redroid/lib64/$l" ] && [ ! -e "/out/vendor/lib64/$l" ] && [ -e "lib64/$l" ] || continue; \
-          cp "lib64/$l" /out/vendor/lib64/; added=1; \
-        done; \
-      done; \
-    done; \
-    mkdir -p /out/vendor/etc/init; \
-    { cat /in/popcan-wifi.rc; echo; \
-      awk '/^service wpa_supplicant /{p=1} p&&/^$/{exit} p' etc/init/hw/init.ranchu.rc; \
-    } > /out/vendor/etc/init/popcan-wifi.rc; \
-    grep -q '^service wpa_supplicant /vendor/bin/hw/wpa_supplicant ' /out/vendor/etc/init/popcan-wifi.rc; \
-    grep -q 'socket wpa_wlan0' /out/vendor/etc/init/popcan-wifi.rc; \
-    sh /in/freq-list.sh /in/popcan-wifi.sh /out/vendor/etc/wifi/wpa_supplicant.conf; \
-    chmod 755 /out/vendor/bin/* /out/vendor/bin/hw/*; \
-    find /out/vendor -type f ! -path '*/bin/*' -exec chmod 644 {} +
-
-FROM ${ALPINE_IMAGE} AS net
-COPY scripts/alpine-sources.sh /usr/local/bin/
-RUN set -eux; \
-    apk add --no-cache hostapd nftables; \
-    mkdir -p /out/lib; \
-    for b in /usr/sbin/hostapd /usr/sbin/nft; do \
-      cp "$b" /out/; echo "$b" >> /copied; \
-      for l in $(ldd "$b" | awk '/=>/ {print $3}'); do cp -L "$l" /out/lib/; echo "$l" >> /copied; done; \
-    done; \
-    cp -L /lib/ld-musl-*.so.1 /out/lib/ld-musl.so.1; \
-    ls /lib/ld-musl-*.so.1 >> /copied; \
-    sh /usr/local/bin/alpine-sources.sh /copied /licenses /src/alpine; \
-    cp /src/alpine/MANIFEST /licenses/; \
-    rm /copied
 
 FROM sdk AS rro
 COPY --from=redroid /system/framework/framework-res.apk /system/priv-app/SettingsProvider/SettingsProvider.apk /in/
@@ -447,8 +390,9 @@ RUN set -eux; \
       rm apex_payload.img; scr=scr.apk; \
     fi; \
     aapt2 dump resources "$scr" | grep -q 'string/config_ethernet_iface_regex'; \
+    aapt2 dump resources "$scr" | grep -q 'array/config_ethernet_interfaces'; \
     aapt2 dump overlayable "$scr" | grep -q 'name="ServiceConnectivityResourcesConfig"'; \
-    sh /rro/overlay.sh /rro/connectivity.xml PopcanNoEthernetConnectivity /rro/res -I "$scr"
+    sh /rro/overlay.sh /rro/connectivity.xml PopcanNoEthernetConnectivity /rro/connectivity-res -I "$scr"
 
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS init
 ARG TARGETARCH
@@ -490,26 +434,36 @@ RUN set -eux; \
     sh /boot-props.sh /out/vendor/build.prop /in/system.prop
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS rc
-COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /in/
+COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /in/
 RUN set -eux; \
     mkdir -p /out; \
     grep -q '^    write /proc/sys/kernel/sysrq 0$' /in/init.rc; \
     grep -q '^    write /proc/sys/kernel/modprobe' /in/init.rc; \
     grep -q '^    write /proc/sys/vm/mmap_min_addr 32768$' /in/init.rc; \
     grep -q '^    write /proc/sys/kernel/pid_max' /in/redroid.common.rc; \
+    grep -q '^    mount debugfs debugfs /sys/kernel/debug mode=755$' /in/redroid.common.rc; \
     for f in init.rc redroid.common.rc; do \
       sed -E '/^\s*write \/proc\/sys\/(kernel|vm|fs|abi|debug|dev|user)\//d' "/in/$f" > "/out/$f"; \
       ! grep -E 'write /proc/sys/' "/out/$f" | grep -v '/proc/sys/net/'; \
+    done; \
+    sed -i '/^    mount debugfs debugfs \/sys\/kernel\/debug mode=755$/d' /out/redroid.common.rc; \
+    printf '\non early-init && property:ro.boot.redroid_gpu_mode=host\n    mount debugfs debugfs /sys/kernel/debug mode=755\n\non early-init && property:ro.boot.redroid_gpu_mode=auto\n    mount debugfs debugfs /sys/kernel/debug mode=755\n' >> /out/redroid.common.rc; \
+    : > /out/wifi.rc; \
+    for f in wificond.rc incidentd.rc; do \
+      awk '{print} /^service (wificond|incidentd) / {print "    disabled"}' "/in/$f" > "/out/$f"; \
+      grep -q '^    disabled$' "/out/$f"; \
     done
 
 FROM scratch AS licenses
 COPY --from=init /licenses/ /go/
-COPY --from=net /licenses/ /alpine/
 COPY --from=vulkan-licenses / /
 
 FROM redroid AS assembled
 COPY --from=emu /out/ /
 COPY --from=rc --chown=0:0 --chmod=644 /out/init.rc /system/etc/init/hw/init.rc
+COPY --from=rc --chown=0:0 --chmod=644 /out/wifi.rc /system/etc/init/wifi.rc
+COPY --from=rc --chown=0:0 --chmod=644 /out/wificond.rc /system/etc/init/wificond.rc
+COPY --from=rc --chown=0:0 --chmod=644 /out/incidentd.rc /system/etc/init/incidentd.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/redroid.common.rc /vendor/etc/init/redroid.common.rc
 COPY --from=vendor --chown=0:2000 --chmod=755 /out/vendor/bin/gpu_config.sh /vendor/bin/gpu_config.sh
 COPY --from=vendor --chown=0:0 --chmod=600 /out/vendor/build.prop /vendor/build.prop
@@ -537,10 +491,10 @@ COPY --from=vulkan --chown=0:0 --chmod=644 / /vendor/lib64/hw/
 COPY --from=bluetooth --chown=0:0 --chmod=644 / /vendor/etc/permissions/
 COPY --from=camera --chown=0:0 / /vendor/
 COPY --from=gralloc --chown=0:0 / /vendor/
+COPY --from=hwcomposer --chown=0:0 / /vendor/
 COPY --from=nfc --chown=0:0 / /vendor/
-COPY --from=wifi --chown=0:0 /out/vendor/ /vendor/
 COPY --chown=0:2000 --chmod=755 vendor/bin/popcan-wifi.sh /vendor/bin/popcan-wifi.sh
-COPY --from=net --chown=0:0 /out/ /vendor/popcan-net/
+COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-wifi.rc /vendor/etc/init/popcan-wifi.rc
 COPY --from=rro --chown=0:0 /out/system/ /system/
 COPY --from=init /out/popcan-init /popcan-init
 COPY --from=init --chown=0:0 --chmod=700 /out/popcan-net /vendor/bin/popcan-net
@@ -627,7 +581,6 @@ FROM scratch AS fixtures
 COPY --from=fixtures-build /out/ /
 
 FROM scratch AS source
-COPY --from=net /src/ /
 COPY NOTICE LICENSE /
 COPY LICENSES/ /LICENSES/
 COPY docs/SOURCE.md /README.md

@@ -30,6 +30,7 @@ final class Apps {
     static final Set<String> HIDDEN = Set.of("com.android.settings", "com.android.contacts", "com.android.calendar");
     private static final ComponentName SETTINGS_LAUNCHER = new ComponentName("com.android.settings", "com.android.settings.Settings");
     private static final int ICON_PX = 192;
+    private static final int MAX_USER = 99;
 
     static void hideSettings(Context c) {
         try {
@@ -37,6 +38,28 @@ final class Apps {
                     PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
         } catch (IllegalArgumentException | SecurityException e) {
             Log.w(App.TAG, "hide settings: " + e);
+        }
+    }
+
+    static int user(JSONObject p) throws Server.Failure {
+        if (!p.has("user")) return 0;
+        int u = p.optInt("user", -1);
+        if (u < 0 || u > MAX_USER) throw new Server.Failure("bad_params", "user must be 0 to " + MAX_USER);
+        return u;
+    }
+
+    static int packageUid(Context c, String pkg, int user) throws PackageManager.NameNotFoundException {
+        if (user == 0) return c.getPackageManager().getPackageUid(pkg, 0);
+        try {
+            return (Integer) PackageManager.class.getMethod("getPackageUidAsUser", String.class, int.class, int.class)
+                    .invoke(c.getPackageManager(), pkg, 0, user);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            if (e.getCause() instanceof PackageManager.NameNotFoundException) {
+                throw (PackageManager.NameNotFoundException) e.getCause();
+            }
+            throw new PackageManager.NameNotFoundException(pkg);
+        } catch (ReflectiveOperationException e) {
+            throw new PackageManager.NameNotFoundException(pkg);
         }
     }
 
@@ -59,7 +82,7 @@ final class Apps {
             a.put("package", pkg);
             a.put("activity", ri.activityInfo.name);
             a.put("label", String.valueOf(ri.loadLabel(pm)));
-            a.put("system", (ri.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0);
+            a.put("system", (ri.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0);
             if (all) a.put("hidden", hidden);
             a.put("running", running.contains(pkg));
             apps.add(a);
@@ -158,24 +181,38 @@ final class Apps {
     }
 
     static String installed(Context c, JSONObject p) throws Server.Failure {
+        return installed(c, p, user(p));
+    }
+
+    static String installed(Context c, JSONObject p, int user) throws Server.Failure {
         String pkg = Limits.id(p, "package");
         try {
-            c.getPackageManager().getPackageUid(pkg, 0);
+            packageUid(c, pkg, user);
         } catch (PackageManager.NameNotFoundException e) {
-            throw new Server.Failure("not_found", pkg + " is not installed");
+            throw new Server.Failure("not_found", pkg + " is not installed" + (user != 0 ? " in user " + user : ""));
         }
         return pkg;
     }
 
     private static String target(Context c, JSONObject p) throws Server.Failure {
-        String pkg = installed(c, p);
+        int user = user(p);
+        String pkg = installed(c, p, user);
         if (pkg.equals(c.getPackageName())) throw new Server.Failure("rejected", "the system app can't do that to itself");
         return pkg;
     }
 
     static void forceStop(Context c, String pkg) throws Server.Failure {
+        forceStop(c, pkg, 0);
+    }
+
+    static void forceStop(Context c, String pkg, int user) throws Server.Failure {
         try {
-            ActivityManager.class.getMethod("forceStopPackage", String.class).invoke(c.getSystemService(ActivityManager.class), pkg);
+            if (user == 0) {
+                ActivityManager.class.getMethod("forceStopPackage", String.class).invoke(c.getSystemService(ActivityManager.class), pkg);
+            } else {
+                ActivityManager.class.getMethod("forceStopPackageAsUser", String.class, int.class)
+                        .invoke(c.getSystemService(ActivityManager.class), pkg, user);
+            }
         } catch (ReflectiveOperationException e) {
             throw new Server.Failure("internal", "force-stop " + pkg + ": " + e.getCause());
         }
@@ -184,26 +221,54 @@ final class Apps {
     static JSONObject launch(Context c, JSONObject p) throws Exception {
         JSONObject q = new JSONObject(p.toString());
         if (!q.has("display")) q.put("display", 0);
-        installed(c, q);
+        int user = user(q);
+        installed(c, q, user);
         return Displays.launch(c, q).put("package", q.getString("package")).put("display", q.getInt("display"));
     }
 
     static JSONObject stop(Context c, JSONObject p) throws Exception {
+        int user = user(p);
         String pkg = target(c, p);
-        forceStop(c, pkg);
-        return new JSONObject().put("package", pkg);
+        forceStop(c, pkg, user);
+        JSONObject out = new JSONObject().put("package", pkg);
+        if (user != 0) out.put("user", user);
+        return out;
+    }
+
+    static JSONObject freeze(Context c, JSONObject p) throws Exception {
+        int user = user(p);
+        String pkg = target(c, p);
+        boolean frozen = p.optBoolean("frozen", true);
+        int uid = packageUid(c, pkg, user);
+        if (uid % 100000 < 10000) throw new Server.Failure("rejected", "cannot freeze system package " + pkg);
+        JSONObject req = new JSONObject().put("op", "freeze").put("package", pkg).put("frozen", frozen);
+        if (user != 0) req.put("user", user);
+        JSONObject r = DataHelper.call(req, 10000);
+        JSONArray pids = r.optJSONArray("pids");
+        if (pids == null) pids = new JSONArray();
+        JSONObject out = new JSONObject().put("package", pkg).put("frozen", frozen).put("pids", pids);
+        if (user != 0) out.put("user", user);
+        return out;
     }
 
     static JSONObject clearData(Context c, JSONObject p) throws Exception {
+        int user = user(p);
         String pkg = target(c, p);
-        DeviceControl.shell("package", "clear", pkg);
-        return new JSONObject().put("package", pkg);
+        if (user == 0) DeviceControl.shell("package", "clear", pkg);
+        else DeviceControl.shell("package", "clear", "--user", String.valueOf(user), pkg);
+        JSONObject out = new JSONObject().put("package", pkg);
+        if (user != 0) out.put("user", user);
+        return out;
     }
 
     static JSONObject clearCache(Context c, JSONObject p) throws Exception {
+        int user = user(p);
         String pkg = target(c, p);
-        DeviceControl.shell("package", "clear", "--cache-only", pkg);
-        return new JSONObject().put("package", pkg);
+        if (user == 0) DeviceControl.shell("package", "clear", "--cache-only", pkg);
+        else DeviceControl.shell("package", "clear", "--user", String.valueOf(user), "--cache-only", pkg);
+        JSONObject out = new JSONObject().put("package", pkg);
+        if (user != 0) out.put("user", user);
+        return out;
     }
 
     private static Set<String> runningPackages(Context c) {
@@ -215,15 +280,20 @@ final class Apps {
 
     static JSONObject running(Context c, JSONObject p) throws Exception {
         String only = p.has("package") ? Limits.id(p, "package") : null;
+        Integer filterUser = p.has("user") ? user(p) : null;
         List<ActivityManager.RunningAppProcessInfo> l = c.getSystemService(ActivityManager.class).getRunningAppProcesses();
         List<JSONObject> out = new ArrayList<>();
         if (l != null) {
             for (ActivityManager.RunningAppProcessInfo i : l) {
+                int u = i.uid / 100000;
+                if (filterUser != null && u != filterUser) continue;
                 List<String> pkgs = i.pkgList == null ? new ArrayList<>() : new ArrayList<>(Arrays.asList(i.pkgList));
                 if (only != null && !pkgs.contains(only)) continue;
                 Collections.sort(pkgs);
-                out.add(new JSONObject().put("process", i.processName).put("pid", i.pid).put("uid", i.uid)
-                        .put("packages", new JSONArray(pkgs)).put("importance", i.importance));
+                JSONObject row = new JSONObject().put("process", i.processName).put("pid", i.pid).put("uid", i.uid)
+                        .put("packages", new JSONArray(pkgs)).put("importance", i.importance);
+                if (u != 0) row.put("user", u);
+                out.add(row);
             }
         }
         Collections.sort(out, (x, y) -> Integer.compare(x.optInt("pid"), y.optInt("pid")));

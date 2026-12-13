@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -139,6 +139,8 @@ Features and what they bring, beyond the methods named after them:
 | `logs` | `logs.read`, `@popcan.logs` ([Logs](#logs)) |
 | `appdata` | `appdata.*`, `@popcan.appdata`, event `appdata.audit` ([App data](#app-data)) |
 | `appsControl` | `apps.launch`, `apps.stop`, `apps.clearData`, `apps.clearCache`, `apps.running`, `running` in `apps.list` ([App control](#app-control)) |
+| `appFreeze` | `apps.freeze`: freezes or thaws an app's processes with Android's freezer ([App control](#app-control)) |
+| `profiles` | `profiles.*` and optional `user` on `apps.*`, `display.launch`, `tasks.list`, `clipboard.*`, `location.*`, `net.*`, `appdata.*` for Android clone profiles ([App control](#app-control)) |
 | `animations` | `device.animations`, `animations` in `DeviceState` |
 | `mitmWindows` | `net.mitm.window`, `decrypt` and `mitmUntil` in `net.apps.set`, the decryption fields of `NetState` and `net.owner` ([Decryption windows](#decryption-windows)) |
 | `caCerts` | `ca.*` ([Runtime CAs](#runtime-cas)) |
@@ -251,8 +253,8 @@ may change.
 | `microphone.status` | | `{available, streaming, recording, packages}` |
 | `sensors.list` | | `{sensors:[{sensor, active, periodUs, values}]}` |
 | `sensors.set` | `{sensor, values}` | the sensor's current reading |
-| `location.set` | `{latitude, longitude, accuracy?=5, altitude?, speed?, bearing?}` | the location every provider reports, once a second |
-| `location.clear` | | removes the test providers |
+| `location.set` | `{latitude, longitude, accuracy?=5, altitude?, speed?, bearing?, package?, user?=0, uid?}` | the location every provider reports, or a per-app/per-UID override |
+| `location.clear` | `{package?, user?=0, uid?}` | clears a per-app override or removes all test providers |
 | `device.state` | | `DeviceState` |
 | `device.rotation` | `{rotation: 0\|1\|2\|3\|"auto"}` | quarter turns from portrait, locked; `auto` follows the accelerometer |
 | `device.battery` | `{level?, plugged?="none"\|"ac"\|"usb"\|"wireless", charging?, powerSave?}` | |
@@ -301,16 +303,21 @@ may change.
 | `signatures.set` | `{enabled, packages?:[package]}` | `SignatureState`: turns the signature override on (granting it to `packages`) or off (revoking every grant) |
 | `signatures.grant` | `{package}` | `SignatureState` |
 | `signatures.revoke` | `{package}` | `SignatureState` |
-| `clipboard.get` | | `Clip` |
-| `clipboard.set` | `{text, html?, label?="Popcan", sensitive?=false}` | `Clip`: replaces the primary clip; `text` and `html` at most 131072 characters each |
-| `clipboard.clear` | | `{empty:true}` |
+| `clipboard.get` | `{user?=0}` | `Clip` |
+| `clipboard.set` | `{text, html?, label?="Popcan", sensitive?=false, user?=0}` | `Clip`: replaces the primary clip; `text` and `html` at most 131072 characters each |
+| `clipboard.clear` | `{user?=0}` | `{empty:true}` |
 | `net.isolation.state` | | `Isolation`; `helper_unavailable` while popcan-net is down |
 | `net.isolation.set` | `{ports:[port], subnets?:[cidr]}` | `Isolation`: replaces the extra ports app uids may not reach on the device's own addresses (at most 64) and the extra subnets they may not reach at all (at most 32, none wider than /8 or /16 for IPv6, not loopback; omitted means none), kept across boots |
-| `apps.launch` | `{package, display?=0, activity?, newTask?=false, url?}` | `{component, package, display}`: `display.launch` with the main screen as default |
-| `apps.stop` | `{package}` | `{package}`: force-stops the app (all its processes, alarms and jobs, as `am force-stop`) |
-| `apps.clearData` | `{package}` | `{package}`: deletes its data, as Settings' "Clear storage" (the app is stopped) |
-| `apps.clearCache` | `{package}` | `{package}`: deletes its cache directories only |
-| `apps.running` | `{package?}` | `{processes:[{process, pid, uid, packages, importance}]}`: every running app process, sorted by pid |
+| `apps.launch` | `{package, display?=0, user?=0, activity?, newTask?=false, url?}` | `{component, package, display, user?}`: `display.launch` with the main screen as default |
+| `apps.stop` | `{package, user?=0}` | `{package, user?}`: force-stops the app (all its processes, alarms and jobs, as `am force-stop`) |
+| `apps.clearData` | `{package, user?=0}` | `{package, user?}`: deletes its data, as Settings' "Clear storage" (the app is stopped) |
+| `apps.clearCache` | `{package, user?=0}` | `{package, user?}`: deletes its cache directories only |
+| `apps.running` | `{package?, user?}` | `{processes:[{process, pid, uid, packages, importance}]}`: every running app process, sorted by pid |
+| `apps.freeze` | `{package, user?=0, frozen?=true}` | `{package, user?, frozen, pids}`: freezes or unfreezes an app's running processes (`appFreeze`) |
+| `profiles.list` | | `{profiles:[{user, type, name, running}]}`: lists Android user 0 and clone profiles (`profiles`) |
+| `profiles.ensure` | `{user? \| name?, fresh?=false}` | `{user, type, name, running, created}`: ensures a running clone profile (`profiles`) |
+| `profiles.remove` | `{user}` | `{user, removed}`: deletes a clone profile (`profiles`) |
+| `profiles.install` | `{package, user}` | `{package, user}`: links an already-installed package into a clone profile (`profiles`) |
 | `display.keyframe` | `{display?=0}` | `{display, streams}`: every [screen stream](#screen-streams) of that display sends a keyframe next |
 | `display.streams` | | `{streams:[{display, width, height, bitRate, maxFps, frames, bytes, since}]}` |
 | `files.list` | `{path?="/", offset?=0, limit?=500}` | `{path, entries:[{name, type, size, mtime}], total}`: see [Shared storage](#shared-storage) |
@@ -1503,7 +1510,7 @@ Backups and clones are tar streams over their own socket (the peer rule of `@pop
 
 ## App control
 
-`apps.launch` starts an app's launcher activity (or `activity`) on a display, the main screen by default, exactly as `display.launch`. `apps.stop` force-stops it. `apps.clearData` wipes its data and `apps.clearCache` only its caches, as Settings would; both act on installed apps and refuse the system app. `apps.list` items carry `running`; `apps.running` lists processes with their packages and `importance` (Android's `RunningAppProcessInfo` values: 100 foreground, 125 foreground service, 200 visible, 300 service, 400 cached). Installing, updating (an install over the installed app) and uninstalling are [Packages](#packages).
+`apps.launch` starts an app's launcher activity (or `activity`) on a display, the main screen by default, exactly as `display.launch`. `apps.stop` force-stops it. `apps.freeze` freezes or thaws an app's processes with Android's sticky freezer so idle background agents hold zero CPU without closing the task. `apps.clearData` wipes its data and `apps.clearCache` only its caches, as Settings would; both act on installed apps and refuse the system app. `apps.list` items carry `running`; `apps.running` lists processes with their packages and `importance` (Android's `RunningAppProcessInfo` values: 100 foreground, 125 foreground service, 200 visible, 300 service, 400 cached). `profiles.*` creates and manages Android `PROFILE_CLONE` users (`user > 0`) sharing the primary user's APK binary while keeping app storage, clipboard, and per-UID location overrides isolated per user ID. Installing, updating (an install over the installed app) and uninstalling are [Packages](#packages).
 
 
 ## App colours

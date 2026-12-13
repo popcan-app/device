@@ -650,6 +650,7 @@ final class Ui {
     }
 
     static JSONObject act(JSONObject p) throws Exception {
+        Hwc.boost();
         String action = p.optString("action", "click");
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         Match m = ready(p, deadline);
@@ -734,6 +735,26 @@ final class Ui {
         Bitmap b = ui().takeScreenshot();
         if (b == null) throw new Server.Failure("not_ready", "no screenshot of display 0");
         return b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b;
+    }
+
+    static boolean commitOnDisplay(int display, String text) throws Exception {
+        List<AccessibilityWindowInfo> ws = windows(new JSONObject().put("display", display));
+        AccessibilityNodeInfo target = null;
+        for (AccessibilityWindowInfo w : ws) {
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null) continue;
+            AccessibilityNodeInfo f = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (f != null && f.isEditable()) {
+                target = f;
+                break;
+            }
+        }
+        if (target == null) return false;
+        CharSequence cur = target.getText();
+        String next = (cur == null ? "" : cur.toString()) + text;
+        Bundle b = new Bundle();
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next);
+        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
     }
 
     static JSONObject scrollTo(JSONObject p) throws Exception {

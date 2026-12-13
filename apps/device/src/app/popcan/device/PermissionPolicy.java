@@ -291,6 +291,48 @@ final class PermissionPolicy {
         }
     }
 
+    static synchronized void reconcileUser(String pkg, int userId) {
+        if (userId <= 0) {
+            reconcile(pkg);
+            return;
+        }
+        try {
+            UserHandle uh = (UserHandle) UserHandle.class.getMethod("of", int.class).invoke(null, userId);
+            Context uc = (Context) Context.class.getMethod("createPackageContextAsUser", String.class, int.class, UserHandle.class)
+                    .invoke(ctx, ctx.getPackageName(), 0, uh);
+            PackageManager upm = uc.getPackageManager();
+            PackageInfo pi = upm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS));
+            if (pi == null || !eligible(pi)) return;
+            Grants.Policy pol = load();
+            boolean held = held(state(), pkg);
+            List<Grants.Perm> perms = new ArrayList<>();
+            for (String name : Packages.runtime(pi)) perms.add(perm(upm, pkg, name));
+            Grants.Plan plan = Grants.plan(pol, held, Set.of(), pol.choices(pkg), perms);
+            Method grant = PackageManager.class.getMethod("grantRuntimePermission", String.class, String.class, UserHandle.class);
+            for (String perm : plan.grant) {
+                try {
+                    upm.addWhitelistedRestrictedPermission(pkg, perm, PackageManager.FLAG_PERMISSION_WHITELIST_INSTALLER);
+                } catch (RuntimeException ignored) {
+                }
+                try {
+                    grant.invoke(upm, pkg, perm, uh);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                }
+            }
+            int uid = pi.applicationInfo.uid;
+            AppOpsManager ops = ctx.getSystemService(AppOpsManager.class);
+            Set<String> asked = new HashSet<>(pi.requestedPermissions == null ? List.of() : Arrays.asList(pi.requestedPermissions));
+            if (Grants.exactAlarm(pol, held, asked.contains(EXACT_ALARM), ops.unsafeCheckOpRawNoThrow(OP_EXACT_ALARM, uid, pkg) == AppOpsManager.MODE_DEFAULT)) {
+                setOp(OP_EXACT_ALARM, uid, pkg, AppOpsManager.MODE_ALLOWED);
+            }
+            if (Grants.noHibernation(pol, held, ops.unsafeCheckOpRawNoThrow(OP_HIBERNATION, uid, pkg) == AppOpsManager.MODE_DEFAULT)) {
+                setOp(OP_HIBERNATION, uid, pkg, AppOpsManager.MODE_IGNORED);
+            }
+        } catch (Exception e) {
+            Log.w(App.TAG, "permissions user " + userId + " " + pkg + ": " + e);
+        }
+    }
+
     private static boolean run(String pkg, PackageInfo pi) throws Exception {
         Grants.Policy pol = load();
         JSONObject st = state();

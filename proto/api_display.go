@@ -35,6 +35,7 @@ type DisplayRef struct {
 type DisplayLaunch struct {
 	Display  int    `json:"display"`
 	Package  string `json:"package,omitempty"`
+	User     int    `json:"user,omitempty"`
 	Activity string `json:"activity,omitempty"`
 	NewTask  bool   `json:"newTask,omitempty"`
 	URL      string `json:"url,omitempty"`
@@ -168,6 +169,7 @@ type TasksList struct {
 type Task struct {
 	TaskID    int    `json:"taskId"`
 	Display   int    `json:"display"`
+	User      int    `json:"user,omitempty"`
 	Package   string `json:"package,omitempty"`
 	Component string `json:"component,omitempty"`
 	Top       string `json:"top,omitempty"`
@@ -268,6 +270,15 @@ type Location struct {
 	Altitude  *float64 `json:"altitude,omitempty"`
 	Speed     *float64 `json:"speed,omitempty"`
 	Bearing   *float64 `json:"bearing,omitempty"`
+	Package   string   `json:"package,omitempty"`
+	User      int      `json:"user,omitempty"`
+	UID       *int     `json:"uid,omitempty"`
+}
+
+type LocationClearTarget struct {
+	Package string `json:"package,omitempty"`
+	User    int    `json:"user,omitempty"`
+	UID     *int   `json:"uid,omitempty"`
 }
 
 func (a API) SensorsList(ctx context.Context) (Sensors, error) {
@@ -284,6 +295,11 @@ func (a API) LocationSet(ctx context.Context, p Location) (Location, error) {
 
 func (a API) LocationClear(ctx context.Context) error {
 	_, err := call[Empty](ctx, a, "location.clear", nil)
+	return err
+}
+
+func (a API) LocationClearFor(ctx context.Context, p LocationClearTarget) error {
+	_, err := call[Empty](ctx, a, "location.clear", p)
 	return err
 }
 

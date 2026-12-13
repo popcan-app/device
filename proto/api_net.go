@@ -37,6 +37,7 @@ type NetChoice struct {
 type NetApp struct {
 	Package      string   `json:"package,omitempty"`
 	SharedUserID string   `json:"sharedUserId,omitempty"`
+	User         int      `json:"user,omitempty"`
 	UID          *int     `json:"uid,omitempty"`
 	Packages     []string `json:"packages,omitempty"`
 	Route        string   `json:"route"`
@@ -90,6 +91,7 @@ type NetDefault struct {
 
 type NetAppChoice struct {
 	Package   string      `json:"package,omitempty"`
+	User      int         `json:"user,omitempty"`
 	UID       *int        `json:"uid,omitempty"`
 	Route     Opt[string] `json:"route,omitzero"`
 	Mitm      Opt[bool]   `json:"mitm,omitzero"`
@@ -135,6 +137,7 @@ type AppUIDs struct {
 
 type MitmWindowOpen struct {
 	Packages   []string `json:"packages,omitempty"`
+	User       int      `json:"user,omitempty"`
 	UIDs       []int    `json:"uids,omitempty"`
 	DurationMs int64    `json:"durationMs"`
 }
@@ -239,6 +242,7 @@ func (a API) CaRemove(ctx context.Context, p CaRemove) (CaCert, error) {
 }
 
 type Clip struct {
+	User      int      `json:"user,omitempty"`
 	Empty     bool     `json:"empty"`
 	MimeTypes []string `json:"mimeTypes,omitempty"`
 	Label     string   `json:"label,omitempty"`
@@ -252,14 +256,23 @@ type Clip struct {
 }
 
 type ClipSet struct {
+	User      int    `json:"user,omitempty"`
 	Text      string `json:"text"`
 	HTML      string `json:"html,omitempty"`
 	Label     string `json:"label,omitempty"`
 	Sensitive bool   `json:"sensitive,omitempty"`
 }
 
+type UserRef struct {
+	User int `json:"user"`
+}
+
 func (a API) ClipboardGet(ctx context.Context) (Clip, error) {
 	return call[Clip](ctx, a, "clipboard.get", nil)
+}
+
+func (a API) ClipboardGetFor(ctx context.Context, p UserRef) (Clip, error) {
+	return call[Clip](ctx, a, "clipboard.get", p)
 }
 
 func (a API) ClipboardSet(ctx context.Context, p ClipSet) (Clip, error) {
@@ -268,6 +281,10 @@ func (a API) ClipboardSet(ctx context.Context, p ClipSet) (Clip, error) {
 
 func (a API) ClipboardClear(ctx context.Context) (Clip, error) {
 	return call[Clip](ctx, a, "clipboard.clear", nil)
+}
+
+func (a API) ClipboardClearFor(ctx context.Context, p UserRef) (Clip, error) {
+	return call[Clip](ctx, a, "clipboard.clear", p)
 }
 
 type InstallRequest struct {

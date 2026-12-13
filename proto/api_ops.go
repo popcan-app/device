@@ -116,6 +116,7 @@ type AppDatabases struct {
 
 type AppDataQuery struct {
 	Package   string `json:"package"`
+	User      int    `json:"user,omitempty"`
 	DB        string `json:"db"`
 	SQL       string `json:"sql"`
 	ReadOnly  *bool  `json:"readOnly,omitempty"`
@@ -141,6 +142,7 @@ func (a API) AppdataQuery(ctx context.Context, p AppDataQuery) (QueryResult, err
 
 type AppImagesQuery struct {
 	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
 	Since   int64  `json:"since,omitempty"`
 	Max     int    `json:"max,omitempty"`
 }
@@ -164,6 +166,7 @@ type AppImages struct {
 
 type AppImageRef struct {
 	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
 	Path    string `json:"path"`
 	Offset  int64  `json:"offset,omitempty"`
 }
@@ -186,6 +189,7 @@ func (a API) AppdataImage(ctx context.Context, p AppImageRef) (AppImageData, err
 type AppDataAudit struct {
 	Op      string   `json:"op"`
 	Package string   `json:"package,omitempty"`
+	User    int      `json:"user,omitempty"`
 	OK      bool     `json:"ok"`
 	Code    string   `json:"code,omitempty"`
 	Ms      int64    `json:"ms"`

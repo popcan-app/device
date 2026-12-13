@@ -549,3 +549,23 @@ On the owner's device microG (`com.google.android.gms`, `com.android.vending`, s
 - **Fix.** `apply` returns the real `PackageInfo` when the binder caller's app id is the system app's (`app.popcan.device`, looked up once through `PackageManagerInternal.getPackageUid` and cached; a failed lookup keeps the override). Everything the system app reports or decides from `signingInfo` then uses the real certificate: `signers` and `signerLineage` in `packages.list` and package exports, the installed version's `signature` check for a package not installed for the user, and the passkey facet of a calling app. The override exists to fool the apps a framework talks to, not the device's owner, who sees in `signatures.state` which apps have it.
 - **Not chosen.** Reporting both certificates in `packages.list` (another field for consumers to reconcile, and a server comparing `signers` with a pin would still have to know which one to trust), and reading the installed APK's certificate again with `getPackageArchiveInfo` for overridden packages (verifies the whole APK, 100 MB for microG, on every list).
 - **Verified** (2026-12-13, arm64 in the Lima VM): `TestRestartSignatureOverride` now also checks that, while the probe itself sees its test certificate, `packages.list` reports its own one, the one the probe sees again after `signatures.revoke`. The first guess, one certificate in non-canonical DER hashed two ways, was wrong: openssl re-encodes microG's certificate to the same bytes, and the two values belong to two different certificates (`O=NOGAPPS Project` and Google's `CN=Android`).
+
+## 85. Zero-buffer virtual displays and adaptive VSync via HWC wrapper (2026-12-13)
+
+Keeping persistent per-display `ImageReader` instances allocated and rendering at full FPS burns SwiftShader CPU even when nobody views or captures a display.
+
+- **Null-surface virtual displays.** `Displays` now passes `null` as the `Surface` to `DisplayManager.createVirtualDisplay`, creates up to 16 displays, and `PopcanDisplays.keepOn` in `services.jar` keeps virtual displays in `Display.STATE_ON` so apps run normally without continuous buffer commits. `Screenshots.captureDisplay` uses `WindowManagerService.captureDisplay` on demand, creating a screenshot only when requested, while `@popcan.screen` attaches an encoder `Surface` only during an active stream.
+- **Adaptive VSync HWC wrapper.** `hwcomposer.popcan.so` wraps `hwcomposer.redroid.so` and drives VSync timing (`4 Hz` idle, `20 Hz` for 400 ms on input/launch/screenshot boost, full FPS while `@popcan.screen` has active streams) via `@popcan.hwc`.
+
+## 86. Concurrent same-app agents via clone profiles and per-UID isolation (2026-12-13)
+
+Running multiple agents against the same application simultaneously on one container avoids launching N separate Android containers.
+
+- **Clone profiles (`PROFILE_CLONE`).** `Profiles` exposes `profiles.list`, `profiles.ensure`, `profiles.remove`, and `profiles.install` over Android's clone profile type, with `PopcanProfiles.cloneBuilder` in `services.jar` raising the clone limit to 16 and `apps.*`, `display.launch`, `tasks.list`, `appdata.*`, and `popcan-data` accepting optional `user`. Each clone shares the installed APK while isolating `/data/user/<user>`, `/data/user_de/<user>`, clipboard, and network UID rules.
+- **Per-UID isolation and process freezing.** `PopcanClipboard` keeps clone clipboards separate, `PopcanLocation` applies per-UID coordinates from `DeviceConfig`, and `apps.freeze` (`appFreeze`) suspends idle per-UID app processes via cgroup v2 `cgroup.freeze` in `popcan-data` (because stock host `binder_linux` lacks Android's binder freeze ioctl).
+
+## 87. Headless Wi-Fi transport via Connectivity RRO and netlink masquerade without mac80211_hwsim (2026-12-13)
+
+Eliminates `mac80211_hwsim` host kernel module requirements, `wpa_supplicant`, `hostapd`, and the Alpine Linux `nft` userland.
+
+- **`PopcanNoEthernetConnectivity` RRO + `popcan-net -masquerade`.** Extending `PopcanNoEthernetConnectivity` with `config_ethernet_interfaces` (`uplink0;*;;1`) causes `EthernetTracker` to register `uplink0` with `NetworkCapabilities.TRANSPORT_WIFI`, while `popcan-wifi.sh` configures IPv4 NAT with `popcan-net -masquerade`. Tracing writes in `wifi.rc` are cleared, unused `wificond`/`incidentd` services are disabled, and unused system apps are pruned.

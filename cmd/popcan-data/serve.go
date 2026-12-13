@@ -23,8 +23,11 @@ var sqlite3 = "/system/bin/sqlite3"
 type request struct {
 	Op      string   `json:"op"`
 	Package string   `json:"package,omitempty"`
+	User    int      `json:"user,omitempty"`
+	ToUser  int      `json:"toUser,omitempty"`
 	Parts   []string `json:"parts,omitempty"`
 	Cache   bool     `json:"cache,omitempty"`
+	Frozen  bool     `json:"frozen,omitempty"`
 	Size    int64    `json:"size,omitempty"`
 	queryRequest
 	logQuery
@@ -50,13 +53,16 @@ func decodeRequest(line []byte) (request, *failure) {
 	if err := json.Unmarshal(line, &r); err != nil {
 		return r, fail("bad_request", "not a JSON object")
 	}
+	if r.User < 0 || r.User > maxUser {
+		return r, fail("bad_params", "user must be 0 to %d", maxUser)
+	}
 	switch r.Op {
 	case "logs":
 		if err := r.logQuery.validate(); err != nil {
 			return r, fail("bad_params", "%v", err)
 		}
 		return r, nil
-	case "databases":
+	case "databases", "freeze":
 	case "images":
 		if r.Since < 0 || r.Max < 0 {
 			return r, fail("bad_params", "since and max must not be negative")
@@ -81,6 +87,15 @@ func decodeRequest(line []byte) (request, *failure) {
 		if r.Op == "import" && (r.Size <= 0 || r.Size > maxImport) {
 			return r, fail("bad_params", "size must be 1 byte to 64 GiB")
 		}
+	case "clone":
+		parts, err := parseParts(r.Parts)
+		if err != nil {
+			return r, fail("bad_params", "%v", err)
+		}
+		r.Parts = parts
+		if r.ToUser <= 0 || r.ToUser > maxUser || r.ToUser == r.User {
+			return r, fail("bad_params", "toUser must be 1 to %d and differ from user", maxUser)
+		}
 	default:
 		return r, fail("unknown_method", "unknown op")
 	}
@@ -103,7 +118,7 @@ type outcome struct {
 func runJob(ctx context.Context, j job, l layout, in io.Reader, out io.Writer) (any, *failure) {
 	a := app{Package: j.Req.Package, UID: j.UID}
 	switch j.Req.Op {
-	case "databases":
+	case "databases", "freeze":
 		dbs, err := findDatabases(l, a.Package)
 		if err != nil {
 			return nil, fail("internal", "%v", err)
@@ -137,8 +152,37 @@ func runJob(ctx context.Context, j job, l layout, in io.Reader, out io.Writer) (
 			return st, fail("invalid", "%v", err)
 		}
 		return st, nil
+	case "clone_import":
+		lr := io.LimitReader(in, maxImport)
+		st, err := importTar(lr, l, a.Package, j.Req.Parts, a.owner())
+		_, _ = io.Copy(io.Discard, lr)
+		if err != nil {
+			return st, fail("invalid", "%v", err)
+		}
+		return st, nil
+	case "clone":
+		return cloneData(l, l.forUser(j.Req.ToUser), a.Package, j.Req.Parts, j.Req.Cache, a.forUser(j.Req.ToUser).owner())
 	}
 	return nil, fail("unknown_method", "unknown op")
+}
+
+func cloneData(src, dst layout, pkg string, parts []string, cache bool, to owner) (stats, *failure) {
+	pr, pw := io.Pipe()
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := exportTar(pw, src, pkg, parts, cache)
+		_ = pw.CloseWithError(err)
+		errCh <- err
+	}()
+	st, err := importTar(pr, dst, pkg, parts, to)
+	_ = pr.Close()
+	if expErr := <-errCh; expErr != nil {
+		return st, fail("internal", "%v", expErr)
+	}
+	if err != nil {
+		return st, fail("invalid", "%v", err)
+	}
+	return st, nil
 }
 
 func runQuery(ctx context.Context, l layout, pkg string, q queryRequest) (any, *failure) {

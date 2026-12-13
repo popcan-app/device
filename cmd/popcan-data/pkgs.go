@@ -13,6 +13,8 @@ const (
 	maxPackagesList = 8 << 20
 	firstAppUID     = 10000
 	lastAppUID      = 19999
+	perUserRange    = 100000
+	maxUser         = 99
 	cacheGIDOffset  = 10000
 	extDataRW       = 1078
 	extObbRW        = 1079
@@ -24,6 +26,13 @@ var packageName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$`
 type app struct {
 	Package string
 	UID     int
+}
+
+func (a app) forUser(u int) app {
+	if u <= 0 {
+		return a
+	}
+	return app{Package: a.Package, UID: u*perUserRange + a.UID}
 }
 
 func (a app) cacheGID() int { return a.UID + cacheGIDOffset }

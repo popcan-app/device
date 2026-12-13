@@ -7,8 +7,10 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile;
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod;
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction;
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11n;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11x;
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21t;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction3rc;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference;
@@ -34,6 +36,10 @@ import java.util.zip.ZipOutputStream;
 public final class Patch {
     static final String PACKAGE_INFO = "Landroid/content/pm/PackageInfo;";
     static final String SURFACE = "Landroid/view/SurfaceControl;";
+    static final String DISPLAY_INFO = "Lcom/android/server/display/DisplayDeviceInfo;";
+    static final String USER_BUILDER = "Lcom/android/server/pm/UserTypeDetails$Builder;";
+    static final String LOCATION = "Landroid/location/Location;";
+    static final String LAST_LOC_REQ = "Landroid/location/LastLocationRequest;";
     static final int ALLOW = 2;
 
     record Target(String type, String name, List<String> params, String ret, Function<Method, List<Method>> edit) {
@@ -46,7 +52,21 @@ public final class Patch {
             new Target("Lcom/android/server/pm/ComputerEngine;", "generatePackageInfo",
                     List.of("Lcom/android/server/pm/pkg/PackageStateInternal;", "J", "I"), PACKAGE_INFO, Patch::signatures),
             new Target("Lcom/android/server/wm/WindowState;", "getTouchOcclusionMode", List.of(), "I", Patch::allow),
-            new Target("Lcom/android/server/wm/Dimmer$DimState;", "makeDimLayer", List.of(), SURFACE, Patch::trustedDim));
+            new Target("Lcom/android/server/wm/Dimmer$DimState;", "makeDimLayer", List.of(), SURFACE, Patch::trustedDim),
+            new Target("Lcom/android/server/display/VirtualDisplayAdapter$VirtualDisplayDevice;", "getDisplayDeviceInfoLocked",
+                    List.of(), DISPLAY_INFO, Patch::keepDisplayOn),
+            new Target("Lcom/android/server/pm/UserTypeFactory;", "getDefaultTypeProfileClone",
+                    List.of(), USER_BUILDER, Patch::cloneProfile),
+            new Target("Lcom/android/server/clipboard/ClipboardService;", "getIntendingUserId",
+                    List.of("Ljava/lang/String;", "I"), "I", Patch::clipboardUser),
+            new Target("Lcom/android/server/clipboard/ClipboardService;", "getRelatedProfiles",
+                    List.of("I"), "Ljava/util/List;", Patch::clipboardProfiles),
+            new Target("Lcom/android/server/clipboard/ClipboardService;", "clipboardAccessAllowed",
+                    List.of("I", "Ljava/lang/String;", "Ljava/lang/String;", "I", "I", "I", "Z"), "Z", Patch::clipboardAccess),
+            new Target("Lcom/android/server/clipboard/ClipboardService;", "addActiveOwnerLocked",
+                    List.of("I", "I", "Ljava/lang/String;"), "V", Patch::clipboardOwner),
+            new Target("Lcom/android/server/location/LocationManagerService;", "getLastLocation",
+                    List.of("Ljava/lang/String;", LAST_LOC_REQ, "Ljava/lang/String;", "Ljava/lang/String;"), LOCATION, Patch::callerLocation));
 
     public static void main(String[] args) throws Exception {
         if (args.length != 3) fail("usage: Patch services.jar helper.dex out.jar");
@@ -154,6 +174,98 @@ public final class Patch {
                 new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 1, 1, 0, 0, 0, 0, base),
                 new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
                 new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0, trusted),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
+    }
+
+    static List<Method> keepDisplayOn(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", List.of(), DISPLAY_INFO);
+        ImmutableMethodReference keepOn = new ImmutableMethodReference("Lcom/android/server/display/PopcanDisplays;", "keepOn",
+                List.of(DISPLAY_INFO), DISPLAY_INFO);
+        return List.of(renamed(m), body(m, 2,
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 1, 1, 0, 0, 0, 0, base),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0, keepOn),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
+    }
+
+    static List<Method> cloneProfile(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", List.of(), USER_BUILDER);
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/pm/PopcanProfiles;", "cloneBuilder",
+                List.of(USER_BUILDER), USER_BUILDER);
+        return List.of(renamed(m), body(m, 1,
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0, base),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0, hook),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
+    }
+
+    static List<Method> clipboardUser(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base",
+                List.of("Ljava/lang/String;", "I"), "I");
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/clipboard/PopcanClipboard;", "intendingUser",
+                List.of("I", "I"), "I");
+        return List.of(renamed(m), body(m, 4,
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 3, 1, 2, 3, 0, 0, base),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 3, 0, 0, 0, hook),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                new ImmutableInstruction11x(Opcode.RETURN, 0)));
+    }
+
+    static List<Method> clipboardProfiles(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base",
+                List.of("I"), "Ljava/util/List;");
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/clipboard/PopcanClipboard;", "relatedProfiles",
+                List.of("Ljava/util/List;", "I"), "Ljava/util/List;");
+        return List.of(renamed(m), body(m, 3,
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 1, 2, 0, 0, 0, base),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 2, 0, 0, 0, hook),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
+    }
+
+    static List<Method> clipboardAccess(Method m) {
+        List<String> params = params(m);
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", params, "Z");
+        ImmutableMethodReference allow = new ImmutableMethodReference("Lcom/android/server/clipboard/PopcanClipboard;", "allowCrossUser",
+                List.of("Ljava/lang/String;", "I"), "Z");
+        return List.of(renamed(m), body(m, 9,
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 3, 5, 0, 0, 0, allow),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                new ImmutableInstruction21t(Opcode.IF_EQZ, 0, 3),
+                new ImmutableInstruction11x(Opcode.RETURN, 0),
+                new ImmutableInstruction3rc(Opcode.INVOKE_VIRTUAL_RANGE, 1, 8, base),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                new ImmutableInstruction11x(Opcode.RETURN, 0)));
+    }
+
+    static List<Method> clipboardOwner(Method m) {
+        List<String> params = params(m);
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", params, "V");
+        ImmutableMethodReference allow = new ImmutableMethodReference("Lcom/android/server/clipboard/PopcanClipboard;", "allowCrossUser",
+                List.of("Ljava/lang/String;", "I"), "Z");
+        return List.of(renamed(m), body(m, 5,
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 4, 2, 0, 0, 0, allow),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                new ImmutableInstruction21t(Opcode.IF_EQZ, 0, 3),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID),
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 4, 1, 2, 3, 4, 0, base),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID)));
+    }
+
+    static List<Method> callerLocation(Method m) {
+        List<String> params = params(m);
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", params, LOCATION);
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/location/PopcanLocation;", "forCaller",
+                List.of(LOCATION, "Ljava/lang/String;"), LOCATION);
+        return List.of(renamed(m), body(m, 6,
+                new ImmutableInstruction3rc(Opcode.INVOKE_VIRTUAL_RANGE, 1, 5, base),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 2, 0, 0, 0, hook),
                 new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
                 new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
     }

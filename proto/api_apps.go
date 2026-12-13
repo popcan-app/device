@@ -21,6 +21,7 @@ type Apps struct {
 
 type PackageRef struct {
 	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
 }
 
 type AppIcon struct {
@@ -38,6 +39,7 @@ type AppColors struct {
 type AppLaunch struct {
 	Package  string `json:"package"`
 	Display  int    `json:"display"`
+	User     int    `json:"user,omitempty"`
 	Activity string `json:"activity,omitempty"`
 	NewTask  bool   `json:"newTask,omitempty"`
 	URL      string `json:"url,omitempty"`
@@ -47,10 +49,62 @@ type AppLaunched struct {
 	Component string `json:"component"`
 	Package   string `json:"package"`
 	Display   int    `json:"display"`
+	User      int    `json:"user,omitempty"`
 }
 
 type AppsRunning struct {
 	Package string `json:"package,omitempty"`
+	User    *int   `json:"user,omitempty"`
+}
+
+type AppFreeze struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Frozen  *bool  `json:"frozen,omitempty"`
+}
+
+type AppFrozen struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Frozen  bool   `json:"frozen"`
+	PIDs    []int  `json:"pids"`
+}
+
+type Profile struct {
+	User    int    `json:"user"`
+	Type    string `json:"type"`
+	Name    string `json:"name"`
+	Running bool   `json:"running"`
+	Created bool   `json:"created,omitempty"`
+}
+
+type Profiles struct {
+	Profiles []Profile `json:"profiles"`
+}
+
+type ProfileEnsure struct {
+	User  int    `json:"user,omitempty"`
+	Name  string `json:"name,omitempty"`
+	Fresh bool   `json:"fresh,omitempty"`
+}
+
+type ProfileRef struct {
+	User int `json:"user"`
+}
+
+type ProfileRemoved struct {
+	User    int  `json:"user"`
+	Removed bool `json:"removed"`
+}
+
+type ProfileInstall struct {
+	Package string `json:"package"`
+	User    int    `json:"user"`
+}
+
+type ProfileInstalled struct {
+	Package string `json:"package"`
+	User    int    `json:"user"`
 }
 
 type Process struct {
@@ -95,6 +149,26 @@ func (a API) AppsClearCache(ctx context.Context, p PackageRef) (PackageRef, erro
 
 func (a API) AppsRunning(ctx context.Context, p AppsRunning) (Processes, error) {
 	return call[Processes](ctx, a, "apps.running", p)
+}
+
+func (a API) AppsFreeze(ctx context.Context, p AppFreeze) (AppFrozen, error) {
+	return call[AppFrozen](ctx, a, "apps.freeze", p)
+}
+
+func (a API) ProfilesList(ctx context.Context) (Profiles, error) {
+	return call[Profiles](ctx, a, "profiles.list", nil)
+}
+
+func (a API) ProfilesEnsure(ctx context.Context, p ProfileEnsure) (Profile, error) {
+	return call[Profile](ctx, a, "profiles.ensure", p)
+}
+
+func (a API) ProfilesRemove(ctx context.Context, p ProfileRef) (ProfileRemoved, error) {
+	return call[ProfileRemoved](ctx, a, "profiles.remove", p)
+}
+
+func (a API) ProfilesInstall(ctx context.Context, p ProfileInstall) (ProfileInstalled, error) {
+	return call[ProfileInstalled](ctx, a, "profiles.install", p)
 }
 
 type ContactName struct {

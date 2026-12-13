@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,19 @@ var deviceLayout = layout{
 	DE:       "/data/user_de/0",
 	External: "/data/media/0/Android/data",
 	Obb:      "/data/media/0/Android/obb",
+}
+
+func (l layout) forUser(u int) layout {
+	if u <= 0 {
+		return l
+	}
+	suf := "/" + strconv.Itoa(u)
+	return layout{
+		Data:     strings.TrimSuffix(l.Data, "/0") + suf,
+		DE:       strings.TrimSuffix(l.DE, "/0") + suf,
+		External: strings.TrimSuffix(l.External, "/0/Android/data") + suf + "/Android/data",
+		Obb:      strings.TrimSuffix(l.Obb, "/0/Android/obb") + suf + "/Android/obb",
+	}
 }
 
 func (l layout) root(part, pkg string) string {

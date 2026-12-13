@@ -4,18 +4,14 @@ import android.app.ActivityOptions;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.graphics.Bitmap;
-import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
-import android.media.Image;
-import android.media.ImageReader;
-import android.os.Handler;
-import android.os.HandlerThread;
+import android.os.Bundle;
+import android.os.UserHandle;
 import android.util.DisplayMetrics;
 import android.view.Display;
-import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,19 +27,14 @@ final class Displays {
     private static final int FLAG_SYSTEM_DECORATIONS = 1 << 9;
     private static final int FLAG_TRUSTED = 1 << 10;
     private static final int FLAG_OWN_FOCUS = 1 << 14;
-    private static final int MAX_DISPLAYS = 8;
+    private static final int MAX_DISPLAYS = 16;
     private static final int MAX_SIDE = 4096;
 
     private static final class Owned {
         final VirtualDisplay display;
-        final ImageReader reader;
-        final HandlerThread thread;
-        Image last;
 
-        Owned(VirtualDisplay display, ImageReader reader, HandlerThread thread) {
+        Owned(VirtualDisplay display) {
             this.display = display;
-            this.reader = reader;
-            this.thread = thread;
         }
     }
 
@@ -59,26 +50,10 @@ final class Displays {
         String name = p.has("name") ? Limits.text(p, "name") : "popcan-" + names.incrementAndGet();
         int flags = FLAG_PUBLIC | FLAG_OWN_CONTENT_ONLY | FLAG_SUPPORTS_TOUCH | FLAG_DESTROY_CONTENT_ON_REMOVAL | FLAG_TRUSTED | FLAG_OWN_FOCUS;
         if (p.optBoolean("decorations")) flags |= FLAG_SYSTEM_DECORATIONS;
-        HandlerThread t = new HandlerThread("popcan-display");
-        t.start();
-        ImageReader reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
-        VirtualDisplay vd = c.getSystemService(DisplayManager.class).createVirtualDisplay(name, w, h, dpi, reader.getSurface(), flags);
-        if (vd == null) {
-            reader.close();
-            t.quitSafely();
-            throw new Server.Failure("rejected", "the display was not created");
-        }
-        Owned o = new Owned(vd, reader, t);
-        reader.setOnImageAvailableListener(r -> {
-            Image img = r.acquireLatestImage();
-            if (img == null) return;
-            synchronized (o) {
-                if (o.last != null) o.last.close();
-                o.last = img;
-            }
-        }, new Handler(t.getLooper()));
+        VirtualDisplay vd = c.getSystemService(DisplayManager.class).createVirtualDisplay(name, w, h, dpi, null, flags);
+        if (vd == null) throw new Server.Failure("rejected", "the display was not created");
         int id = vd.getDisplay().getDisplayId();
-        owned.put(id, o);
+        owned.put(id, new Owned(vd));
         return describe(vd.getDisplay());
     }
 
@@ -88,19 +63,9 @@ final class Displays {
         Browser.close(c, id);
         Owned o = owned.remove(id);
         if (o == null) throw new Server.Failure("not_found", "no Popcan display " + id);
-        release(o);
+        o.display.release();
         Input.forget(id);
         return new JSONObject();
-    }
-
-    private static void release(Owned o) {
-        o.display.release();
-        synchronized (o) {
-            if (o.last != null) o.last.close();
-            o.last = null;
-        }
-        o.reader.close();
-        o.thread.quitSafely();
     }
 
     static JSONObject list(Context c) throws Exception {
@@ -119,12 +84,31 @@ final class Displays {
                 .put("popcan", owned.containsKey(d.getDisplayId()));
     }
 
+    @SuppressWarnings("unchecked")
+    private static List<ResolveInfo> queryUser(PackageManager pm, Intent q, int user) throws Exception {
+        if (user == 0) return pm.queryIntentActivities(q, 0);
+        UserHandle uh = (UserHandle) UserHandle.class.getMethod("of", int.class).invoke(null, user);
+        return (List<ResolveInfo>) PackageManager.class.getMethod("queryIntentActivitiesAsUser", Intent.class, int.class, UserHandle.class)
+                .invoke(pm, q, 0, uh);
+    }
+
+    static void startForUser(Context c, Intent i, Bundle opts, int user) throws Exception {
+        if (user == 0) {
+            c.startActivity(i, opts);
+            return;
+        }
+        UserHandle uh = (UserHandle) UserHandle.class.getMethod("of", int.class).invoke(null, user);
+        Context.class.getMethod("startActivityAsUser", Intent.class, Bundle.class, UserHandle.class).invoke(c, i, opts, uh);
+    }
+
     static JSONObject launch(Context c, JSONObject p) throws Exception {
         int id = p.optInt("display", -1);
         if (!exists(c, id)) throw new Server.Failure("not_found", "no display " + id);
+        int user = Apps.user(p);
+        if (user != 0) Profiles.require(c, user);
         if (p.has("uri")) return Intents.view(c, id, p);
         String pkg = Limits.id(p, "package");
-        if (pkg.equals(Browser.CHROMIUM) && !p.has("activity")) {
+        if (pkg.equals(Browser.CHROMIUM) && !p.has("activity") && user == 0) {
             String url = p.has("url") ? Limits.text(p, "url") : "about:blank";
             JSONObject r = Browser.open(c, id, new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)), null, p.optBoolean("newTask"));
             return r.put("component", Browser.WINDOW.flattenToShortString());
@@ -135,7 +119,7 @@ final class Displays {
             i = new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(pkg, Limits.id(p, "activity")));
         } else {
             Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg);
-            List<ResolveInfo> l = c.getPackageManager().queryIntentActivities(q, 0);
+            List<ResolveInfo> l = queryUser(c.getPackageManager(), q, user);
             if (l.isEmpty()) throw new Server.Failure("not_found", "no launcher activity in " + pkg);
             i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                     .setComponent(new ComponentName(pkg, l.get(0).activityInfo.name));
@@ -143,8 +127,11 @@ final class Displays {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (p.optBoolean("newTask")) i.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         ActivityOptions o = ActivityOptions.makeBasic().setLaunchDisplayId(id);
-        c.startActivity(i, o.toBundle());
-        return new JSONObject().put("component", i.getComponent().flattenToShortString());
+        Hwc.boost();
+        startForUser(c, i, o.toBundle(), user);
+        JSONObject out = new JSONObject().put("component", i.getComponent().flattenToShortString());
+        if (user != 0) out.put("user", user);
+        return out;
     }
 
     static JSONObject screenshot(JSONObject p) throws Exception {
@@ -157,23 +144,5 @@ final class Displays {
 
     static boolean exists(Context c, int id) {
         return !Screen.mirrors(id) && c.getSystemService(DisplayManager.class).getDisplay(id) != null;
-    }
-
-    static Bitmap frame(int id) throws Exception {
-        Owned o = owned.get(id);
-        if (o == null) throw new Server.Failure("not_found", "no Popcan display " + id);
-        Bitmap b;
-        synchronized (o) {
-            if (o.last == null) throw new Server.Failure("not_ready", "no frame yet");
-            Image.Plane pl = o.last.getPlanes()[0];
-            int w = o.last.getWidth(), h = o.last.getHeight();
-            int stride = pl.getRowStride() / pl.getPixelStride();
-            Bitmap full = Bitmap.createBitmap(stride, h, Bitmap.Config.ARGB_8888);
-            ByteBuffer buf = pl.getBuffer();
-            buf.rewind();
-            full.copyPixelsFromBuffer(buf);
-            b = Bitmap.createBitmap(full, 0, 0, w, h);
-        }
-        return b;
     }
 }

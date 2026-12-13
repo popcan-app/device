@@ -131,9 +131,17 @@ func (s *session) serve() {
 		s.failed(fail("bad_params", "%v", err))
 		return
 	}
+	target := a.forUser(req.User)
 	switch req.Op {
+	case "freeze":
+		pids, f := freezeUID("/sys/fs/cgroup", target.UID, req.Frozen)
+		if f != nil {
+			s.failed(f)
+			return
+		}
+		_ = s.reply(ok(map[string]any{"pids": pids}))
 	case "databases", "query", "images", "image":
-		out, f := s.work(job{Req: req, UID: a.UID}, a, nil, nil)
+		out, f := s.work(job{Req: req, UID: target.UID}, target, nil, nil)
 		if f != nil {
 			s.failed(f)
 			return
@@ -143,8 +151,8 @@ func (s *session) serve() {
 		if s.reply(ok(nil)) != nil {
 			return
 		}
-		if _, f := s.work(job{Req: req, UID: a.UID}, a, nil, s.conn); f != nil {
-			log.Printf("export %s: %s", a.Package, f.Message)
+		if _, f := s.work(job{Req: req, UID: target.UID}, target, nil, s.conn); f != nil {
+			log.Printf("export %s: %s", target.Package, f.Message)
 		}
 	case "import":
 		if s.reply(ok(nil)) != nil {
@@ -159,10 +167,39 @@ func (s *session) serve() {
 			_, _ = io.CopyN(pw, s.in, req.Size)
 			pw.Close()
 		}()
-		out, f := s.work(job{Req: req, UID: a.UID}, a, pr, nil)
+		out, f := s.work(job{Req: req, UID: target.UID}, target, pr, nil)
 		pr.Close()
 		if f == nil {
-			relabel(deviceLayout, a.Package, req.Parts)
+			relabel(deviceLayout.forUser(req.User), target.Package, req.Parts)
+		}
+		if f != nil {
+			s.failed(f)
+			return
+		}
+		_ = s.reply(ok(out))
+	case "clone":
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			s.failed(fail("internal", "%v", err))
+			return
+		}
+		expCh := make(chan *failure, 1)
+		expReq := request{Op: "export", Package: req.Package, User: req.User, Parts: req.Parts, Cache: req.Cache}
+		go func() {
+			_, ef := s.work(job{Req: expReq, UID: target.UID}, target, nil, pipeConn(pw))
+			_ = pw.Close()
+			expCh <- ef
+		}()
+		dst := a.forUser(req.ToUser)
+		impReq := request{Op: "clone_import", Package: req.Package, User: req.ToUser, Parts: req.Parts}
+		out, f := s.work(job{Req: impReq, UID: dst.UID}, dst, pr, nil)
+		pr.Close()
+		ef := <-expCh
+		if f == nil && ef != nil {
+			f = ef
+		}
+		if f == nil {
+			relabel(deviceLayout.forUser(req.ToUser), dst.Package, req.Parts)
 		}
 		if f != nil {
 			s.failed(f)
@@ -189,7 +226,23 @@ func readLine(r *bufio.Reader, max int) ([]byte, error) {
 	}
 }
 
-func (s *session) work(j job, a app, in *os.File, out *net.UnixConn) (json.RawMessage, *failure) {
+type fileOut interface {
+	File() (*os.File, error)
+}
+
+type osPipeFile struct{ f *os.File }
+
+func (p osPipeFile) File() (*os.File, error) {
+	fd, err := unix.Dup(int(p.f.Fd()))
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), p.f.Name()), nil
+}
+
+func pipeConn(f *os.File) fileOut { return osPipeFile{f} }
+
+func (s *session) work(j job, a app, in *os.File, out fileOut) (json.RawMessage, *failure) {
 	jr, jw, err := os.Pipe()
 	if err != nil {
 		return nil, fail("internal", "%v", err)
@@ -258,7 +311,7 @@ func worker() {
 	if err := json.NewDecoder(io.LimitReader(jf, maxRequest+1024)).Decode(&j); err != nil {
 		o.Error = fail("internal", "job: %v", err)
 	} else {
-		res, f := runJob(context.Background(), j, deviceLayout, os.Stdin, os.Stdout)
+		res, f := runJob(context.Background(), j, deviceLayout.forUser(j.Req.User), os.Stdin, os.Stdout)
 		o.Error = f
 		if res != nil {
 			o.Result, _ = json.Marshal(res)

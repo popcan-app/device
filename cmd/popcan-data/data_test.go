@@ -271,6 +271,9 @@ func TestDecodeRequest(t *testing.T) {
 		`{"op":"image","package":"com.example.app","path":"data/cache/../shared_prefs/a.xml"}`,
 		`{"op":"image","package":"com.example.app","path":"data/cache/a","offset":9000}`,
 		`{"op":"images","package":"app.popcan.device"}`,
+		`{"op":"export","package":"com.example.app","user":100}`,
+		`{"op":"clone","package":"com.example.app","user":0,"toUser":0}`,
+		`{"op":"clone","package":"com.example.app","user":2,"toUser":2}`,
 		`nope`,
 	} {
 		if _, f := decodeRequest([]byte(bad)); f == nil {
@@ -288,6 +291,37 @@ func TestDecodeRequest(t *testing.T) {
 	r, f = decodeRequest([]byte(`{"op":"images","package":"com.example.app","since":1700000000000,"max":100}`))
 	if f != nil || r.Since != 1700000000000 || r.Max != 100 {
 		t.Fatal(r.logQuery, f)
+	}
+	r, f = decodeRequest([]byte(`{"op":"clone","package":"com.example.app","user":0,"toUser":10}`))
+	if f != nil || r.User != 0 || r.ToUser != 10 || !slices.Equal(r.Parts, []string{"data", "user_de"}) {
+		t.Fatal(r, f)
+	}
+}
+
+func TestUserLayoutAndClone(t *testing.T) {
+	l := deviceLayout.forUser(10)
+	if l.Data != "/data/user/10" || l.DE != "/data/user_de/10" ||
+		l.External != "/data/media/10/Android/data" || l.Obb != "/data/media/10/Android/obb" {
+		t.Fatalf("forUser(10): %+v", l)
+	}
+	a := app{Package: "com.example.app", UID: 10075}.forUser(10)
+	if a.UID != 1010075 || a.cacheGID() != 1020075 {
+		t.Fatalf("forUser uid/gid: %+v %d", a, a.cacheGID())
+	}
+	src, dst := testLayout(t), testLayout(t)
+	pkg := "com.example.app"
+	write(t, src.root("data", pkg)+"/files/token.txt", "abc")
+	write(t, src.root("data", pkg)+"/cache/tmp.bin", "cached")
+	st, fail := cloneData(src, dst, pkg, []string{"data", "user_de"}, false, testOwner())
+	if fail != nil || st.Bytes != 3 {
+		t.Fatalf("cloneData: %+v %v", st, fail)
+	}
+	got, err := os.ReadFile(dst.root("data", pkg) + "/files/token.txt")
+	if err != nil || string(got) != "abc" {
+		t.Fatalf("cloned file: %q %v", got, err)
+	}
+	if _, err := os.Stat(dst.root("data", pkg) + "/cache/tmp.bin"); !os.IsNotExist(err) {
+		t.Fatal("cache copied without cache=true")
 	}
 }
 
@@ -340,5 +374,44 @@ func TestWorkerGroups(t *testing.T) {
 		if got := workerGroups(a, tt.op, tt.parts); !slices.Equal(got, tt.want) {
 			t.Errorf("%s %v: %v, want %v", tt.op, tt.parts, got, tt.want)
 		}
+	}
+}
+
+func TestFreezeRequestAndUID(t *testing.T) {
+	req, f := decodeRequest([]byte(`{"op":"freeze","package":"com.example.app","user":10,"frozen":true}`))
+	if f != nil || req.Op != "freeze" || req.User != 10 || !req.Frozen {
+		t.Fatalf("decode freeze: %+v %v", req, f)
+	}
+	cg := t.TempDir()
+	pids, f := freezeUID(cg, 10065, true)
+	if f != nil || len(pids) != 0 {
+		t.Fatalf("missing uid dir: %v %v", pids, f)
+	}
+	live := filepath.Join(cg, "apps", "uid_10065", "pid_1234")
+	dead := filepath.Join(cg, "apps", "uid_10065", "pid_999")
+	other := filepath.Join(cg, "uid_10065", "pid_2000")
+	write(t, filepath.Join(live, "cgroup.procs"), "1234\n")
+	write(t, filepath.Join(live, "cgroup.freeze"), "0\n")
+	write(t, filepath.Join(dead, "cgroup.procs"), "")
+	write(t, filepath.Join(dead, "cgroup.freeze"), "0\n")
+	write(t, filepath.Join(other, "cgroup.procs"), "2000\n")
+	write(t, filepath.Join(other, "cgroup.freeze"), "0\n")
+
+	pids, f = freezeUID(cg, 10065, true)
+	if f != nil || !slices.Equal(pids, []int{1234, 2000}) {
+		t.Fatalf("freeze: %v %v", pids, f)
+	}
+	if b, _ := os.ReadFile(filepath.Join(live, "cgroup.freeze")); string(b) != "1\n" {
+		t.Fatalf("live cgroup.freeze = %q, want 1", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dead, "cgroup.freeze")); string(b) != "0\n" {
+		t.Fatalf("dead cgroup.freeze = %q, want untouched", b)
+	}
+	pids, f = freezeUID(cg, 10065, false)
+	if f != nil || !slices.Equal(pids, []int{1234, 2000}) {
+		t.Fatalf("unfreeze: %v %v", pids, f)
+	}
+	if b, _ := os.ReadFile(filepath.Join(live, "cgroup.freeze")); string(b) != "0\n" {
+		t.Fatalf("live cgroup.freeze after unfreeze = %q, want 0", b)
 	}
 }

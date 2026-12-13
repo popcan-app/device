@@ -1,13 +1,17 @@
 package app.popcan.device;
 
 import android.graphics.Bitmap;
+import android.hardware.HardwareBuffer;
+import android.hardware.display.DisplayManager;
 import android.util.Base64;
 import android.view.Display;
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Method;
 import org.json.JSONObject;
 
 final class Screenshots {
     private static final int MAX_SIDE = 4096;
+    private static Method wmsGet, syncListener, captureDisplay, getBuffer, asBitmap, getHwBuffer;
 
     private Screenshots() {}
 
@@ -20,22 +24,69 @@ final class Screenshots {
         if (quality < 1 || quality > 100) throw new Server.Failure("bad_params", "quality: 1 to 100");
         int max = p.has("maxSide") ? p.optInt("maxSide", 0) : p.optInt("maxSize", 0);
         if (max < 0 || max > MAX_SIDE) throw new Server.Failure("bad_params", "maxSide: 0 to " + MAX_SIDE);
-        Bitmap b = scale(capture(id), max);
+        Bitmap raw = capture(id);
+        Bitmap b = scale(raw, max);
+        if (b != raw) raw.recycle();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         if (format.equals("png")) b.compress(Bitmap.CompressFormat.PNG, 100, out);
         else b.compress(Bitmap.CompressFormat.JPEG, quality, out);
-        return new JSONObject().put("id", id).put("width", b.getWidth()).put("height", b.getHeight()).put("format", format)
+        int w = b.getWidth(), h = b.getHeight();
+        b.recycle();
+        return new JSONObject().put("id", id).put("width", w).put("height", h).put("format", format)
                 .put(format, Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
     }
 
+    private static synchronized void initCapture() throws Exception {
+        if (captureDisplay != null) return;
+        wmsGet = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService");
+        Class<?> sc = Class.forName("android.window.ScreenCapture");
+        Class<?> ca = Class.forName("android.window.ScreenCapture$CaptureArgs");
+        Class<?> scl = Class.forName("android.window.ScreenCapture$ScreenCaptureListener");
+        Class<?> sync = Class.forName("android.window.ScreenCapture$SynchronousScreenCaptureListener");
+        Class<?> shb = Class.forName("android.window.ScreenCapture$ScreenshotHardwareBuffer");
+        syncListener = sc.getMethod("createSyncCaptureListener");
+        Object wms = wmsGet.invoke(null);
+        captureDisplay = wms.getClass().getMethod("captureDisplay", int.class, ca, scl);
+        getBuffer = sync.getMethod("getBuffer");
+        asBitmap = shb.getMethod("asBitmap");
+        getHwBuffer = shb.getMethod("getHardwareBuffer");
+    }
+
     static Bitmap capture(int id) throws Exception {
-        if (Displays.owns(id)) return Displays.frame(id);
-        if (id == Display.DEFAULT_DISPLAY) return Ui.screenshot();
-        App a = App.instance;
-        if (a != null && Displays.exists(a, id)) {
-            throw new Server.Failure("unsupported", "display " + id + " is neither the main screen nor a Popcan display");
+        if (Screen.mirrors(id)) throw new Server.Failure("not_found", "no display " + id);
+        if (!Displays.owns(id) && id != Display.DEFAULT_DISPLAY) {
+            App a = App.instance;
+            if (a != null && a.getSystemService(DisplayManager.class).getDisplay(id) != null) {
+                throw new Server.Failure("unsupported", "display " + id + " is neither the main screen nor a Popcan display");
+            }
+            throw new Server.Failure("not_found", "no display " + id);
         }
-        throw new Server.Failure("not_found", "no display " + id);
+        Hwc.boost();
+        try {
+            initCapture();
+            Object wms = wmsGet.invoke(null);
+            Object listener = syncListener.invoke(null);
+            captureDisplay.invoke(wms, id, null, listener);
+            Object buf = getBuffer.invoke(listener);
+            if (buf != null) {
+                Bitmap hw = (Bitmap) asBitmap.invoke(buf);
+                HardwareBuffer hb = (HardwareBuffer) getHwBuffer.invoke(buf);
+                try {
+                    if (hw != null) {
+                        if (hw.getConfig() != Bitmap.Config.HARDWARE) return hw;
+                        Bitmap sw = hw.copy(Bitmap.Config.ARGB_8888, false);
+                        hw.recycle();
+                        if (sw != null) return sw;
+                    }
+                } finally {
+                    if (hb != null) hb.close();
+                }
+            }
+        } catch (Exception e) {
+            if (id != Display.DEFAULT_DISPLAY) throw new Server.Failure("not_ready", "no frame yet");
+        }
+        if (id == Display.DEFAULT_DISPLAY) return Ui.screenshot();
+        throw new Server.Failure("not_ready", "no frame yet");
     }
 
     static Bitmap scale(Bitmap b, int max) {

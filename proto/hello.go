@@ -67,6 +67,8 @@ const (
 	FeaturePermissionPolicy   = "permissionPolicy"
 	FeatureInputSettle        = "inputSettle"
 	FeatureLinkSelection      = "linkSelection"
+	FeatureProfiles           = "profiles"
+	FeatureAppFreeze          = "appFreeze"
 )
 
 var Features = []string{
@@ -87,6 +89,8 @@ var Features = []string{
 	FeaturePermissionPolicy,
 	FeatureInputSettle,
 	FeatureLinkSelection,
+	FeatureProfiles,
+	FeatureAppFreeze,
 }
 
 type Image struct {

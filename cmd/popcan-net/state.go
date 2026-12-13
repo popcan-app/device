@@ -23,6 +23,12 @@ const (
 	aidDNS       = 1051
 )
 
+func isAppOrSandboxUID(uid uint32) bool {
+	user := uid / perUserRange
+	appID := uid % perUserRange
+	return user < guardedUsers && appID >= firstAppUID && appID <= lastAppUID
+}
+
 type Route struct {
 	ID    string `json:"id"`
 	TCP   int    `json:"tcp"`
@@ -199,7 +205,7 @@ func (s *State) normalize() error {
 		}
 	}
 	for u, c := range s.UIDs {
-		if u < firstAppUID || u > lastAppUID {
+		if !isAppOrSandboxUID(u) {
 			return badState("uid %d is not an app uid", u)
 		}
 		c, err := check(fmt.Sprintf("uid %d", u), c)
@@ -219,7 +225,7 @@ func (s State) choice(uid uint32) (c Choice, rejected bool) {
 	if c, ok := s.UIDs[uid]; ok {
 		return c, false
 	}
-	if s.Default != nil && uid >= firstAppUID && uid <= lastAppUID {
+	if s.Default != nil && isAppOrSandboxUID(uid) {
 		return s.Default.Choice, s.Default.Reject
 	}
 	return Choice{Route: direct}, false

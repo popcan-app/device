@@ -8,13 +8,14 @@ The `Dockerfile` is a chain of stages; what the image embeds (redroid, the emula
 redroid 16.0.0_64only ─┐
 sdk (NDK, build-tools, android.jar, aapt2) ─┬─ camera-build ── camera HAL
                                             ├─ gralloc-build ── gralloc.popcan (YUV and BLOB buffers for software rendering)
+                                            ├─ hwcomposer-build ── hwcomposer.popcan (adaptive VSync throttling around hwcomposer.redroid)
                                             ├─ biometrics-build ── fingerprint and face HALs
                                             ├─ sensors-build ── sensors HAL
                                             ├─ apps-build ── app.popcan.device (platform test key)
                                             ├─ contacts-build ── ContactsProvider with the visibility filter (shared test key)
                                             ├─ chromium ── Chromium + WebView APKs, guarded
-                                            ├─ emu ── Wi-Fi HAL, wpa_supplicant from the emulator image
-                                            ├─ rro ── static overlays
+                                            ├─ emu ── optional ARM translation libraries (NDK_TRANSLATION=on, amd64 only)
+                                            ├─ rro ── static overlays (including ServiceConnectivityResources TRANSPORT_WIFI for uplink0)
                                             └─ kernel-compat-build, servicemanager-build
 init (Go) ── popcan-init, popcan-net (per-app routes, DNS steering), popcan-data, popcan-web
 assembled ─ compat ─ capped ─ full ─ prune ─ FROM scratch
@@ -26,7 +27,7 @@ assembled ─ compat ─ capped ─ full ─ prune ─ FROM scratch
 
 1. The container runtime starts `/popcan-init` with the boot arguments (`CMD`) and the `POPCAN_*` environment.
 2. popcan-init reads the identity and the CA certificates, isolates its cgroup, guards the node's sysctls, creates loop devices if missing, binds the identity build.prop over `/system/product/etc/build.prop`, stages the CAs in `/dev/.popcan-ca`, mounts the staged system packages into a copy of `/system/priv-app` and deletes removed ones, runs `popcan-net -guard` to record the container's network and apply the app isolation table `inet popcan_guard`, starts its `--guard` child, confines Android with the AppArmor profile of the same name when there is one, installs the dumpable seccomp filter (DECISIONS 76), and execs `/init` with `popcan.*` arguments removed and `androidboot.serialno` added.
-3. Android boots. `popcan-cacerts` (post-fs-data) adds the staged CAs to the system and user trust stores. `popcan-contacts` (post-fs-data) turns AppSearch's contacts indexer off on a fresh data volume. `popcan-services` (post-fs-data) binds `/system/framework/popcan/services.jar` over the stock `services.jar` and sets `ro.popcan.signatures` when the system app's override flag is set. `popcan-net` (post-fs-data) probes what nf_tables takes and puts back the persisted per-app routes and DNS steering before zygote starts any app. `popcan-data` (post-fs-data) starts the log and app data helper. `popcan-web` (post-fs-data) starts as `shell` and waits on `@popcan.web`. `popcan-wifi` (post-fs-data) builds the router namespace, the radios and the access point and joins `FizzBuzz` once WifiService is up. The biometric HALs start with the other vendor HALs.
+3. Android boots. `popcan-cacerts` (post-fs-data) adds the staged CAs to the system and user trust stores. `popcan-contacts` (post-fs-data) turns AppSearch's contacts indexer off on a fresh data volume. `popcan-services` (post-fs-data) binds `/system/framework/popcan/services.jar` over the stock `services.jar` and sets `ro.popcan.signatures` when the system app's override flag is set. `popcan-net` (post-fs-data) probes what nf_tables takes and puts back the persisted per-app routes and DNS steering before zygote starts any app. `popcan-data` (post-fs-data) starts the log and app data helper. `popcan-web` (post-fs-data) starts as `shell` and waits on `@popcan.web`. `popcan-wifi` (post-fs-data) creates the router namespace, `uplink0` veth, dnsmasq DHCP, and netlink masquerade via `popcan-net -masquerade`. The biometric HALs start with the other vendor HALs.
 4. `app.popcan.device` is persistent: it starts with system_server, sets the device name and the default input method, opens `@popcan.device` and connects to the HALs' sockets; it keeps the screen on and unlocked and every volume stream at maximum.
 5. When `sys.boot_completed` is set, user 0 is unlocked and the system app has started its sync account, the system app reports `ready` and sends `device.ready`; app, package, contacts and calendar calls that came earlier are held until then (PROTOCOL.md, Readiness).
 
@@ -35,7 +36,7 @@ assembled ─ compat ─ capped ─ full ─ prune ─ FROM scratch
 | Component | Where | Talks to |
 |---|---|---|
 | popcan-init | `/popcan-init` | Linux only, before Android |
-| Patched services | `/system/framework/popcan/services.jar` (stock `services.jar` with touch occlusion off, plus `SignatureOverride` and `PopcanTouches`), bound by `/vendor/bin/popcan-services.sh` on every boot | runs inside system_server; the signature override acts only on boots where `ro.popcan.signatures` is set |
+| Patched services | `/system/framework/popcan/services.jar` (stock `services.jar` with touch occlusion off, `PopcanDisplays` keep-on, `PopcanProfiles` clone limits, `PopcanClipboard` user isolation, `PopcanLocation` per-UID overrides, and `SignatureOverride`), bound by `/vendor/bin/popcan-services.sh` on every boot | runs inside system_server; the signature override acts only on boots where `ro.popcan.signatures` is set |
 | Contacts visibility filter | `/system/priv-app/ContactsProvider` (the stock provider with its views filtered and its writes and call log reads guarded by `PopcanVisibility`) | every app's contacts reads and writes, call log reads; the system app's `content://app.popcan.device.contacts` for the rules |
 | Popcan system app | `/system/priv-app/PopcanDevice` | framework APIs, `content://app.popcan.device.contacts` (served to the contacts provider), `@popcan.device`, `@popcan.camera.feed`, `@popcan.microphone`, `@popcan.packages`, `@popcan.screen`, `@popcan.files`, `@popcan.logs`, `@popcan.appdata`, `@popcan.audio` (clients); PackageInstaller sessions, `@popcan.biometrics.*`, `@popcan.sensors`, `@popcan.camera`, `@popcan.nfc` (HALs), `@popcan.net` (popcan-net), `@popcan.web` (popcan-web), `@popcan.data` (popcan-data) |
 | Fingerprint and face HALs | `/vendor/bin/hw/android.hardware.biometrics.*-service.popcan` | framework over binder, the system app over their sockets |
@@ -43,9 +44,10 @@ assembled ─ compat ─ capped ─ full ─ prune ─ FROM scratch
 | NFC HAL | `/vendor/bin/hw/android.hardware.nfc-service.popcan` (an NCI 2 controller simulator; `NFC=on`) | Android's NFC stack (`com.android.nfcservices`) over binder, the system app over `@popcan.nfc` |
 | Camera HAL | `/vendor/bin/hw/android.hardware.camera.provider-popcan` (back and front) | frames from the system app over `@popcan.camera` |
 | Gralloc | `/vendor/lib64/hw/gralloc.popcan.so`, chosen by `gpu_config.sh` in guest mode (`ro.hardware.gralloc=popcan`) | wraps `gralloc.redroid` in every process that allocates or maps buffers; allocates `YCbCr_420_888` and `BLOB` itself |
+| HWC wrapper | `/vendor/lib64/hw/hwcomposer.popcan.so` (`ro.hardware.hwcomposer=popcan`) | wraps `hwcomposer.redroid` with adaptive VSync (4 Hz idle, 20 Hz boost, full FPS while streaming) over `@popcan.hwc` |
 | popcan-net | `/vendor/bin/popcan-net` (root, NET_ADMIN, NET_RAW and BPF), state in `/data/vendor/popcan-net/state.json` | the system app over `@popcan.net`; the kernel's nf_tables (tables `inet popcan_route`, `inet popcan_guard`, `ip`/`ip6 popcan_dns`), socket-filter BPF programs that match a socket's owner (`bpf_get_socket_uid`, which sees the asking app on the resolver's query sockets) and, for `all`, netd's socket tag map, for DNS steering and routed resolver lookups (DECISIONS 64), `cgroup/post_bind` BPF programs on the container's root cgroup that refuse app binds of guarded ports, sock_diag to close the connections of apps whose route changed (DECISIONS 69), and rtnetlink (ip rule pref 9600, table 9600) |
 | popcan-data | `/vendor/bin/popcan-data` (root with SETUID, SETGID, KILL and DAC_READ_SEARCH only; its workers run as the app or as `log`, without capabilities) | the system app over `@popcan.data`; logd through `logcat -B`, `/system/bin/sqlite3`, apps' data directories |
-| Wi-Fi | `/vendor/bin/popcan-wifi.sh`, hostapd, dnsmasq, nft in `/vendor/popcan-net` | the kernel's `mac80211_hwsim` |
+| Wi-Fi | `/vendor/bin/popcan-wifi.sh`, `dnsmasq`, `popcan-net -masquerade`, `PopcanNoEthernetConnectivity` RRO | brings up `uplink0` as `TRANSPORT_WIFI` in Android Connectivity without `mac80211_hwsim`, `hostapd`, or `wpa_supplicant` |
 | popcan-web | `/vendor/bin/popcan-web` (`shell`, no capabilities) | the system app over `@popcan.web`; Chromium's and debuggable WebViews' DevTools sockets (`@chrome_devtools_remote`, `@webview_devtools_remote_<pid>`) |
 | Chromium, WebView | `/system/product/app/Chromium`, `/system/product/app/webview` | links reach Chromium through the system app's `BrowserRouter` (the browser role), one Chromium window per display |
 
@@ -81,7 +83,7 @@ assembled ─ compat ─ capped ─ full ─ prune ─ FROM scratch
 | binder in the kernel (`binder_linux` or built-in binderfs) | Android's IPC | no boot |
 | loop devices (`/dev/loop-control`, block major 7) | APEX activation | no boot |
 | capabilities in `scripts/boot.sh` (Android's list plus `MKNOD`), its seccomp profile or the default one | init and its services | no boot |
-| `mac80211_hwsim` loaded with `radios=0` | simulated Wi-Fi | no Wi-Fi; the uplink is Ethernet `uplink0` |
+| `mac80211_hwsim` | not needed | simulated `uplink0` reports `TRANSPORT_WIFI` directly through `ServiceConnectivityResources` RRO |
 | `/dev/dma_heap/system` | screen encoding with software rendering | no screen stream |
 | `xt_bpf` and `nft_compat` (autoloaded; Android's netd needs `xt_bpf` too) | DNS steering (`net.dns.set`) | `available.dns` false: `net.dns.set` fails with `unsupported` |
 | `CONFIG_CGROUP_BPF`, `CONFIG_INET_DIAG_DESTROY` with `tcp_diag` and `udp_diag` (autoloaded) | refusing app binds of guarded ports; closing the connections of apps that change routes | `binds:false` in `net.isolation.state`, apps can bind a listener's port while it is down; old connections are refused by the rules instead of reset at once |

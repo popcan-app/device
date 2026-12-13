@@ -1,11 +1,5 @@
-# Source of the Popcan device image's GPL and LGPL programs
+# Third-party notices and source metadata
 
-This is `ghcr.io/popcan-app/device:<tag>-source`: the complete corresponding source of the GPL and LGPL programs in `ghcr.io/popcan-app/device:<tag>` for the same architecture, built from the same layer that put their binaries into the image.
+The Popcan device image (`ghcr.io/popcan-app/device:<tag>`) bundles its own `NOTICE`, `LICENSE`, and `LICENSES/` directory (under `/system/etc/popcan/`), along with Go module licence texts under `/system/etc/popcan/licenses/go/`.
 
-- `alpine/<package>-<version>/`: the Alpine aports build directory of each package whose files the image carries (`APKBUILD`, patches and other files) at the installed version, and in `distfiles/` the upstream source archives, verified against the `sha512sums` in the `APKBUILD`.
-- `alpine/MANIFEST`: the Alpine release, each package's version and aports commit, and which installed package and file of the image came from it.
-- `NOTICE`, `LICENSE`, `LICENSES/`: the image's notices and licences.
-
-To rebuild a package, copy its directory into an aports checkout of the `3.22-stable` branch, move the archives from `distfiles/` into abuild's `SRCDEST` and run `abuild -r`.
-
-Extract this image with `docker create --name popcan-source <image> none`, `docker cp popcan-source:/ popcan-source` and `docker rm popcan-source`, or `crane export <image> - | tar -x`.
+The `source` Docker target contains `NOTICE`, `LICENSE`, `LICENSES/`, and this file; no third-party GPL/LGPL Alpine packages are included in the image because routing and NAT are handled directly in `popcan-net`.

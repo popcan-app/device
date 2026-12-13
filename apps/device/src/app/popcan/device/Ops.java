@@ -24,7 +24,7 @@ final class Ops {
     }
 
     static void features(JSONArray f) {
-        f.put("screen").put("files").put("logs").put("appdata").put("appImages").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle");
+        f.put("screen").put("files").put("logs").put("appdata").put("appImages").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze");
     }
 
     static Server.Handler handler(App app, String method) {
@@ -39,6 +39,16 @@ final class Ops {
                 return p -> Apps.clearCache(app, p);
             case "apps.running":
                 return p -> Apps.running(app, p);
+            case "apps.freeze":
+                return p -> Apps.freeze(app, p);
+            case "profiles.list":
+                return p -> Profiles.list(app);
+            case "profiles.ensure":
+                return p -> Profiles.ensure(app, p);
+            case "profiles.remove":
+                return p -> Profiles.remove(app, p);
+            case "profiles.install":
+                return p -> Profiles.install(app, p);
             case "display.keyframe":
                 return Screen::keyframe;
             case "display.streams":

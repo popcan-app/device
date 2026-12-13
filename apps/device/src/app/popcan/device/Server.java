@@ -336,7 +336,7 @@ final class Server {
             case "location.set":
                 return p -> DeviceControl.setLocation(app, p);
             case "location.clear":
-                return p -> DeviceControl.clearLocation(app);
+                return p -> DeviceControl.clearLocation(app, p);
             case "device.state":
                 return p -> DeviceControl.state(app);
             case "device.rotation":

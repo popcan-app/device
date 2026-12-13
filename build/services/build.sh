@@ -14,9 +14,9 @@ rm -rf stubs-classes helper-classes helper-dex patch-classes
 mkdir -p stubs-classes helper-classes helper-dex patch-classes /out
 javac -nowarn --release 11 -encoding UTF-8 -cp "$JAR" -d stubs-classes $(find stubs -name '*.java')
 javac -nowarn --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR" -d helper-classes \
-  src/com/android/server/pm/SignatureOverride.java src/com/android/server/wm/PopcanTouches.java
+  $(find src -name '*.java')
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 28 --lib "$JAR" --classpath stubs-classes \
-  --output helper-dex helper-classes/com/android/server/pm/SignatureOverride.class helper-classes/com/android/server/wm/PopcanTouches.class
+  --output helper-dex $(find helper-classes -name '*.class')
 javac --release 21 -encoding UTF-8 -cp "$LIBS" -d patch-classes Patch.java
 java -cp "patch-classes:$LIBS" Patch /in/services.jar helper-dex/classes.dex unaligned.jar
 "$BT/zipalign" -f 4 unaligned.jar /out/services.jar
@@ -39,11 +39,29 @@ one 'invoke-virtual/range {v1, v2, v3, v4, v5}, Lcom/android/server/pm/ComputerE
 one 'invoke-static {v0, v2, v5}, Lcom/android/server/pm/SignatureOverride;.apply:(Landroid/content/pm/PackageInfo;Lcom/android/server/pm/pkg/PackageState;I)Landroid/content/pm/PackageInfo;'
 one 'invoke-virtual {v1}, Lcom/android/server/wm/Dimmer$DimState;.makeDimLayerBase:()Landroid/view/SurfaceControl;'
 one 'invoke-static {v0}, Lcom/android/server/wm/PopcanTouches;.trusted:(Landroid/view/SurfaceControl;)Landroid/view/SurfaceControl;'
+one 'invoke-virtual {v1}, Lcom/android/server/display/VirtualDisplayAdapter$VirtualDisplayDevice;.getDisplayDeviceInfoLockedBase:()Lcom/android/server/display/DisplayDeviceInfo;'
+one 'invoke-static {v0}, Lcom/android/server/display/PopcanDisplays;.keepOn:(Lcom/android/server/display/DisplayDeviceInfo;)Lcom/android/server/display/DisplayDeviceInfo;'
+one 'invoke-static {}, Lcom/android/server/pm/UserTypeFactory;.getDefaultTypeProfileCloneBase:()Lcom/android/server/pm/UserTypeDetails$Builder;'
+one 'invoke-static {v0}, Lcom/android/server/pm/PopcanProfiles;.cloneBuilder:(Lcom/android/server/pm/UserTypeDetails$Builder;)Lcom/android/server/pm/UserTypeDetails$Builder;'
+one 'invoke-virtual {v1, v2, v3}, Lcom/android/server/clipboard/ClipboardService;.getIntendingUserIdBase:(Ljava/lang/String;I)I'
+one 'invoke-static {v0, v3}, Lcom/android/server/clipboard/PopcanClipboard;.intendingUser:(II)I'
+one 'invoke-virtual {v1, v2}, Lcom/android/server/clipboard/ClipboardService;.getRelatedProfilesBase:(I)Ljava/util/List;'
+one 'invoke-static {v0, v2}, Lcom/android/server/clipboard/PopcanClipboard;.relatedProfiles:(Ljava/util/List;I)Ljava/util/List;'
+one 'invoke-static {v3, v5}, Lcom/android/server/clipboard/PopcanClipboard;.allowCrossUser:(Ljava/lang/String;I)Z'
+one 'invoke-virtual/range {v1, v2, v3, v4, v5, v6, v7, v8}, Lcom/android/server/clipboard/ClipboardService;.clipboardAccessAllowedBase:(ILjava/lang/String;Ljava/lang/String;IIIZ)Z'
+one 'invoke-static {v4, v2}, Lcom/android/server/clipboard/PopcanClipboard;.allowCrossUser:(Ljava/lang/String;I)Z'
+one 'invoke-virtual {v1, v2, v3, v4}, Lcom/android/server/clipboard/ClipboardService;.addActiveOwnerLockedBase:(IILjava/lang/String;)V'
+one 'invoke-virtual/range {v1, v2, v3, v4, v5}, Lcom/android/server/location/LocationManagerService;.getLastLocationBase:(Ljava/lang/String;Landroid/location/LastLocationRequest;Ljava/lang/String;Ljava/lang/String;)Landroid/location/Location;'
+one 'invoke-static {v0, v2}, Lcom/android/server/location/PopcanLocation;.forCaller:(Landroid/location/Location;Ljava/lang/String;)Landroid/location/Location;'
 grep -A 12 "name          : 'getTouchOcclusionMode'" dump.txt | grep -q '|0000: const/4 v0, #int 2'
 grep -q "com.android.server.pm.ComputerEngine.generatePackageInfoBase:(Lcom/android/server/pm/pkg/PackageStateInternal;JI)Landroid/content/pm/PackageInfo;" dump.txt
 grep -q 'com.android.server.wm.Dimmer$DimState.makeDimLayerBase:()Landroid/view/SurfaceControl;' dump.txt
 helpers="patched/classes$((n + 1)).dex"
 "$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/pm/SignatureOverride;'"
 "$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/wm/PopcanTouches;'"
+"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/display/PopcanDisplays;'"
+"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/pm/PopcanProfiles;'"
+"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/clipboard/PopcanClipboard;'"
+"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/location/PopcanLocation;'"
 cd .. && rm -rf check
 chmod 755 /out && chmod 644 /out/services.jar

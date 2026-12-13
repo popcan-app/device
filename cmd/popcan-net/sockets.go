@@ -21,7 +21,7 @@ func (s sock) receives() bool { return s.listen || s.proto == udp && s.remote.Po
 // although the state now puts their app on another route or on the MITM.
 func moved(old, now State) func(sock) bool {
 	return func(s sock) bool {
-		if s.uid < firstAppUID || s.uid > lastAppUID || !s.connected() || s.remote.Addr().IsLoopback() {
+		if !isAppOrSandboxUID(s.uid) || !s.connected() || s.remote.Addr().IsLoopback() {
 			return false
 		}
 		was, held := old.choice(s.uid)

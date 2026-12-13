@@ -4,18 +4,23 @@
 set -eu
 cd "$1"
 for d in \
-  system/app/BasicDreams system/app/BookmarkProvider system/app/EasterEgg system/app/PrintRecommendationService system/app/Traceur \
+  system/app/BasicDreams system/app/BluetoothMidiService system/app/BookmarkProvider system/app/EasterEgg \
+  system/app/PrintRecommendationService system/app/PrintSpooler system/app/SimAppDialog system/app/Traceur \
+  system/app/WallpaperBackup \
   system/priv-app/BuiltInPrintService system/priv-app/DeviceAsWebcam system/priv-app/DeviceDiagnostics \
   system/priv-app/DynamicSystemInstallationService system/priv-app/LiveWallpapersPicker system/priv-app/ManagedProvisioning \
   system/priv-app/MtpService system/priv-app/MusicFX \
-  system/product/app/Browser2 system/product/app/Calendar system/product/app/LatinIME system/product/app/Music \
+  system/product/app/Browser2 system/product/app/Calendar system/product/app/Camera2 system/product/app/DeskClock \
+  system/product/app/Gallery2 system/product/app/LatinIME system/product/app/Music \
   system/product/app/PhotoTable system/product/app/QuickSearchBox \
-  system/system_ext/app/AccessibilityMenu \
-  system/system_ext/priv-app/Launcher3QuickStep system/system_ext/priv-app/Provision system/system_ext/priv-app/WallpaperCropper; do
+  system/product/priv-app/SettingsIntelligence \
+  system/system_ext/app/AccessibilityMenu system/system_ext/app/WAPPushManager \
+  system/system_ext/priv-app/AvatarPicker system/system_ext/priv-app/Launcher3QuickStep \
+  system/system_ext/priv-app/Provision system/system_ext/priv-app/WallpaperCropper; do
   test -d "$d" || { echo "prune: $d is missing upstream" >&2; exit 1; }
   rm -rf "$d"
 done
-for f in $(grep -rlE 'package="(com.android.launcher3|com.android.inputmethod.latin|com.android.provision|com.android.managedprovisioning|com.android.wallpapercropper|com.android.mtp|com.android.dynsystem|com.android.traceur)"' system/etc/permissions system/system_ext/etc/permissions system/product/etc/permissions 2>/dev/null); do
+for f in $(grep -rlE 'package="(com.android.launcher3|com.android.inputmethod.latin|com.android.provision|com.android.managedprovisioning|com.android.wallpapercropper|com.android.mtp|com.android.dynsystem|com.android.traceur|com.android.settings.intelligence|com.android.avatarpicker)"' system/etc/permissions system/system_ext/etc/permissions system/product/etc/permissions 2>/dev/null); do
   if [ "$(grep -c '<privapp-permissions ' "$f")" = 1 ]; then rm "$f"; fi
 done
 rm -rf system/product/app/webview/oat system/product/app/webview/lib

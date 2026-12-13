@@ -23,7 +23,9 @@ func TestDecodeState(t *testing.T) {
 		{name: "system uid", in: `{"routes":[{"id":"a","tcp":1}],"uids":{"1000":{"route":"a"}}}`, wantErr: "not an app uid"},
 		{name: "root uid", in: `{"routes":[{"id":"a","tcp":1}],"uids":{"0":{"route":"a"}}}`, wantErr: "not an app uid"},
 		{name: "isolated uid", in: `{"routes":[{"id":"a","tcp":1}],"uids":{"99000":{"route":"a"}}}`, wantErr: "not an app uid"},
-		{name: "second user", in: `{"routes":[{"id":"a","tcp":1}],"uids":{"1010123":{"route":"a"}}}`, wantErr: "not an app uid"},
+		{name: "second user", in: `{"routes":[{"id":"a","tcp":1}],"uids":{"1010123":{"route":"a"}}}`, uids: 1},
+		{name: "second user system", in: `{"routes":[{"id":"a","tcp":1}],"uids":{"101000":{"route":"a"}}}`, wantErr: "not an app uid"},
+		{name: "user out of range", in: `{"routes":[{"id":"a","tcp":1}],"uids":{"10010123":{"route":"a"}}}`, wantErr: "not an app uid"},
 		{name: "uid with sign", in: `{"uids":{"+10123":{"route":"direct","mitm":false}}}`, wantErr: "not a number"},
 		{name: "uid with leading zero", in: `{"uids":{"010123":{}}}`, wantErr: "not a number"},
 		{name: "dns only", in: `{"dns":{"port":7053},"uids":{"10123":{"dns":true},"20123":{"route":"direct","dns":true},"10124":{"dns":false}}}`, uids: 2},
@@ -115,7 +117,7 @@ func FuzzDecodeState(f *testing.F) {
 			return
 		}
 		for u, c := range s.UIDs {
-			if u < firstAppUID || u > lastAppUID {
+			if !isAppOrSandboxUID(u) {
 				t.Fatalf("uid %d accepted", u)
 			}
 			if _, ok := s.route(c.Route); !ok && c.Route != direct {

@@ -73,6 +73,21 @@ final class Browser {
         }
     }
 
+    static int user(ActivityManager.RunningTaskInfo t) {
+        try {
+            return t.getClass().getField("userId").getInt(t);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    static String topPackage(Context c, int display) {
+        for (ActivityManager.RunningTaskInfo t : c.getSystemService(ActivityManager.class).getRunningTasks(100)) {
+            if (display(t) == display && t.topActivity != null) return t.topActivity.getPackageName();
+        }
+        return null;
+    }
+
     private static Set<Integer> chromiumTasks(Context c, int display) {
         Set<Integer> out = new HashSet<>();
         for (ActivityManager.RunningTaskInfo t : c.getSystemService(ActivityManager.class).getRunningTasks(100)) {
@@ -209,6 +224,8 @@ final class Browser {
             JSONObject o = new JSONObject().put("taskId", t.taskId).put("display", d);
             if (t.baseActivity != null) o.put("package", t.baseActivity.getPackageName()).put("component", t.baseActivity.flattenToShortString());
             if (t.topActivity != null) o.put("top", t.topActivity.flattenToShortString());
+            int u = user(t);
+            if (u != 0) o.put("user", u);
             a.put(o);
         }
         return new JSONObject().put("tasks", a);

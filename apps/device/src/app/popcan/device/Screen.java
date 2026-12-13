@@ -115,6 +115,7 @@ final class Screen {
             st = new Stream(id, range(h, "maxSize", 0, 0, 4096), range(h, "bitRate", 8_000_000, 100_000, 100_000_000),
                     range(h, "maxFps", 60, 1, 120), range(h, "iFrameInterval", 10, 1, 3600));
             streams.add(st);
+            Hwc.streams(streams.size());
             sock.setSoTimeout(0);
             Stream s = st;
             Thread reader = new Thread(() -> control(in, s), "popcan-screen-control");
@@ -155,6 +156,7 @@ final class Screen {
             if (st != null) {
                 st.stop = true;
                 streams.remove(st);
+                Hwc.streams(streams.size());
             }
         }
     }

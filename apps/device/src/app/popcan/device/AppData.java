@@ -27,13 +27,14 @@ final class AppData {
         Ops.serve(SOCKET, 2, AppData::session);
     }
 
-    private static String target(Context c, JSONObject p) throws Server.Failure {
+    private static String target(Context c, JSONObject p, int user) throws Server.Failure {
         String pkg = Limits.id(p, "package");
         if (pkg.equals(c.getPackageName())) throw new Server.Failure("rejected", "the system app's own data is not exported or replaced");
+        if (user != 0) Profiles.require(c, user);
         try {
-            c.getPackageManager().getPackageUid(pkg, 0);
+            Apps.packageUid(c, pkg, user);
         } catch (PackageManager.NameNotFoundException e) {
-            throw new Server.Failure("not_found", pkg + " is not installed");
+            throw new Server.Failure("not_found", pkg + " is not installed" + (user == 0 ? "" : " in user " + user));
         }
         return pkg;
     }
@@ -52,10 +53,16 @@ final class AppData {
         JSONObject a = new JSONObject().put("op", "databases");
         Server.Failure fail = null;
         try {
-            String pkg = target(c, p);
+            int user = Apps.user(p);
+            String pkg = target(c, p, user);
             a.put("package", pkg);
-            JSONObject r = DataHelper.call(new JSONObject().put("op", "databases").put("package", pkg), 15000);
-            return r.put("package", pkg);
+            if (user != 0) a.put("user", user);
+            JSONObject req = new JSONObject().put("op", "databases").put("package", pkg);
+            if (user != 0) req.put("user", user);
+            JSONObject r = DataHelper.call(req, 15000);
+            r.put("package", pkg);
+            if (user != 0) r.put("user", user);
+            return r;
         } catch (Server.Failure f) {
             fail = f;
             throw f;
@@ -69,8 +76,10 @@ final class AppData {
         JSONObject a = new JSONObject().put("op", "query");
         Server.Failure fail = null;
         try {
-            String pkg = target(c, p);
+            int user = Apps.user(p);
+            String pkg = target(c, p, user);
             a.put("package", pkg);
+            if (user != 0) a.put("user", user);
             if (p.has("readOnly") && !p.optBoolean("readOnly", false)) throw new Server.Failure("bad_params", "only read-only queries are supported");
             String db = Limits.id(p, "db");
             Object sql = p.opt("sql");
@@ -78,6 +87,7 @@ final class AppData {
             String s = (String) sql;
             a.put("db", db).put("sql", s.length() > MAX_SQL_AUDIT ? s.substring(0, MAX_SQL_AUDIT) : s);
             JSONObject req = new JSONObject().put("op", "query").put("package", pkg).put("db", db).put("sql", s);
+            if (user != 0) req.put("user", user);
             for (String k : new String[] {"maxRows", "maxBytes", "timeoutMs"}) {
                 if (p.has(k)) req.put(k, Math.max(1, p.optInt(k, 0)));
             }
@@ -98,15 +108,20 @@ final class AppData {
         JSONObject a = new JSONObject().put("op", "images");
         Server.Failure fail = null;
         try {
-            String pkg = target(c, p);
+            int user = Apps.user(p);
+            String pkg = target(c, p, user);
             a.put("package", pkg);
+            if (user != 0) a.put("user", user);
             JSONObject req = new JSONObject().put("op", "images").put("package", pkg);
+            if (user != 0) req.put("user", user);
             if (p.has("since")) req.put("since", Math.max(0L, p.optLong("since", 0)));
             if (p.has("max")) req.put("max", Math.max(1, p.optInt("max", 0)));
             JSONObject r = DataHelper.call(req, 25000);
             JSONArray list = r.optJSONArray("images");
             a.put("entries", list != null ? list.length() : 0);
-            return r.put("package", pkg);
+            r.put("package", pkg);
+            if (user != 0) r.put("user", user);
+            return r;
         } catch (Server.Failure f) {
             fail = f;
             throw f;
@@ -120,15 +135,20 @@ final class AppData {
         JSONObject a = new JSONObject().put("op", "image");
         Server.Failure fail = null;
         try {
-            String pkg = target(c, p);
+            int user = Apps.user(p);
+            String pkg = target(c, p, user);
             a.put("package", pkg);
+            if (user != 0) a.put("user", user);
             Object path = p.opt("path");
             if (!(path instanceof String)) throw new Server.Failure("bad_params", "path must be a string");
             a.put("path", path);
             JSONObject req = new JSONObject().put("op", "image").put("package", pkg).put("path", path).put("offset", Math.max(0L, p.optLong("offset", 0)));
+            if (user != 0) req.put("user", user);
             JSONObject r = DataHelper.call(req, 15000);
             a.put("bytes", r.optLong("size", 0));
-            return r.put("package", pkg);
+            r.put("package", pkg);
+            if (user != 0) r.put("user", user);
+            return r;
         } catch (Server.Failure f) {
             fail = f;
             throw f;
@@ -137,11 +157,12 @@ final class AppData {
         }
     }
 
-    private static void ensureExternal(String pkg, JSONArray parts) throws Server.Failure {
+    private static void ensureExternal(String pkg, int user, JSONArray parts) throws Server.Failure {
         for (int i = 0; i < parts.length(); i++) {
             String part = parts.optString(i);
             String sub = part.equals("external") ? "Android/data/" : part.equals("obb") ? "Android/obb/" : null;
             if (sub == null) continue;
+            if (user != 0) throw new Server.Failure("bad_params", "external and obb parts are only supported for user 0");
             File dir = new File(Environment.getExternalStorageDirectory(), sub + pkg);
             if (!dir.isDirectory() && !dir.mkdirs()) throw new Server.Failure("storage", "can't create " + sub + pkg);
             try {
@@ -173,10 +194,13 @@ final class AppData {
             String op = h.optString("op", "");
             a.put("op", op);
             if (!op.equals("export") && !op.equals("import")) throw new Server.Failure("bad_params", "op must be export or import");
-            String pkg = target(app, h);
+            int user = Apps.user(h);
+            String pkg = target(app, h, user);
             a.put("package", pkg);
+            if (user != 0) a.put("user", user);
             JSONArray parts = h.optJSONArray("parts");
             JSONObject req = new JSONObject().put("op", op).put("package", pkg).put("cache", h.optBoolean("cache", false));
+            if (user != 0) req.put("user", user);
             if (parts != null) req.put("parts", parts);
             a.put("parts", parts != null ? parts : new JSONArray().put("data").put("user_de"));
             long size = 0;
@@ -184,9 +208,9 @@ final class AppData {
                 if (!(h.opt("size") instanceof Number)) throw new Server.Failure("bad_params", "size must be a number");
                 size = h.getLong("size");
                 req.put("size", size);
-                if (parts != null) ensureExternal(pkg, parts);
+                if (parts != null) ensureExternal(pkg, user, parts);
             }
-            Apps.forceStop(app, pkg);
+            Apps.forceStop(app, pkg, user);
             try (DataHelper d = DataHelper.open(req, 120000)) {
                 Ops.reply(out, new JSONObject().put("ok", true));
                 byte[] buf = new byte[1 << 16];
@@ -208,7 +232,7 @@ final class AppData {
                     d.out.flush();
                     JSONObject r = d.next();
                     a.put("entries", r.optInt("entries"));
-                    Apps.forceStop(app, pkg);
+                    Apps.forceStop(app, pkg, user);
                     Ops.reply(out, r.put("ok", true));
                 }
             }

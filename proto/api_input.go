@@ -46,8 +46,9 @@ type ImeInsetResult struct {
 }
 
 type ImeText struct {
-	Text   string `json:"text"`
-	Cursor *int   `json:"cursor,omitempty"`
+	Text    string `json:"text"`
+	Cursor  *int   `json:"cursor,omitempty"`
+	Display *int   `json:"display,omitempty"`
 }
 
 type ImeDelete struct {

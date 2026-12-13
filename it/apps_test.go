@@ -415,3 +415,137 @@ func TestRestartImeSuppress(t *testing.T) {
 	imeEditor(t, ctx)
 	imeState(t, ctx, func(s proto.ImeState) bool { return s.Shown && !s.Suppressed })
 }
+
+func TestVirtualDisplayAndFreeze(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 2*time.Minute)
+	if err := dev.Hello().Require(proto.FeatureProfiles, proto.FeatureAppFreeze); err != nil {
+		t.Fatal(err)
+	}
+	st, err := dev.DeviceState(ctx)
+	if err != nil || !st.WiFi {
+		t.Fatalf("device.state wifi=%v: %v", st.WiFi, err)
+	}
+	d, err := dev.DisplayCreate(ctx, proto.DisplayCreate{Width: 720, Height: 1600, DPI: 280})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dev.DisplayRemove(ctxFor(t, 30*time.Second), proto.DisplayRef{ID: d.ID}) })
+	if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: probePkg, Display: d.ID}); err != nil {
+		t.Fatal(err)
+	}
+	box := proto.Selector{Role: "textbox", Name: "Message", Package: probePkg, Display: &d.ID}
+	if _, err := dev.UiWait(ctx, proto.UIWait{Selector: box, TimeoutMs: 20000}); err != nil {
+		t.Fatalf("ui.wait: %v", err)
+	}
+	var shot proto.ScreenshotResult
+	for range 10 {
+		shot, err = dev.DisplayScreenshot(ctx, proto.Screenshot{ID: d.ID, Format: "jpeg"})
+		if err == nil {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if err != nil || shot.Width != 720 || shot.Height != 1600 || !isJPEG(shot.JPEG) {
+		t.Fatalf("virtual screenshot %dx%d: %v", shot.Width, shot.Height, err)
+	}
+	if err := streamStarts(t, d.ID); err != nil {
+		t.Fatalf("virtual stream: %v", err)
+	}
+	fz, err := dev.AppsFreeze(ctx, proto.AppFreeze{Package: probePkg, Frozen: proto.Bool(true)})
+	if err != nil || !fz.Frozen || len(fz.PIDs) == 0 {
+		t.Fatalf("freeze true: %+v: %v", fz, err)
+	}
+	uf, err := dev.AppsFreeze(ctx, proto.AppFreeze{Package: probePkg, Frozen: proto.Bool(false)})
+	if err != nil || uf.Frozen {
+		t.Fatalf("freeze false: %+v: %v", uf, err)
+	}
+}
+
+func TestCloneProfilesConcurrent(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 3*time.Minute)
+	prof, err := dev.ProfilesEnsure(ctx, proto.ProfileEnsure{Name: "it-clone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prof.User <= 0 || prof.Type != "clone" || !prof.Running {
+		t.Fatalf("profiles.ensure: %+v", prof)
+	}
+	t.Cleanup(func() {
+		_, _ = dev.ProfilesRemove(ctxFor(t, 30*time.Second), proto.ProfileRef{User: prof.User})
+	})
+	if _, err := dev.ProfilesInstall(ctx, proto.ProfileInstall{Package: probePkg, User: prof.User}); err != nil {
+		t.Fatalf("profiles.install: %v", err)
+	}
+	d1, err := dev.DisplayCreate(ctx, proto.DisplayCreate{Width: 720, Height: 1600, DPI: 280})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dev.DisplayRemove(ctxFor(t, 30*time.Second), proto.DisplayRef{ID: d1.ID}) })
+	d2, err := dev.DisplayCreate(ctx, proto.DisplayCreate{Width: 720, Height: 1600, DPI: 280})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dev.DisplayRemove(ctxFor(t, 30*time.Second), proto.DisplayRef{ID: d2.ID}) })
+
+	if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: probePkg, Display: d1.ID, User: 0}); err != nil {
+		t.Fatalf("launch user 0: %v", err)
+	}
+	if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: probePkg, Display: d2.ID, User: prof.User}); err != nil {
+		t.Fatalf("launch clone %d: %v", prof.User, err)
+	}
+	for _, did := range []int{d1.ID, d2.ID} {
+		box := proto.Selector{Role: "textbox", Name: "Message", Package: probePkg, Display: &did}
+		if _, err := dev.UiWait(ctx, proto.UIWait{Selector: box, TimeoutMs: 25000}); err != nil {
+			t.Fatalf("ui.wait display %d: %v", did, err)
+		}
+	}
+	running, err := dev.AppsRunning(ctx, proto.AppsRunning{Package: probePkg})
+	if err != nil {
+		t.Fatalf("apps.running: %v", err)
+	}
+	wantCloneUID := prof.User*100000 + probeUID
+	var gotOwner, gotClone bool
+	for _, p := range running.Processes {
+		if p.UID == probeUID {
+			gotOwner = true
+		}
+		if p.UID == wantCloneUID {
+			gotClone = true
+		}
+	}
+	if !gotOwner || !gotClone {
+		t.Fatalf("missing uids owner(%d)=%v clone(%d)=%v processes=%+v", probeUID, gotOwner, wantCloneUID, gotClone, running.Processes)
+	}
+	tasks, err := dev.TasksList(ctx, proto.TasksList{})
+	if err != nil {
+		t.Fatalf("tasks.list: %v", err)
+	}
+	var task0, taskClone bool
+	for _, tk := range tasks.Tasks {
+		if tk.Display == d1.ID && tk.Package == probePkg && tk.User == 0 {
+			task0 = true
+		}
+		if tk.Display == d2.ID && tk.Package == probePkg && tk.User == prof.User {
+			taskClone = true
+		}
+	}
+	if !task0 || !taskClone {
+		t.Fatalf("tasks missing user separation task0=%v taskClone=%v tasks=%+v", task0, taskClone, tasks.Tasks)
+	}
+	if _, err := dev.ClipboardSet(ctx, proto.ClipSet{User: 0, Text: "owner-clip"}); err != nil {
+		t.Fatalf("clipboard.set user 0: %v", err)
+	}
+	if _, err := dev.ClipboardSet(ctx, proto.ClipSet{User: prof.User, Text: "clone-clip"}); err != nil {
+		t.Fatalf("clipboard.set clone: %v", err)
+	}
+	c0, err := dev.ClipboardGet(ctx)
+	if err != nil || c0.Text != "owner-clip" {
+		t.Fatalf("clipboard.get user 0: %+v %v", c0, err)
+	}
+	cu, err := dev.ClipboardGetFor(ctx, proto.UserRef{User: prof.User})
+	if err != nil || cu.Text != "clone-clip" {
+		t.Fatalf("clipboard.get clone %d: %+v %v", prof.User, cu, err)
+	}
+}

@@ -20,5 +20,12 @@
         <permission name="android.permission.DELETE_CACHE_FILES" />
         <permission name="android.permission.CAPTURE_VIDEO_OUTPUT" />
         <permission name="android.permission.CAPTURE_AUDIO_OUTPUT" />
+        <permission name="android.permission.CREATE_USERS" />
+        <permission name="android.permission.INTERACT_ACROSS_USERS" />
+        <permission name="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <permission name="android.permission.MANAGE_USERS" />
+        <permission name="android.permission.WRITE_DEVICE_CONFIG" />
+        <permission name="android.permission.READ_DEVICE_CONFIG" />
+        <permission name="android.permission.NETWORK_SETTINGS" />
     </privapp-permissions>
 </permissions>

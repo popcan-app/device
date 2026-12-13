@@ -14,6 +14,7 @@ final class Clipboard {
     static final int MAX_CHARS = 128 * 1024;
     private static final long ECHO_MS = 5000;
 
+    private static Context ctx;
     private static ClipboardManager cm;
     private static String lastText;
     private static String lastHtml;
@@ -24,10 +25,11 @@ final class Clipboard {
     private Clipboard() {}
 
     static void start(Context c) {
-        cm = c.getSystemService(ClipboardManager.class);
+        ctx = c.getApplicationContext();
+        cm = ctx.getSystemService(ClipboardManager.class);
         cm.addPrimaryClipChangedListener(() -> {
             try {
-                JSONObject clip = read();
+                JSONObject clip = read(cm, 0);
                 String key = clip.toString();
                 long now = SystemClock.elapsedRealtime();
                 synchronized (Clipboard.class) {
@@ -43,12 +45,24 @@ final class Clipboard {
     }
 
     static JSONObject get(JSONObject p) throws Exception {
-        return read();
+        int user = Apps.user(p);
+        return read(manager(user), user);
     }
 
-    private static synchronized JSONObject read() throws Exception {
-        ClipData clip = cm.getPrimaryClip();
+    private static ClipboardManager manager(int user) throws Exception {
+        if (user == 0) return cm;
+        Profiles.require(ctx, user);
+        Context uc = (Context) Context.class.getMethod("createContextAsUser", android.os.UserHandle.class, int.class)
+                .invoke(ctx, Profiles.of(user), 0);
+        ClipboardManager m = uc.getSystemService(ClipboardManager.class);
+        if (m == null) throw new Server.Failure("unavailable", "clipboard unavailable for user " + user);
+        return m;
+    }
+
+    private static synchronized JSONObject read(ClipboardManager m, int user) throws Exception {
+        ClipData clip = m.getPrimaryClip();
         JSONObject r = new JSONObject();
+        if (user != 0) r.put("user", user);
         if (clip == null || clip.getItemCount() == 0) return r.put("empty", true);
         r.put("empty", false);
         ClipDescription d = clip.getDescription();
@@ -91,6 +105,8 @@ final class Clipboard {
     }
 
     static JSONObject set(JSONObject p) throws Exception {
+        int user = Apps.user(p);
+        ClipboardManager m = manager(user);
         String text = string(p, "text");
         String html = p.has("html") ? string(p, "html") : null;
         String label = p.has("label") ? Limits.text(p, "label") : "Popcan";
@@ -105,15 +121,19 @@ final class Clipboard {
             lastHtml = html;
             lastSetAt = SystemClock.elapsedRealtime();
         }
-        cm.setPrimaryClip(clip);
-        return read();
+        m.setPrimaryClip(clip);
+        return read(m, user);
     }
 
     static JSONObject clear(JSONObject p) throws Exception {
+        int user = Apps.user(p);
+        ClipboardManager m = manager(user);
         synchronized (Clipboard.class) {
             lastSetAt = 0;
         }
-        cm.clearPrimaryClip();
-        return new JSONObject().put("empty", true);
+        m.clearPrimaryClip();
+        JSONObject r = new JSONObject().put("empty", true);
+        if (user != 0) r.put("user", user);
+        return r;
     }
 }

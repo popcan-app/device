@@ -75,12 +75,20 @@ func main() {
 	packages := flag.String("packages", "/data/system/packages.list", "package list naming the system app's uid")
 	interval := flag.Duration("interval", 2*time.Second, "how often rules netd flushed are restored")
 	guardOnly := flag.Bool("guard", false, "record the container's network, apply the app guard and exit (popcan-init, before Android)")
+	masquerade := flag.String("masquerade", "", "apply IPv4 masquerade rule on outbound interface (e.g. eth0) and exit")
+	masqueradeSrc := flag.String("masquerade-src", "", "optional IPv4 source CIDR for -masquerade")
 	guardConfig := flag.String("guard-config", "/data/vendor/popcan-net/guard.json", "extra ports the guard protects, kept across boots")
 	containerPath := flag.String("container", "/dev/.popcan-guard.json", "the container's network as recorded before Android started")
 	resolvConf := flag.String("resolv", "/etc/resolv.conf", "the container runtime's resolver list")
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("popcan-net: ")
+	if *masquerade != "" {
+		if err := applyMasquerade(*masquerade, *masqueradeSrc); err != nil {
+			log.Fatalf("masquerade: %v", err)
+		}
+		return
+	}
 	if *guardOnly {
 		if err := guardOnce(*containerPath, *resolvConf, *guardConfig, *statePath); err != nil {
 			log.Fatalf("guard: %v", err)

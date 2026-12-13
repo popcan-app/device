@@ -66,6 +66,7 @@ type State struct {
 	Storage       proto.DeviceStorage
 	ImeSuppressed bool
 	Policy        *proto.PermissionPolicy
+	Profiles      []proto.Profile
 }
 
 type Call struct {
@@ -255,7 +256,7 @@ func (s *Server) SetReady() {
 }
 
 func waitsForReady(method string) bool {
-	for _, p := range []string{"apps.", "packages.", "contacts.", "calendar."} {
+	for _, p := range []string{"apps.", "packages.", "contacts.", "calendar.", "profiles."} {
 		if strings.HasPrefix(method, p) {
 			return true
 		}
@@ -772,7 +773,7 @@ func (s *Server) builtin() {
 		if err := c.Decode(&p); err != nil {
 			return nil, err
 		}
-		return proto.AppLaunched{Component: p.Package + "/.Main", Package: p.Package, Display: p.Display}, nil
+		return proto.AppLaunched{Component: p.Package + "/.Main", Package: p.Package, Display: p.Display, User: p.User}, nil
 	}
 	h["apps.list"] = func(*Call) (any, error) {
 		s.mu.Lock()
@@ -783,6 +784,97 @@ func (s *Server) builtin() {
 		var p proto.PackageRef
 		err := c.Decode(&p)
 		return p, err
+	}
+	h["apps.freeze"] = func(c *Call) (any, error) {
+		var p proto.AppFreeze
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		if p.Package == "" {
+			return nil, &proto.Error{Code: proto.CodeBadParams}
+		}
+		frozen := true
+		if p.Frozen != nil {
+			frozen = *p.Frozen
+		}
+		return proto.AppFrozen{Package: p.Package, User: p.User, Frozen: frozen, PIDs: []int{}}, nil
+	}
+	h["profiles.list"] = func(*Call) (any, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		ps := slices.Clone(s.st.Profiles)
+		if len(ps) == 0 {
+			ps = []proto.Profile{{User: 0, Type: "owner", Name: "Owner", Running: true}}
+		}
+		return proto.Profiles{Profiles: ps}, nil
+	}
+	h["profiles.ensure"] = func(c *Call) (any, error) {
+		var p proto.ProfileEnsure
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if len(s.st.Profiles) == 0 {
+			s.st.Profiles = []proto.Profile{{User: 0, Type: "owner", Name: "Owner", Running: true}}
+		}
+		if p.User > 0 {
+			for _, pr := range s.st.Profiles {
+				if pr.User == p.User {
+					pr.Created = false
+					return pr, nil
+				}
+			}
+			return nil, notFound()
+		}
+		if p.Name != "" && !p.Fresh {
+			for _, pr := range s.st.Profiles {
+				if pr.User > 0 && pr.Name == p.Name {
+					pr.Created = false
+					return pr, nil
+				}
+			}
+		}
+		next := 10
+		for _, pr := range s.st.Profiles {
+			if pr.User >= next {
+				next = pr.User + 1
+			}
+		}
+		name := p.Name
+		if name == "" {
+			name = fmt.Sprintf("clone-%d", next)
+		}
+		created := proto.Profile{User: next, Type: "clone", Name: name, Running: true, Created: true}
+		s.st.Profiles = append(s.st.Profiles, created)
+		return created, nil
+	}
+	h["profiles.remove"] = func(c *Call) (any, error) {
+		var p proto.ProfileRef
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		if p.User <= 0 {
+			return nil, &proto.Error{Code: proto.CodeRejected}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		i := slices.IndexFunc(s.st.Profiles, func(pr proto.Profile) bool { return pr.User == p.User })
+		if i < 0 {
+			return nil, notFound()
+		}
+		s.st.Profiles = slices.Delete(s.st.Profiles, i, i+1)
+		return proto.ProfileRemoved{User: p.User, Removed: true}, nil
+	}
+	h["profiles.install"] = func(c *Call) (any, error) {
+		var p proto.ProfileInstall
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		if p.Package == "" || p.User <= 0 {
+			return nil, &proto.Error{Code: proto.CodeBadParams}
+		}
+		return proto.ProfileInstalled{Package: p.Package, User: p.User}, nil
 	}
 	for _, m := range []string{"input.tap", "input.swipe", "input.touch", "input.key"} {
 		h[m] = func(c *Call) (any, error) {

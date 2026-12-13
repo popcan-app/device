@@ -382,6 +382,7 @@ const (
 
 type AppDataExport struct {
 	Package string   `json:"package"`
+	User    int      `json:"user,omitempty"`
 	Parts   []string `json:"parts,omitempty"`
 	Cache   bool     `json:"cache,omitempty"`
 }
@@ -395,6 +396,7 @@ func ExportAppData(ctx context.Context, d Dialer, req AppDataExport) (io.ReadClo
 
 type AppDataImport struct {
 	Package string   `json:"package"`
+	User    int      `json:"user,omitempty"`
 	Size    int64    `json:"size"`
 	Parts   []string `json:"parts,omitempty"`
 }

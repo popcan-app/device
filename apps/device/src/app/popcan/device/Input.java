@@ -67,7 +67,11 @@ final class Input {
             for (android.app.ActivityManager.RunningTaskInfo t : App.instance.getSystemService(android.app.ActivityManager.class).getRunningTasks(100)) {
                 if (Browser.display(t) != display) continue;
                 if (t.topActivity == null) return -1;
-                return App.instance.getPackageManager().getPackageUid(t.topActivity.getPackageName(), 0);
+                int user = Browser.user(t);
+                String pkg = t.topActivity.getPackageName();
+                if (user == 0) return App.instance.getPackageManager().getPackageUid(pkg, 0);
+                return (Integer) android.content.pm.PackageManager.class.getMethod("getPackageUidAsUser", String.class, int.class, int.class)
+                        .invoke(App.instance.getPackageManager(), pkg, 0, user);
             }
         } catch (Exception ignored) {
         }
@@ -93,6 +97,7 @@ final class Input {
     }
 
     private static JSONObject schedule(JSONObject p, int display, Gesture g) throws Exception {
+        Hwc.boost();
         ExecutorService w = workers.computeIfAbsent(display, d -> Executors.newSingleThreadExecutor());
         Future<?> f = w.submit(() -> {
             g.run();

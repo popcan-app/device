@@ -87,33 +87,45 @@ final class Ime {
 
     static JSONObject commit(JSONObject p) throws Exception {
         String text = p.getString("text");
+        if (p.has("display")) {
+            int display = p.getInt("display");
+            if (!editorMatchesDisplay(display)) {
+                if (Ui.commitOnDisplay(display, text)) return new JSONObject();
+                throw new Server.Failure("no_editor", "no text field has focus on display " + display);
+            }
+        }
         int cursor = p.optInt("cursor", 1);
         return result(ic -> ic.commitText(text, cursor));
     }
 
     static JSONObject compose(JSONObject p) throws Exception {
+        requireDisplayMatch(p);
         String text = p.getString("text");
         int cursor = p.optInt("cursor", 1);
         return result(ic -> ic.setComposingText(text, cursor));
     }
 
     static JSONObject finishCompose(JSONObject p) throws Exception {
+        requireDisplayMatch(p);
         return result(InputConnection::finishComposingText);
     }
 
     static JSONObject delete(JSONObject p) throws Exception {
+        requireDisplayMatch(p);
         int before = p.optInt("before", 1);
         int after = p.optInt("after", 0);
         return result(ic -> ic.deleteSurroundingTextInCodePoints(before, after));
     }
 
     static JSONObject select(JSONObject p) throws Exception {
+        requireDisplayMatch(p);
         int start = p.getInt("start");
         int end = p.optInt("end", start);
         return result(ic -> ic.setSelection(start, end));
     }
 
     static JSONObject key(JSONObject p) throws Exception {
+        requireDisplayMatch(p);
         int code = p.getInt("code");
         int meta = p.optInt("meta", 0);
         String action = p.optString("action", "press");
@@ -130,6 +142,7 @@ final class Ime {
     }
 
     static JSONObject action(JSONObject p) throws Exception {
+        requireDisplayMatch(p);
         int id;
         if (p.has("action")) {
             id = p.getInt("action");
@@ -143,6 +156,7 @@ final class Ime {
     }
 
     static JSONObject text(JSONObject p) throws Exception {
+        requireDisplayMatch(p);
         int max = p.optInt("max", 4096);
         return onMain(() -> {
             InputConnection ic = connection();
@@ -183,6 +197,22 @@ final class Ime {
             if (!ok) throw new Server.Failure("rejected", "the editor rejected the call");
             return new JSONObject();
         });
+    }
+
+    private static boolean editorMatchesDisplay(int display) {
+        String top = Browser.topPackage(App.instance, display);
+        if (top == null) return false;
+        synchronized (lock) {
+            return editor != null && top.equals(editor.optString("package"));
+        }
+    }
+
+    private static void requireDisplayMatch(JSONObject p) throws Server.Failure {
+        if (!p.has("display")) return;
+        int display = p.optInt("display", 0);
+        if (!editorMatchesDisplay(display)) {
+            throw new Server.Failure("no_editor", "no text field has focus on display " + display);
+        }
     }
 
     private static InputConnection connection() throws Server.Failure {

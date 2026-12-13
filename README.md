@@ -42,7 +42,7 @@ What it adds to redroid:
 
 ## Running it
 
-The host kernel needs binder (`modprobe binder_linux` on Ubuntu, from `linux-modules-extra`); for Wi-Fi also `modprobe mac80211_hwsim radios=0`. Nothing else on the host changes. [scripts/boot.sh](scripts/boot.sh) runs the image the way Popcan's Docker provider does, without `--privileged`:
+The host kernel needs binder (built-in `CONFIG_ANDROID_BINDERFS=y` on Alpine `linux-lts`, or `modprobe binder_linux` from `linux-modules-extra` on Ubuntu/Debian) and PSI (`/proc/pressure`; pass `psi=1` on kernels built with `CONFIG_PSI_DEFAULT_DISABLED=y` such as Alpine `linux-lts` so Android's `lmkd` does not block `ActivityManagerService`). Nothing else on the host changes; `mac80211_hwsim` is not required. [scripts/boot.sh](scripts/boot.sh) runs the image the way Popcan's Docker provider does, without `--privileged`:
 
 ```sh
 IMAGE=ghcr.io/popcan-app/device:16 bash scripts/boot.sh
@@ -82,15 +82,14 @@ Values are checked: no line breaks, codenames limited to letters, digits, `.`, `
 
 ### Wi-Fi
 
-With `mac80211_hwsim` loaded, the image creates two radios inside its own network namespace, moves one into a private router namespace running hostapd and dnsmasq, and joins it as soon as WifiService is up. The uplink is NATed through the container network that holds the default route.
+`uplink0` is configured directly inside the container's network namespace (`popcan-net -masquerade` + `popcan-wifi.sh` + `dnsmasq`) and presented to Android Connectivity as `TRANSPORT_WIFI` via the `PopcanNoEthernetConnectivity` RRO (`uplink0;*;;1`), with no `mac80211_hwsim`, `hostapd`, or `wpa_supplicant` required on host or container:
 
 | Option | Host needs | Container needs | Result |
 |---|---|---|---|
-| `mac80211_hwsim radios=0` (used) | the module loaded once | `NET_ADMIN`, `SYS_ADMIN` (already in Android's list) | real 802.11 association, any SSID, configurable MAC |
-| `virt_wifi` | the module | `NET_ADMIN` | a fake connected network whose SSID is fixed in the kernel (`VirtWifi`) |
-| none | nothing | nothing | no Wi-Fi; the uplink appears as Ethernet `uplink0` |
+| `PopcanNoEthernetConnectivity` RRO + `popcan-net -masquerade` (used) | nothing | `NET_ADMIN`, `NET_RAW` (already in Android's list) | `TRANSPORT_WIFI` on `uplink0`, NATed through container default route |
+| none (raw Ethernet) | nothing | nothing | no Wi-Fi; the uplink appears as Ethernet `uplink0` |
 
-No option needs more than redroid already does; radios live in the container's network namespace and disappear with it. The image never loads a module itself.
+The image never loads kernel modules itself.
 
 ### Container networks
 
