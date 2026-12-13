@@ -1,7 +1,6 @@
 package app.popcan.device;
 
 import android.graphics.Bitmap;
-import android.hardware.display.DisplayManager;
 import android.util.Base64;
 import android.view.Display;
 import java.io.ByteArrayOutputStream;
@@ -33,7 +32,7 @@ final class Screenshots {
         if (Displays.owns(id)) return Displays.frame(id);
         if (id == Display.DEFAULT_DISPLAY) return Ui.screenshot();
         App a = App.instance;
-        if (a != null && a.getSystemService(DisplayManager.class).getDisplay(id) != null) {
+        if (a != null && Displays.exists(a, id)) {
             throw new Server.Failure("unsupported", "display " + id + " is neither the main screen nor a Popcan display");
         }
         throw new Server.Failure("not_found", "no display " + id);

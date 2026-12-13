@@ -113,8 +113,10 @@ final class Input {
         return p.optBoolean("wait", true);
     }
 
-    private static int display(JSONObject p) {
-        return p.optInt("display", 0);
+    private static int display(JSONObject p) throws Server.Failure {
+        int d = p.optInt("display", 0);
+        if (!Displays.exists(App.instance, d)) throw new Server.Failure("not_found", "no display " + d);
+        return d;
     }
 
     private static MotionEvent motion(long down, long now, int action, Pointers.P[] ps) {
@@ -225,14 +227,16 @@ final class Input {
     static JSONObject tap(JSONObject p) throws Exception {
         float x = (float) p.getDouble("x"), y = (float) p.getDouble("y");
         long ms = Math.max(0, Math.min(MAX_GESTURE_MS, p.optLong("ms", 50)));
-        return schedule(p, display(p), () -> line(display(p), x, y, x, y, ms, settles(p)));
+        int d = display(p);
+        return schedule(p, d, () -> line(d, x, y, x, y, ms, settles(p)));
     }
 
     static JSONObject swipe(JSONObject p) throws Exception {
         float x1 = (float) p.getDouble("x1"), y1 = (float) p.getDouble("y1");
         float x2 = (float) p.getDouble("x2"), y2 = (float) p.getDouble("y2");
         long ms = Math.max(1, Math.min(MAX_GESTURE_MS, p.optLong("ms", 300)));
-        return schedule(p, display(p), () -> line(display(p), x1, y1, x2, y2, ms, settles(p)));
+        int d = display(p);
+        return schedule(p, d, () -> line(d, x1, y1, x2, y2, ms, settles(p)));
     }
 
     static JSONObject touch(JSONObject p) throws Exception {

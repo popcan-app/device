@@ -179,9 +179,7 @@ final class Browser {
 
     static JSONObject openCall(Context c, JSONObject p) throws Exception {
         int display = p.optInt("display", 0);
-        if (c.getSystemService(android.hardware.display.DisplayManager.class).getDisplay(display) == null) {
-            throw new Server.Failure("not_found", "no display " + display);
-        }
+        if (!Displays.exists(c, display)) throw new Server.Failure("not_found", "no display " + display);
         String url = p.has("url") ? Limits.text(p, "url") : "about:blank";
         return open(c, display, new Intent(Intent.ACTION_VIEW, Uri.parse(url)), null, p.optBoolean("newWindow"));
     }

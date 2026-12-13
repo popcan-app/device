@@ -105,7 +105,9 @@ final class Displays {
 
     static JSONObject list(Context c) throws Exception {
         JSONArray out = new JSONArray();
-        for (Display d : c.getSystemService(DisplayManager.class).getDisplays()) out.put(describe(d));
+        for (Display d : c.getSystemService(DisplayManager.class).getDisplays()) {
+            if (!Screen.mirrors(d.getDisplayId())) out.put(describe(d));
+        }
         return new JSONObject().put("displays", out);
     }
 
@@ -119,7 +121,7 @@ final class Displays {
 
     static JSONObject launch(Context c, JSONObject p) throws Exception {
         int id = p.optInt("display", -1);
-        if (c.getSystemService(DisplayManager.class).getDisplay(id) == null) throw new Server.Failure("not_found", "no display " + id);
+        if (!exists(c, id)) throw new Server.Failure("not_found", "no display " + id);
         if (p.has("uri")) return Intents.view(c, id, p);
         String pkg = Limits.id(p, "package");
         if (pkg.equals(Browser.CHROMIUM) && !p.has("activity")) {
@@ -151,6 +153,10 @@ final class Displays {
 
     static boolean owns(int id) {
         return owned.containsKey(id);
+    }
+
+    static boolean exists(Context c, int id) {
+        return !Screen.mirrors(id) && c.getSystemService(DisplayManager.class).getDisplay(id) != null;
     }
 
     static Bitmap frame(int id) throws Exception {

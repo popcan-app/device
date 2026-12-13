@@ -235,7 +235,7 @@ may change.
 | `compose.attachment` | `{requestId, index}` | `{requestId, index, size, data}`: an attachment's bytes, base64 |
 | `compose.respond` | `{requestId, result?="sent"\|"cancelled"}` | `{answered}`: returns the result to an app waiting for one and forgets the request |
 | `display.create` | `{width?=1080, height?=2400, dpi?=420, name?, decorations?=false}` | `Display`: a new virtual display; at most 8 |
-| `display.list` | | `{displays:[Display]}`: every display, Popcan's and Android's (0 is the main screen) |
+| `display.list` | | `{displays:[Display]}`: every display, Popcan's and Android's (0 is the main screen), except the mirrors of screen streams |
 | `display.remove` | `{id}` | removes a Popcan display; its Chromium window is closed and its activities are destroyed |
 | `display.launch` | `{display, package, activity?, newTask?=false, url?}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere. For `org.chromium.chrome` it opens the display's Chromium window (see `browser.open`) at `url` |
 | `display.launch` | `{display, uri, action?="android.intent.action.VIEW", type?, package?, newTask?=false}` | `{component, chooser}` (or `browser.open`'s result plus `component`): an intent with `action`, `uri` as its data (and MIME `type`) started on the display, as a link or a calendar entry is opened (`content://com.android.calendar/events/<id>`, `geo:`, `market:`, `mailto:`). A `http` or `https` VIEW without another `package` opens the display's Chromium window like `browser.open`; anything else starts the activity Android resolves, limited to `package` if given: `not_found` when none handles it, `chooser:true` when Android shows its chooser on that display. Feature `launchUri` |
@@ -689,7 +689,8 @@ a tap under a fading dim, a dimmed sheet or another app's untouchable
 overlay reaches the window under it, from an agent, the live screen
 (`wait:false`) and a finger alike. If Android still drops a touch as
 untrusted (a layer outside the window manager), the call is `rejected` at
-once and the error names what covered the point:
+once and the error names what covered the point. An image from before
+DECISIONS 81 answered a tap under a dialog's dim like this:
 
 ```json
 {"id":9,"ok":false,"error":{"code":"rejected","message":"…","obscured":{"uid":1000,"package":"","window":"Dim Layer for - Task=42#153"}}}
@@ -1438,7 +1439,7 @@ When the display changes size (the main screen rotates, a display is resized), t
 
 While streaming, the client may send JSON lines on the same connection: `{"keyframe":true}` makes the encoder emit a keyframe next (after a decoder reset or a dropped frame). `display.keyframe {display}` on the control socket does the same for every stream of the display. Closing the connection stops the stream and its encoder.
 
-The mirror is a virtual display Android lists while the stream runs (named `popcan-screen`). Protected (`FLAG_SECURE`) windows show black in streams, as in screenshots. The encoder is software (Codec2's `c2.android.avc.encoder`); a 1080 × 2400 display at 60 fps uses about one CPU core, so lower `maxSize` and `maxFps` for many streams.
+The mirror is a virtual display Android has while the stream runs (named `popcan-screen`). It has no windows, so the device keeps it out of `display.list` and answers `not_found` for it to streams, input, screenshots, `display.launch` and `browser.open` (DECISIONS 82). Protected (`FLAG_SECURE`) windows show black in streams, as in screenshots. The encoder is software (Codec2's `c2.android.avc.encoder`); a 1080 × 2400 display at 60 fps uses about one CPU core, so lower `maxSize` and `maxFps` for many streams.
 
 ## Shared storage
 

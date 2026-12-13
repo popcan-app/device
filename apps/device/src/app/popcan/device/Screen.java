@@ -31,6 +31,7 @@ final class Screen {
     private static App app;
     private static Handler events;
     private static final Set<Stream> streams = ConcurrentHashMap.newKeySet();
+    private static final Set<Integer> mirrors = ConcurrentHashMap.newKeySet();
 
     private static final class Stream {
         final int display;
@@ -58,6 +59,10 @@ final class Screen {
         t.start();
         events = new Handler(t.getLooper());
         Ops.serve(SOCKET, MAX_STREAMS, Screen::session);
+    }
+
+    static boolean mirrors(int display) {
+        return mirrors.contains(display);
     }
 
     static JSONObject keyframe(JSONObject p) throws Exception {
@@ -106,7 +111,7 @@ final class Screen {
             if (h.has("codec") && !"h264".equals(h.optString("codec"))) throw new Server.Failure("bad_params", "codec must be h264");
             int id = range(h, "display", 0, 0, Integer.MAX_VALUE);
             DisplayManager dm = app.getSystemService(DisplayManager.class);
-            if (dm.getDisplay(id) == null) throw new Server.Failure("not_found", "no display " + id);
+            if (!Displays.exists(app, id)) throw new Server.Failure("not_found", "no display " + id);
             st = new Stream(id, range(h, "maxSize", 0, 0, 4096), range(h, "bitRate", 8_000_000, 100_000, 100_000_000),
                     range(h, "maxFps", 60, 1, 120), range(h, "iFrameInterval", 10, 1, 3600));
             streams.add(st);
@@ -224,6 +229,7 @@ final class Screen {
                 s.height = want[1];
                 vd = mirror(s.display, wh[0], wh[1], surface);
                 if (vd == null) throw new Server.Failure("rejected", "display " + s.display + " can't be mirrored");
+                mirrors.add(vd.getDisplay().getDisplayId());
                 if (first) {
                     Ops.reply(out, new JSONObject().put("ok", true).put("width", wh[0]).put("height", wh[1]).put("codec", "h264")
                             .put("format", "annexb").put("display", s.display));
@@ -255,7 +261,10 @@ final class Screen {
                 out.flush();
             } finally {
                 s.codec = null;
-                if (vd != null) vd.release();
+                if (vd != null) {
+                    mirrors.remove(vd.getDisplay().getDisplayId());
+                    vd.release();
+                }
                 try {
                     codec.stop();
                 } catch (IllegalStateException ignored) {

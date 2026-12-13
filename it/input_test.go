@@ -94,6 +94,12 @@ func TestTouchUnderAppOverlay(t *testing.T) {
 		t.Fatalf("browser.open: %v", err)
 	}
 	waitPage(t, 0, "/page")
+	if p, err := dev.UiWait(ctxFor(t, 30*time.Second), proto.UIWait{Selector: proto.Selector{Text: "No thanks", Package: "org.chromium.chrome"}, TimeoutMs: 3000}); err == nil && p.Match != nil {
+		b := p.Match.Bounds
+		if _, err := dev.InputTap(ctxFor(t, 30*time.Second), proto.Tap{X: float64(b[0]+b[2]) / 2, Y: float64(b[1]+b[3]) / 2}); err != nil {
+			t.Fatalf("dismissing Chromium's notifications prompt: %v", err)
+		}
+	}
 	m, err := dev.UiWait(ctxFor(t, 30*time.Second), proto.UIWait{Selector: proto.Selector{Text: "Elsewhere"}, TimeoutMs: 20000})
 	if err != nil || m.Match == nil {
 		t.Fatalf("ui.wait Elsewhere: %v", err)
@@ -158,6 +164,57 @@ func TestQueuedTouchWhileStreaming(t *testing.T) {
 		}
 		landed(t, sent, int(queued.X), int(queued.Y))
 	}
+}
+
+func TestStreamMirrorHidden(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 5*time.Minute)
+	before, err := dev.DisplayList(ctx)
+	if err != nil {
+		t.Fatalf("display.list: %v", err)
+	}
+	st, err := dev.OpenScreen(ctx, proto.ScreenRequest{Display: 0, MaxSize: 1280, MaxFps: 30, BitRate: 4_000_000})
+	if err != nil {
+		t.Fatalf("screen: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	go func() { _, _ = io.Copy(io.Discard, st) }()
+	time.Sleep(time.Second)
+	after, err := dev.DisplayList(ctx)
+	if err != nil {
+		t.Fatalf("display.list: %v", err)
+	}
+	listed, top := map[int]bool{}, 0
+	for _, d := range after.Displays {
+		if d.Name == "popcan-screen" {
+			t.Fatalf("display.list shows the stream's mirror: %+v", d)
+		}
+		listed[d.ID] = true
+		top = max(top, d.ID)
+	}
+	if len(after.Displays) != len(before.Displays) {
+		t.Fatalf("display.list changed with a stream open: %+v, then %+v", before.Displays, after.Displays)
+	}
+	for id := top + 1; id <= top+3; id++ {
+		_, err := dev.InputTap(ctx, proto.Tap{Display: id, X: 10, Y: 10, Wait: new(false)})
+		if e, ok := errors.AsType[*proto.Error](err); !ok || e.Code != "not_found" {
+			t.Fatalf("a queued tap on display %d, which display.list doesn't show: %v", id, err)
+		}
+	}
+	w, h := displaySize(t, 0)
+	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
+	if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: probePkg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dev.UiWait(ctx, proto.UIWait{Selector: proto.Selector{Role: "textbox", Name: "Message", Package: probePkg}, TimeoutMs: 15000}); err != nil {
+		t.Fatalf("ui.wait: %v", err)
+	}
+	time.Sleep(time.Second)
+	sent := time.Now().UnixMilli() - 50
+	if _, err := dev.InputTap(ctx, proto.Tap{X: w / 2, Y: h / 3, Wait: new(false)}); err != nil {
+		t.Fatalf("queued tap on display 0: %v", err)
+	}
+	landed(t, sent, int(w/2), int(h/3))
 }
 
 func displaySize(t *testing.T, display int) (float64, float64) {
