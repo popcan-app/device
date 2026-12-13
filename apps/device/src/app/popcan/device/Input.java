@@ -22,6 +22,7 @@ final class Input {
     private static final int MODE_WAIT_FOR_RESULT = 1;
     private static final int FRAME_MS = 8;
     private static final long MAX_GESTURE_MS = 60_000;
+    private static final int LOG_MS = 1000, LOG_LAG_MS = 30;
     private static final Map<Integer, ExecutorService> workers = new ConcurrentHashMap<>();
     private static final Pointers.Clock CLOCK = new Pointers.Clock() {
         @Override
@@ -82,6 +83,10 @@ final class Input {
         return new JSONObject();
     }
 
+    private static boolean settles(JSONObject p) {
+        return p.optBoolean("wait", true);
+    }
+
     private static int display(JSONObject p) {
         return p.optInt("display", 0);
     }
@@ -107,34 +112,58 @@ final class Input {
         return new Pointers.Stroke((down, now, action, ps, wait) -> deliver(motion(down, now, action, ps), d, wait ? MODE_WAIT_FOR_RESULT : MODE_ASYNC));
     }
 
-    private static void step(Pointers.Stroke s, int action, Pointers.P[] ps, boolean wait) throws Exception {
-        if (!Pointers.starts(action)) {
+    private static void step(Pointers.Stroke s, int action, Pointers.P[] ps, boolean wait, boolean settle) throws Exception {
+        if (!settle || !Pointers.starts(action)) {
             if (!s.send(SystemClock.uptimeMillis(), action, ps, wait)) throw rejected();
             return;
         }
-        long since = System.currentTimeMillis() - 10;
-        if (!s.press(CLOCK, action, ps, wait)) throw obscured(since);
+        Cover c = new Cover(ps);
+        long start = SystemClock.uptimeMillis();
+        int r = s.press(CLOCK, action, ps, wait, c);
+        if (r == Pointers.LANDED) return;
+        if (r == Pointers.REFUSED || c.found == null) throw rejected();
+        long waited = c.found.system() ? SystemClock.uptimeMillis() - start : 0;
+        JSONObject o;
+        try {
+            o = new JSONObject().put("uid", c.found.uid).put("package", c.found.pkg).put("window", c.found.window);
+        } catch (org.json.JSONException e) {
+            throw rejected();
+        }
+        throw new Server.Failure("rejected", Occlusion.describe(c.found, waited), "obscured", o);
     }
 
-    private static Server.Failure obscured(long since) {
-        Occlusion.Found f;
-        try {
-            JSONObject r = DataHelper.call(new JSONObject().put("op", "logs").put("follow", false).put("since", since).put("max", 200)
-                    .put("uids", new JSONArray().put(android.os.Process.SYSTEM_UID)).put("tags", new JSONArray().put(Occlusion.TAG))
-                    .put("buffers", new JSONArray().put("main").put("system")), 5000);
-            JSONArray entries = r.optJSONArray("entries");
-            java.util.List<String> lines = new java.util.ArrayList<>();
-            for (int i = 0; entries != null && i < entries.length(); i++) lines.add(entries.getJSONObject(i).optString("message"));
-            f = Occlusion.parse(lines);
-        } catch (Exception e) {
-            return rejected();
+    private static final class Cover implements Pointers.Cover {
+        private final Pointers.P[] at;
+        private final long since = System.currentTimeMillis() - 10;
+        Occlusion.Found found;
+
+        Cover(Pointers.P[] at) {
+            this.at = at;
         }
-        if (f == null) return rejected();
-        try {
-            return new Server.Failure("rejected", Occlusion.describe(f, Pointers.SETTLE_MS), "obscured",
-                    new JSONObject().put("uid", f.uid).put("package", f.pkg).put("window", f.window));
-        } catch (org.json.JSONException e) {
-            return rejected();
+
+        @Override
+        public int check() {
+            found = read();
+            if (found == null) {
+                SystemClock.sleep(LOG_LAG_MS);
+                found = read();
+            }
+            if (found == null) return UNKNOWN;
+            return found.system() ? SYSTEM : APP;
+        }
+
+        private Occlusion.Found read() {
+            try {
+                JSONObject r = DataHelper.call(new JSONObject().put("op", "logs").put("follow", false).put("since", since).put("max", 200)
+                        .put("uids", new JSONArray().put(android.os.Process.SYSTEM_UID)).put("tags", new JSONArray().put(Occlusion.TAG))
+                        .put("buffers", new JSONArray().put("main").put("system")), LOG_MS);
+                JSONArray entries = r.optJSONArray("entries");
+                java.util.List<String> lines = new java.util.ArrayList<>();
+                for (int i = 0; entries != null && i < entries.length(); i++) lines.add(entries.getJSONObject(i).optString("message"));
+                return Occlusion.find(lines, at);
+            } catch (Exception e) {
+                return null;
+            }
         }
     }
 
@@ -142,17 +171,17 @@ final class Input {
         return new Pointers.P[] {new Pointers.P(0, x, y)};
     }
 
-    private static void line(int d, float x1, float y1, float x2, float y2, long ms) throws Exception {
+    private static void line(int d, float x1, float y1, float x2, float y2, long ms, boolean settle) throws Exception {
         Pointers.Stroke s = stroke(d);
         try {
-            step(s, MotionEvent.ACTION_DOWN, one(x1, y1), true);
+            step(s, MotionEvent.ACTION_DOWN, one(x1, y1), true, settle);
             long steps = Math.max(1, ms / FRAME_MS);
             for (long i = 1; i <= steps; i++) {
                 float k = (float) i / steps;
                 SystemClock.sleep(FRAME_MS);
-                step(s, MotionEvent.ACTION_MOVE, one(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k), false);
+                step(s, MotionEvent.ACTION_MOVE, one(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k), false, settle);
             }
-            step(s, MotionEvent.ACTION_UP, one(x2, y2), true);
+            step(s, MotionEvent.ACTION_UP, one(x2, y2), true, settle);
         } catch (Exception e) {
             s.abandon(SystemClock.uptimeMillis());
             throw e;
@@ -162,19 +191,20 @@ final class Input {
     static JSONObject tap(JSONObject p) throws Exception {
         float x = (float) p.getDouble("x"), y = (float) p.getDouble("y");
         long ms = Math.max(0, Math.min(MAX_GESTURE_MS, p.optLong("ms", 50)));
-        return schedule(p, display(p), () -> line(display(p), x, y, x, y, ms));
+        return schedule(p, display(p), () -> line(display(p), x, y, x, y, ms, settles(p)));
     }
 
     static JSONObject swipe(JSONObject p) throws Exception {
         float x1 = (float) p.getDouble("x1"), y1 = (float) p.getDouble("y1");
         float x2 = (float) p.getDouble("x2"), y2 = (float) p.getDouble("y2");
         long ms = Math.max(1, Math.min(MAX_GESTURE_MS, p.optLong("ms", 300)));
-        return schedule(p, display(p), () -> line(display(p), x1, y1, x2, y2, ms));
+        return schedule(p, display(p), () -> line(display(p), x1, y1, x2, y2, ms, settles(p)));
     }
 
     static JSONObject touch(JSONObject p) throws Exception {
         JSONArray events = Limits.items(p, "events");
         int d = display(p);
+        boolean settle = settles(p);
         return schedule(p, d, () -> {
             Pointers.Stroke s = stroke(d);
             try {
@@ -200,7 +230,7 @@ final class Input {
                     } catch (IllegalArgumentException x) {
                         throw new Server.Failure("bad_params", x.getMessage());
                     }
-                    step(s, action, ps, !type.equals("move"));
+                    step(s, action, ps, !type.equals("move"), settle);
                 }
             } catch (Exception x) {
                 s.abandon(SystemClock.uptimeMillis());

@@ -5,6 +5,7 @@ final class Pointers {
     private static final int INDEX_SHIFT = 8, MASK = 0xff;
     static final P[] NONE = new P[0];
     static final long SETTLE_MS = 1000, SETTLE_STEP_MS = 50, SLOW_MS = 500;
+    static final int LANDED = 0, REFUSED = 1, COVERED = 2;
 
     static final class P {
         final int id;
@@ -62,6 +63,12 @@ final class Pointers {
         void sleep(long ms);
     }
 
+    interface Cover {
+        int UNKNOWN = 0, SYSTEM = 1, APP = 2;
+
+        int check();
+    }
+
     static final class Stroke {
         private final Sink sink;
         private long down;
@@ -86,13 +93,15 @@ final class Pointers {
             return true;
         }
 
-        boolean press(Clock c, int action, P[] ps, boolean wait) throws Exception {
+        int press(Clock c, int action, P[] ps, boolean wait, Cover cover) throws Exception {
             long start = c.now();
             while (true) {
                 long t = c.now();
-                if (send(t, action, ps, wait)) return true;
-                long end = c.now();
-                if (!starts(action) || end - t >= SLOW_MS || end + SETTLE_STEP_MS - start > SETTLE_MS) return false;
+                if (send(t, action, ps, wait)) return LANDED;
+                if (!starts(action) || c.now() - t >= SLOW_MS) return REFUSED;
+                int k = cover.check();
+                if (k == Cover.UNKNOWN) return REFUSED;
+                if (k == Cover.APP || c.now() + SETTLE_STEP_MS - start > SETTLE_MS) return COVERED;
                 c.sleep(SETTLE_STEP_MS);
             }
         }

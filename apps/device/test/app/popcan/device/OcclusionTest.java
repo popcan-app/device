@@ -6,38 +6,70 @@ public final class OcclusionTest {
     private static int failures;
 
     public static void main(String[] args) {
-        Occlusion.Found f = Occlusion.parse(List.of(
+        Pointers.P[] at = {new Pointers.P(0, 540, 1679)};
+        String dim = "    * package=/1000, id=153, mode=BLOCK_UNTRUSTED, alpha=0.52, frame=[0,0][1080,2400], touchableRegion=<empty>, window={Dim Layer for - Task=42#153}, inputConfig={NO_INPUT_CHANNEL}, hasToken=false, applicationInfo.name=, applicationInfo.token=<null>";
+        String touched = "    * [TOUCHED] package=lt.example.app/10075, id=144, mode=BLOCK_UNTRUSTED, alpha=1.00, frame=[0,0][1080,2400], touchableRegion=[0,0][1080,2400], window={acc7118 lt.example.app/lt.example.app.MainActivity}, inputConfig={DUPLICATE_TOUCH_TO_WALLPAPER}, hasToken=true, applicationInfo.name=ActivityRecord{a}, applicationInfo.token=0x1";
+        String overlay = "    * package=com.overlay/10090, id=9, mode=USE_OPACITY, alpha=0.90, frame=[0,0][10,10], touchableRegion=<empty>, window={Bad\nName}, inputConfig={NOT_TOUCHABLE}, hasToken=true, applicationInfo.name=, applicationInfo.token=<null>";
+        Occlusion.Found f = Occlusion.find(List.of(
                 "Untrusted touch due to occlusion by /1000",
                 "Stack of obscuring windows during untrusted touch (540.0, 1679.0):",
-                "    * package=/1000, id=153, mode=BLOCK_UNTRUSTED, alpha=0.52, frame=[0,0][1080,2400], touchableRegion=<empty>, window={Dim Layer for - Task=42#153}, inputConfig={NO_INPUT_CHANNEL}, hasToken=false, applicationInfo.name=, applicationInfo.token=<null>",
-                "    * [TOUCHED] package=lt.example.app/10075, id=144, mode=BLOCK_UNTRUSTED, alpha=1.00, frame=[0,0][1080,2400], touchableRegion=[0,0][1080,2400], window={acc7118 lt.example.app/lt.example.app.MainActivity}, inputConfig={DUPLICATE_TOUCH_TO_WALLPAPER}, hasToken=true, applicationInfo.name=ActivityRecord{a}, applicationInfo.token=0x1",
-                "Dropping untrusted touch event due to /1000"));
+                dim, touched,
+                "Dropping untrusted touch event due to /1000"), at);
         check("uid", f == null ? null : f.uid, 1000);
         check("package", f == null ? null : f.pkg, "");
         check("window", f == null ? null : f.window, "Dim Layer for - Task=42#153");
+        check("system", f == null ? null : f.system(), true);
         check("message", f == null ? null : Occlusion.describe(f, 1000),
                 "Android dropped the touch as untrusted for 1000 ms: window \"Dim Layer for - Task=42#153\" of uid 1000 covers that point");
 
-        f = Occlusion.parse(List.of(
-                "Untrusted touch due to occlusion by com.overlay/10090 (obscuring opacity = 0.90, maximum allowed = 0.80)",
+        f = Occlusion.find(List.of(
+                "Stack of obscuring windows during untrusted touch (540.0, 1679.0):",
+                dim, touched,
+                "Dropping untrusted touch event due to /1000",
                 "Stack of obscuring windows during untrusted touch (10.0, 10.0):",
-                "    * package=com.overlay/10090, id=9, mode=USE_OPACITY, alpha=0.90, frame=[0,0][10,10], touchableRegion=<empty>, window={Bad\nName}, inputConfig={NOT_TOUCHABLE}, hasToken=true, applicationInfo.name=, applicationInfo.token=<null>",
-                "Dropping untrusted touch event due to com.overlay/10090",
-                "Dropping untrusted touch event due to /1000"));
-        check("last drop wins, its window unknown", f == null ? null : f.pkg + "/" + f.uid + " [" + f.window + "]", "/1000 []");
-        check("message without a window", f == null ? null : Occlusion.describe(f, 1000),
-                "Android dropped the touch as untrusted for 1000 ms: a window of uid 1000 covers that point");
+                overlay,
+                "Dropping untrusted touch event due to com.overlay/10090"), at);
+        check("the drop at this point wins over a later one elsewhere", f == null ? null : f.pkg + "/" + f.uid, "/1000");
 
-        f = Occlusion.parse(List.of(
+        f = Occlusion.find(List.of(
                 "Stack of obscuring windows during untrusted touch (10.0, 10.0):",
-                "    * package=com.overlay/10090, id=9, mode=USE_OPACITY, alpha=0.90, frame=[0,0][10,10], touchableRegion=<empty>, window={Bad\nName}, inputConfig={NOT_TOUCHABLE}, hasToken=true, applicationInfo.name=, applicationInfo.token=<null>",
-                "Dropping untrusted touch event due to com.overlay/10090"));
+                overlay,
+                "Dropping untrusted touch event due to com.overlay/10090",
+                "Stack of obscuring windows during untrusted touch (540.0, 1679.0):",
+                dim, touched,
+                "Dropping untrusted touch event due to /1000"), new Pointers.P[] {new Pointers.P(0, 10, 10)});
+        check("an earlier drop at this point wins over a later one elsewhere", f == null ? null : f.pkg + "/" + f.uid, "com.overlay/10090");
+        check("an app is no system cover", f == null ? null : f.system(), false);
+
+        f = Occlusion.find(List.of(
+                "Stack of obscuring windows during untrusted touch (10.0, 10.0):",
+                overlay,
+                "Dropping untrusted touch event due to com.overlay/10090",
+                "Stack of obscuring windows during untrusted touch (20.0, 20.0):",
+                dim,
+                "Dropping untrusted touch event due to /1000"), at);
+        check("drops elsewhere that disagree name nothing", f, null);
+
+        f = Occlusion.find(List.of(
+                "Untrusted touch due to occlusion by com.overlay/10090 (obscuring opacity = 0.90, maximum allowed = 0.80)",
+                "Dropping untrusted touch event due to com.overlay/10090",
+                "Dropping untrusted touch event due to com.overlay/10090"), at);
+        check("drops without a stack that agree", f == null ? null : f.pkg + "/" + f.uid + " [" + f.window + "]", "com.overlay/10090 []");
+        check("message without a window", f == null ? null : Occlusion.describe(f, 0),
+                "Android dropped the touch as untrusted: a window of com.overlay (uid 10090) covers that point");
+
+        f = Occlusion.find(List.of(
+                "Stack of obscuring windows during untrusted touch (10.0, 10.0):",
+                overlay,
+                "Dropping untrusted touch event due to com.overlay/10090"), new Pointers.P[] {new Pointers.P(0, 10, 10)});
         check("control characters cleaned", f == null ? null : f.window, "Bad Name");
         check("package named", f == null ? null : Occlusion.describe(f, 500),
                 "Android dropped the touch as untrusted for 500 ms: window \"Bad Name\" of com.overlay (uid 10090) covers that point");
 
-        check("nothing dropped", Occlusion.parse(List.of("Dropping event because no targets were found: MotionEvent(...)")), null);
-        check("bad uid", Occlusion.parse(List.of("Dropping untrusted touch event due to x/abc")), null);
+        check("system uid of another user", new Occlusion.Found(1001000, "", "", 0, 0).system(), true);
+        check("app uid of another user", new Occlusion.Found(1010075, "", "", 0, 0).system(), false);
+        check("nothing dropped", Occlusion.find(List.of("Dropping event because no targets were found: MotionEvent(...)"), at), null);
+        check("bad uid", Occlusion.find(List.of("Dropping untrusted touch event due to x/abc"), at), null);
         check("long names cut", Occlusion.clean("x".repeat(500)).length(), 128);
 
         if (failures > 0) {

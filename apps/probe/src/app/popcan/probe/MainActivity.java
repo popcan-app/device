@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("launcher")) launcher(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("bars")) bars(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("sheet")) sheet(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("overlay")) overlay(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
         String apk = getIntent().getStringExtra("install");
@@ -691,6 +692,24 @@ public class MainActivity extends Activity {
         w.setDimAmount(0.6f);
         d.setOnShowListener(x -> log("sheet " + id + " shown"));
         d.show();
+    }
+
+    private void overlay(String id) {
+        android.content.Context app = getApplicationContext();
+        android.view.WindowManager wm = app.getSystemService(android.view.WindowManager.class);
+        for (int i = 0; i < 2; i++) {
+            android.view.View v = new android.view.View(app);
+            v.setBackgroundColor(0xff3060a0);
+            android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            lp.alpha = 0.8f;
+            lp.setTitle("PopcanProbeOverlay" + i);
+            wm.addView(v, lp);
+        }
+        log("overlay " + id + " shown");
     }
 
     private void perms(String names) {

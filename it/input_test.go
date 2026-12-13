@@ -96,3 +96,38 @@ func TestTouchUnderCover(t *testing.T) {
 		t.Fatalf("obscured = %+v, want the system's dim layer", e.Obscured)
 	}
 }
+
+func TestTouchUnderAppOverlay(t *testing.T) {
+	phase(t, "")
+	yes, no := true, false
+	if _, err := dev.AppsAccessSet(ctxFor(t, time.Minute), proto.AppAccessSet{Package: probePkg, Overlay: &yes}); err != nil {
+		t.Fatalf("overlay access: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg})
+		_, _ = dev.AppsAccessSet(ctxFor(t, time.Minute), proto.AppAccessSet{Package: probePkg, Overlay: &no})
+	})
+	since := time.Now().UnixMilli() - 1000
+	id := probe(t, 0, url.Values{"overlay": {""}})
+	probeLog(t, since, func(s string) bool { return s == "PROBE overlay "+id+" shown" }, 30*time.Second)
+	web := serveWeb(t)
+	if _, err := dev.BrowserOpen(ctxFor(t, time.Minute), proto.BrowserOpen{Display: 0, URL: web + "/page"}); err != nil {
+		t.Fatalf("browser.open: %v", err)
+	}
+	waitPage(t, 0, "/page")
+	time.Sleep(time.Second)
+	start := time.Now()
+	_, err := dev.InputTap(ctxFor(t, 30*time.Second), proto.Tap{X: 300, Y: 600})
+	took := time.Since(start)
+	e, ok := errors.AsType[*proto.Error](err)
+	if !ok || e.Code != proto.CodeRejected {
+		t.Fatalf("a tap under another app's overlay: %v, want rejected", err)
+	}
+	if took > 500*time.Millisecond {
+		t.Fatalf("rejected after %v: the device waited out another app's overlay", took)
+	}
+	if e.Obscured == nil || e.Obscured.Package != probePkg || e.Obscured.UID < 10000 {
+		t.Fatalf("obscured = %+v, want the probe's overlay", e.Obscured)
+	}
+	t.Logf("rejected after %v, obscured by %q of %s", took, e.Obscured.Window, e.Obscured.Package)
+}

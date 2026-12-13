@@ -165,7 +165,7 @@ Features and what they bring, beyond the methods named after them:
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 | `appImages` | `appdata.images` and `appdata.image`: pictures in an app's caches, read without stopping it ([App data](#app-data)) |
 | `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
-| `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` waits up to 1 s for a window to take it, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
+| `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a system window covers it, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 
 ## Requests and replies
 
@@ -684,11 +684,17 @@ not a trusted overlay covers the point (`InputDispatcher`'s touch
 occlusion, every touch alike, the injected ones included). The window
 manager's dim behind a dialog or bottom sheet is such a window, owned by
 the system (uid 1000): it fades out for about 200 ms after the sheet
-closes, so a tap right then reaches nothing. With `inputSettle` the first
-touch of a gesture (the `down` that starts it) is sent again every 50 ms
-for up to 1 s while Android refuses it at once; the motion after it never
-waits. A touch still refused then is `rejected`, and when Android dropped
-it as untrusted the error names what covered the point:
+closes, so a tap right then reaches nothing. With `inputSettle` a call that
+waits for its result (`wait` true, the default) sends the first touch of a
+gesture (the `down` that starts it) again every 50 ms for up to 1 s while
+Android refuses it at once and the dispatcher's log names a system window
+(an app id below 10000) over that point; the motion after it never waits.
+A window of an app over the point ends the wait at once: the device does
+not hold a touch until another app's overlay moves away. Queued input
+(`wait:false`, the owner's live screen) never waits, so a refused first
+touch never holds up the events behind it. A touch still refused is
+`rejected`, and when Android dropped it as untrusted the error names what
+covered the point:
 
 ```json
 {"id":9,"ok":false,"error":{"code":"rejected","message":"…","obscured":{"uid":1000,"package":"","window":"Dim Layer for - Task=42#153"}}}
@@ -696,11 +702,13 @@ it as untrusted the error names what covered the point:
 
 `obscured.window` is the window's name in the input dispatcher (empty when
 it isn't known) and `package` its owner's package (empty for windows of the
-system); both are untrusted display text, at most 128 characters. The
-device reads them from the dispatcher's log through `popcan-data`, so they
-are left out when the helper is not running. A cover that stays (another
-app's overlay) keeps refusing touches: the device never lifts Android's
-protection.
+system); both are untrusted display text, at most 128 characters (UTF-16
+units, the Go client cuts them again to 128 bytes). The device reads them
+from the dispatcher's log through `popcan-data`, matching the stack of
+covering windows to the touch's point, so they are left out when the
+helper is not running or when drops at other points disagree; without
+them the device doesn't wait either. A touch that reached a window late
+(an answer slower than 500 ms) is plain `rejected`.
 
 `input.touch` events are sent in order, each after its `delayMs`. `pointers`
 lists every finger that is down after the event (for `up`, before it);
