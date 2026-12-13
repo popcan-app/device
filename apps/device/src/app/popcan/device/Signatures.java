@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.util.Log;
 import java.io.File;
@@ -26,7 +27,6 @@ final class Signatures {
     static final String PERMISSION = "android.permission.FAKE_PACKAGE_SIGNATURE";
     static final String META = "fake-signature";
     private static final String JAR = "/system/framework/popcan/services.jar";
-    private static final String TARGET = "/system/framework/services.jar";
 
     private static Context ctx;
 
@@ -207,15 +207,7 @@ final class Signatures {
     }
 
     private static boolean active() {
-        try {
-            for (String line : Files.readAllLines(new File("/proc/self/mountinfo").toPath())) {
-                String[] f = line.split(" ");
-                if (f.length > 4 && f[4].equals(TARGET)) return true;
-            }
-        } catch (IOException e) {
-            Log.w(App.TAG, "signatures: " + e);
-        }
-        return false;
+        return "1".equals(SystemProperties.get("ro.popcan.signatures", ""));
     }
 
     private static File dir() {

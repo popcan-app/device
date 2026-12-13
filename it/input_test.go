@@ -5,6 +5,7 @@ package it
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"strconv"
 	"strings"
@@ -16,19 +17,7 @@ import (
 
 func TestTouchAfterSheet(t *testing.T) {
 	phase(t, "")
-	ds, err := dev.DisplayList(ctxFor(t, 30*time.Second))
-	if err != nil {
-		t.Fatalf("display.list: %v", err)
-	}
-	var w, h float64
-	for _, d := range ds.Displays {
-		if d.ID == 0 {
-			w, h = float64(d.Width), float64(d.Height)
-		}
-	}
-	if w == 0 {
-		t.Fatal("no display 0")
-	}
+	w, h := displaySize(t, 0)
 	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
 	gestures := []struct {
 		name string
@@ -83,19 +72,11 @@ func TestTouchUnderCover(t *testing.T) {
 	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
 	probeLog(t, since, func(s string) bool { return s == "PROBE sheet "+id+" shown" }, 30*time.Second)
 	time.Sleep(time.Second)
-	start := time.Now()
-	_, err := dev.InputTap(ctxFor(t, 30*time.Second), proto.Tap{X: 300, Y: 300})
-	took := time.Since(start)
-	e, ok := errors.AsType[*proto.Error](err)
-	if !ok || e.Code != proto.CodeRejected {
-		t.Fatalf("a tap under the sheet's dim: %v, want rejected", err)
+	sent := time.Now().UnixMilli() - 50
+	if _, err := dev.InputTap(ctxFor(t, 30*time.Second), proto.Tap{X: 300, Y: 300}); err != nil {
+		t.Fatalf("a tap under the sheet's dim: %v", err)
 	}
-	if took < 900*time.Millisecond || took > 5*time.Second {
-		t.Fatalf("rejected after %v, want about a second", took)
-	}
-	if e.Obscured == nil || e.Obscured.UID != 1000 || !strings.HasPrefix(e.Obscured.Window, "Dim Layer for ") {
-		t.Fatalf("obscured = %+v, want the system's dim layer", e.Obscured)
-	}
+	landed(t, sent, 300, 300)
 }
 
 func TestTouchUnderAppOverlay(t *testing.T) {
@@ -108,43 +89,104 @@ func TestTouchUnderAppOverlay(t *testing.T) {
 		_, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg})
 		_, _ = dev.AppsAccessSet(ctxFor(t, time.Minute), proto.AppAccessSet{Package: probePkg, Overlay: &no})
 	})
-	since := time.Now().UnixMilli() - 1000
-	id := probe(t, 0, url.Values{"overlay": {""}})
-	probeLog(t, since, func(s string) bool { return s == "PROBE overlay "+id+" shown" }, 30*time.Second)
 	web := serveWeb(t)
 	if _, err := dev.BrowserOpen(ctxFor(t, time.Minute), proto.BrowserOpen{Display: 0, URL: web + "/page"}); err != nil {
 		t.Fatalf("browser.open: %v", err)
 	}
 	waitPage(t, 0, "/page")
+	m, err := dev.UiWait(ctxFor(t, 30*time.Second), proto.UIWait{Selector: proto.Selector{Text: "Elsewhere"}, TimeoutMs: 20000})
+	if err != nil || m.Match == nil {
+		t.Fatalf("ui.wait Elsewhere: %v", err)
+	}
+	b := m.Match.Bounds
+	since := time.Now().UnixMilli() - 1000
+	id := probe(t, 0, url.Values{"overlay": {""}})
+	probeLog(t, since, func(s string) bool { return s == "PROBE overlay "+id+" shown" }, 30*time.Second)
+	if _, err := dev.BrowserOpen(ctxFor(t, time.Minute), proto.BrowserOpen{Display: 0, URL: web + "/page"}); err != nil {
+		t.Fatalf("browser.open again: %v", err)
+	}
+	waitPage(t, 0, "/page")
 	time.Sleep(time.Second)
-	start := time.Now()
-	_, err := dev.InputTap(ctxFor(t, 30*time.Second), proto.Tap{X: 300, Y: 600})
-	took := time.Since(start)
-	e, ok := errors.AsType[*proto.Error](err)
-	if !ok || e.Code != proto.CodeRejected {
-		t.Fatalf("a tap under another app's overlay: %v, want rejected", err)
+	if _, err := dev.InputTap(ctxFor(t, 30*time.Second), proto.Tap{X: float64(b[0]+b[2]) / 2, Y: float64(b[1]+b[3]) / 2}); err != nil {
+		t.Fatalf("a tap under another app's overlay: %v", err)
 	}
-	if took > 500*time.Millisecond {
-		t.Fatalf("rejected after %v: the device waited out another app's overlay", took)
-	}
-	if e.Obscured == nil || e.Obscured.Package != probePkg || e.Obscured.UID < 10000 {
-		t.Fatalf("obscured = %+v, want the probe's overlay", e.Obscured)
-	}
-	t.Logf("rejected after %v, obscured by %q of %s", took, e.Obscured.Window, e.Obscured.Package)
+	waitPage(t, 0, "/elsewhere")
 }
 
-func TestTouchWhileSheetCloses(t *testing.T) {
+func TestQueuedTouchWhileStreaming(t *testing.T) {
 	phase(t, "")
+	w, h := displaySize(t, 0)
+	ctx := ctxFor(t, 5*time.Minute)
+	st, err := dev.OpenScreen(ctx, proto.ScreenRequest{Display: 0, MaxSize: 1280, MaxFps: 30, BitRate: 4_000_000})
+	if err != nil {
+		t.Fatalf("screen: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	go func() { _, _ = io.Copy(io.Discard, st) }()
+	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
+	queued := proto.Tap{X: w / 2, Y: h / 3, Wait: new(false)}
+	if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: probePkg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dev.UiWait(ctx, proto.UIWait{Selector: proto.Selector{Role: "textbox", Name: "Message", Package: probePkg}, TimeoutMs: 15000}); err != nil {
+		t.Fatalf("ui.wait: %v", err)
+	}
+	time.Sleep(time.Second)
+	sent := time.Now().UnixMilli() - 50
+	if _, err := dev.InputTap(ctx, queued); err != nil {
+		t.Fatalf("queued tap: %v", err)
+	}
+	landed(t, sent, int(queued.X), int(queued.Y))
+	for round := range 3 {
+		since := time.Now().UnixMilli() - 1000
+		id := probe(t, 0, url.Values{"sheet": {""}})
+		probeLog(t, since, func(s string) bool { return s == "PROBE sheet "+id+" shown" }, 30*time.Second)
+		time.Sleep(time.Second)
+		sent := time.Now().UnixMilli() - 50
+		if _, err := dev.InputTap(ctx, queued); err != nil {
+			t.Fatalf("round %d: queued tap under the sheet's dim: %v", round, err)
+		}
+		landed(t, sent, int(queued.X), int(queued.Y))
+		if _, err := dev.InputTap(ctx, proto.Tap{X: w / 2, Y: h * 0.85, Wait: new(false)}); err != nil {
+			t.Fatalf("round %d: closing the sheet: %v", round, err)
+		}
+		probeLog(t, since, func(s string) bool { return s == "PROBE sheet "+id+" closed" }, 10*time.Second)
+		time.Sleep(80 * time.Millisecond)
+		sent = time.Now().UnixMilli() - 50
+		if _, err := dev.InputTap(ctx, queued); err != nil {
+			t.Fatalf("round %d: queued tap right after the sheet closed: %v", round, err)
+		}
+		landed(t, sent, int(queued.X), int(queued.Y))
+	}
+}
+
+func displaySize(t *testing.T, display int) (float64, float64) {
+	t.Helper()
 	ds, err := dev.DisplayList(ctxFor(t, 30*time.Second))
 	if err != nil {
 		t.Fatalf("display.list: %v", err)
 	}
-	var w, h float64
 	for _, d := range ds.Displays {
-		if d.ID == 0 {
-			w, h = float64(d.Width), float64(d.Height)
+		if d.ID == display {
+			return float64(d.Width), float64(d.Height)
 		}
 	}
+	t.Fatalf("no display %d", display)
+	return 0, 0
+}
+
+func landed(t *testing.T, since int64, x, y int) {
+	t.Helper()
+	down := probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, "PROBE touch ACTION_DOWN display=0 ") }, 10*time.Second)
+	var gx, gy int
+	if _, err := fmt.Sscanf(down[strings.Index(down, " x="):], " x=%d y=%d", &gx, &gy); err != nil || gx < x-80 || gx > x+80 || gy < y-80 || gy > y+80 {
+		t.Fatalf("the app got %q, want its down at %d,%d", down, x, y)
+	}
+}
+
+func TestTouchWhileSheetCloses(t *testing.T) {
+	phase(t, "")
+	w, h := displaySize(t, 0)
 	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
 	const slide = 250
 	var refused []string
@@ -161,6 +203,7 @@ func TestTouchWhileSheetCloses(t *testing.T) {
 		sent := time.Now().UnixMilli() - 50
 		start := time.Now()
 		kind := "tap"
+		var err error
 		if off%8 == 0 {
 			_, err = dev.InputTap(ctxFor(t, 30*time.Second), proto.Tap{X: w / 2, Y: h * 0.85})
 		} else {
@@ -195,16 +238,7 @@ func TestTouchWhileSheetCloses(t *testing.T) {
 
 func TestTapOutsidePopup(t *testing.T) {
 	phase(t, "")
-	ds, err := dev.DisplayList(ctxFor(t, 30*time.Second))
-	if err != nil {
-		t.Fatalf("display.list: %v", err)
-	}
-	var w, h float64
-	for _, d := range ds.Displays {
-		if d.ID == 0 {
-			w, h = float64(d.Width), float64(d.Height)
-		}
-	}
+	w, h := displaySize(t, 0)
 	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
 	for round := range 3 {
 		since := time.Now().UnixMilli() - 1000

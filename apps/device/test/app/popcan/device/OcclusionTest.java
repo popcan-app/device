@@ -18,9 +18,8 @@ public final class OcclusionTest {
         check("uid", f == null ? null : f.uid, 1000);
         check("package", f == null ? null : f.pkg, "");
         check("window", f == null ? null : f.window, "Dim Layer for - Task=42#153");
-        check("system", f == null ? null : f.system(), true);
-        check("message", f == null ? null : Occlusion.describe(f, 1000),
-                "Android dropped the touch as untrusted for 1000 ms: window \"Dim Layer for - Task=42#153\" of uid 1000 covers that point");
+        check("message", f == null ? null : Occlusion.describe(f),
+                "Android dropped the touch as untrusted: window \"Dim Layer for - Task=42#153\" of uid 1000 covers that point");
 
         f = Occlusion.find(List.of(
                 "Stack of obscuring windows during untrusted touch (540.0, 1679.0):",
@@ -39,7 +38,6 @@ public final class OcclusionTest {
                 dim, touched,
                 "Dropping untrusted touch event due to /1000"), new Pointers.P[] {new Pointers.P(0, 10, 10)});
         check("an earlier drop at this point wins over a later one elsewhere", f == null ? null : f.pkg + "/" + f.uid, "com.overlay/10090");
-        check("an app is no system cover", f == null ? null : f.system(), false);
 
         f = Occlusion.find(List.of(
                 "Stack of obscuring windows during untrusted touch (10.0, 10.0):",
@@ -55,7 +53,7 @@ public final class OcclusionTest {
                 "Dropping untrusted touch event due to com.overlay/10090",
                 "Dropping untrusted touch event due to com.overlay/10090"), at);
         check("drops without a stack that agree", f == null ? null : f.pkg + "/" + f.uid + " [" + f.window + "]", "com.overlay/10090 []");
-        check("message without a window", f == null ? null : Occlusion.describe(f, 0),
+        check("message without a window", f == null ? null : Occlusion.describe(f),
                 "Android dropped the touch as untrusted: a window of com.overlay (uid 10090) covers that point");
 
         f = Occlusion.find(List.of(
@@ -63,8 +61,8 @@ public final class OcclusionTest {
                 overlay,
                 "Dropping untrusted touch event due to com.overlay/10090"), new Pointers.P[] {new Pointers.P(0, 10, 10)});
         check("control characters cleaned", f == null ? null : f.window, "Bad Name");
-        check("package named", f == null ? null : Occlusion.describe(f, 500),
-                "Android dropped the touch as untrusted for 500 ms: window \"Bad Name\" of com.overlay (uid 10090) covers that point");
+        check("package named", f == null ? null : Occlusion.describe(f),
+                "Android dropped the touch as untrusted: window \"Bad Name\" of com.overlay (uid 10090) covers that point");
 
         String unconnected = "Not sending touch to 3b16af lt.example.app/lt.example.app.MainActivity because there's no corresponding connection";
         check("a removed window", Occlusion.gone(List.of(unconnected, unconnected)), true);
@@ -74,8 +72,6 @@ public final class OcclusionTest {
         check("an occlusion line is no removed window", Occlusion.gone(List.of(
                 "Untrusted touch due to occlusion by com.overlay/10090 (obscuring opacity = 0.90, maximum allowed = 0.80)", unconnected)), false);
 
-        check("system uid of another user", new Occlusion.Found(1001000, "", "", 0, 0).system(), true);
-        check("app uid of another user", new Occlusion.Found(1010075, "", "", 0, 0).system(), false);
         check("nothing dropped", Occlusion.find(List.of("Dropping event because no targets were found: MotionEvent(...)"), at), null);
         check("bad uid", Occlusion.find(List.of("Dropping untrusted touch event due to x/abc"), at), null);
         check("long names cut", Occlusion.clean("x".repeat(500)).length(), 128);

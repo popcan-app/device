@@ -5,6 +5,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.os.Bundle;
+import android.os.SystemProperties;
 import android.util.Log;
 import com.android.server.LocalServices;
 import com.android.server.pm.permission.PermissionManagerServiceInternal;
@@ -20,11 +21,12 @@ public final class SignatureOverride {
     static final String PERMISSION = "android.permission.FAKE_PACKAGE_SIGNATURE";
     static final String META = "fake-signature";
     static final String DEFAULT_DEVICE = "default:0";
+    static final boolean ON = SystemProperties.getBoolean("ro.popcan.signatures", false);
 
     private SignatureOverride() {}
 
     public static PackageInfo apply(PackageInfo pi, PackageState ps, int userId) {
-        if (pi == null || ps == null || (pi.signatures == null && pi.signingInfo == null)) return pi;
+        if (!ON || pi == null || ps == null || (pi.signatures == null && pi.signingInfo == null)) return pi;
         try {
             AndroidPackage pkg = ps.getAndroidPackage();
             if (pkg == null) return pi;

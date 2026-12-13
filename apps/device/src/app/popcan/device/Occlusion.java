@@ -25,10 +25,6 @@ final class Occlusion {
             this.y = y;
         }
 
-        boolean system() {
-            return uid >= 0 && uid % 100_000 < 10_000;
-        }
-
         boolean near(Pointers.P[] at) {
             for (Pointers.P p : at) if (Math.abs(p.x - x) <= NEAR && Math.abs(p.y - y) <= NEAR) return true;
             return false;
@@ -118,10 +114,9 @@ final class Occlusion {
         return b.toString();
     }
 
-    static String describe(Found f, long waitedMs) {
+    static String describe(Found f) {
         String who = f.window.isEmpty() ? "a window" : "window \"" + f.window + "\"";
         String owner = f.pkg.isEmpty() ? "uid " + f.uid : f.pkg + " (uid " + f.uid + ")";
-        String when = waitedMs > 0 ? " for " + waitedMs + " ms" : "";
-        return "Android dropped the touch as untrusted" + when + ": " + who + " of " + owner + " covers that point";
+        return "Android dropped the touch as untrusted: " + who + " of " + owner + " covers that point";
     }
 }

@@ -248,19 +248,19 @@ RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app devi
     [ "$(aapt2 dump packagename /out/device.apk)" = app.popcan.device ]; \
     apksigner verify --print-certs /out/device.apk | grep -q "Signer #1 certificate SHA-256 digest: $PLATFORM_CERT_DIGEST"
 
-FROM sdk AS signatures-build
+FROM sdk AS services-build
 ARG DEXLIB2_VERSION=3.0.9
 ARG DEXLIB2_SHA256=8b547506f62f91d74b70f4beb4989b99e1ff61fc50b2525e9796ca35f0a351dc
 ARG GUAVA_VERSION=31.1-android
 ARG GUAVA_SHA256=32ac2ed709d96d278b5d2e3e5cea178fa4939939c525fb647532f013308db309
 COPY --from=redroid /system/framework/services.jar /in/
-COPY build/signatures/ /w/signatures/
+COPY build/services/ /w/services/
 RUN set -eux; \
-    mkdir -p /w/signatures/lib; \
-    curl -fsSLo /w/signatures/lib/smali-dexlib2.jar "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-dexlib2/$DEXLIB2_VERSION/smali-dexlib2-$DEXLIB2_VERSION.jar"; \
-    curl -fsSLo /w/signatures/lib/guava.jar "https://repo1.maven.org/maven2/com/google/guava/guava/$GUAVA_VERSION/guava-$GUAVA_VERSION.jar"; \
-    printf '%s  /w/signatures/lib/smali-dexlib2.jar\n%s  /w/signatures/lib/guava.jar\n' "$DEXLIB2_SHA256" "$GUAVA_SHA256" | sha256sum -c -; \
-    sh /w/signatures/build.sh
+    mkdir -p /w/services/lib; \
+    curl -fsSLo /w/services/lib/smali-dexlib2.jar "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-dexlib2/$DEXLIB2_VERSION/smali-dexlib2-$DEXLIB2_VERSION.jar"; \
+    curl -fsSLo /w/services/lib/guava.jar "https://repo1.maven.org/maven2/com/google/guava/guava/$GUAVA_VERSION/guava-$GUAVA_VERSION.jar"; \
+    printf '%s  /w/services/lib/smali-dexlib2.jar\n%s  /w/services/lib/guava.jar\n' "$DEXLIB2_SHA256" "$GUAVA_SHA256" | sha256sum -c -; \
+    sh /w/services/build.sh
 
 FROM sdk AS contacts-build
 ARG AOSP_BUILD_TAG=android-16.0.0_r1
@@ -515,12 +515,12 @@ COPY --from=vendor --chown=0:2000 --chmod=755 /out/vendor/bin/gpu_config.sh /ven
 COPY --from=vendor --chown=0:0 --chmod=600 /out/vendor/build.prop /vendor/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/odm/etc/build.prop /odm/etc/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/system/build.prop /system/build.prop
-COPY --chown=0:2000 --chmod=755 vendor/bin/redroid.c2.sh vendor/bin/popcan-cacerts.sh vendor/bin/popcan-signatures.sh vendor/bin/popcan-contacts.sh /vendor/bin/
-COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-device.rc vendor/etc/init/popcan-cacerts.rc vendor/etc/init/popcan-net.rc vendor/etc/init/popcan-signatures.rc vendor/etc/init/popcan-contacts.rc /vendor/etc/init/
+COPY --chown=0:2000 --chmod=755 vendor/bin/redroid.c2.sh vendor/bin/popcan-cacerts.sh vendor/bin/popcan-services.sh vendor/bin/popcan-contacts.sh /vendor/bin/
+COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-device.rc vendor/etc/init/popcan-cacerts.rc vendor/etc/init/popcan-net.rc vendor/etc/init/popcan-services.rc vendor/etc/init/popcan-contacts.rc /vendor/etc/init/
 COPY --from=chromium --chown=0:0 --chmod=644 /out/webview.apk /system/product/app/webview/webview.apk
 COPY --from=chromium --chown=0:0 --chmod=644 /out/chromium.apk /system/product/app/Chromium/Chromium.apk
 COPY --from=apps-build --chown=0:0 --chmod=644 /out/device.apk /system/priv-app/PopcanDevice/PopcanDevice.apk
-COPY --from=signatures-build --chown=0:0 /out/ /system/framework/popcan/
+COPY --from=services-build --chown=0:0 /out/ /system/framework/popcan/
 COPY --from=contacts-build --chown=0:0 --chmod=644 /out/ContactsProvider.apk /system/priv-app/ContactsProvider/ContactsProvider.apk
 COPY --chown=0:0 --chmod=644 build/permissions/privapp-permissions-popcan.xml /system/etc/permissions/
 COPY --chown=0:0 --chmod=644 build/permissions/default-permissions-popcan.xml /system/etc/default-permissions/

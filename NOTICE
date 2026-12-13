@@ -22,7 +22,7 @@ In this repository:
   Apache-2.0; changed for Popcan (Codec2 always on, other buffer pools).
 - Declarations of Android interfaces follow the Android Open Source Project,
   Apache-2.0: the stubs in apps/device/stubs, build/contacts/stubs and
-  build/signatures/stubs, the gralloc structures in build/gralloc/gralloc.c,
+  build/services/stubs, the gralloc structures in build/gralloc/gralloc.c,
   the headers in build/camera/include and the WebView provider list in
   build/rro/webview-res.
 - The NFC controller simulator in build/nfc is modelled on AOSP's casimir

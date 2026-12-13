@@ -80,7 +80,7 @@ final class Pointers {
     }
 
     interface Cover {
-        int UNKNOWN = 0, SYSTEM = 1, APP = 2, GONE = 3;
+        int UNKNOWN = 0, COVERED = 1, GONE = 2;
 
         int check();
     }
@@ -161,9 +161,8 @@ final class Pointers {
                 refused = true;
                 if (!starts(action) || c.now() - t >= SLOW_MS) return REFUSED;
                 int k = cover.check();
-                if (k == Cover.APP) return COVERED;
-                if (k == Cover.UNKNOWN || (k == Cover.GONE && uid < 0)) return REFUSED;
-                if (c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return k == Cover.SYSTEM ? COVERED : REFUSED;
+                if (k == Cover.COVERED) return COVERED;
+                if (k == Cover.UNKNOWN || uid < 0 || c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return REFUSED;
                 c.sleep(SETTLE_STEP_MS);
             }
         }

@@ -154,18 +154,16 @@ final class Input {
             return;
         }
         Cover c = new Cover(ps);
-        long start = SystemClock.uptimeMillis();
         int r = s.press(CLOCK, action, ps, wait, c);
         if (r == Pointers.LANDED) return;
         if (r == Pointers.REFUSED || c.found == null) throw rejected();
-        long waited = c.found.system() ? SystemClock.uptimeMillis() - start : 0;
         JSONObject o;
         try {
             o = new JSONObject().put("uid", c.found.uid).put("package", c.found.pkg).put("window", c.found.window);
         } catch (org.json.JSONException e) {
             throw rejected();
         }
-        throw new Server.Failure("rejected", Occlusion.describe(c.found, waited), "obscured", o);
+        throw new Server.Failure("rejected", Occlusion.describe(c.found), "obscured", o);
     }
 
     private static final class Cover implements Pointers.Cover {
@@ -185,7 +183,7 @@ final class Input {
                 SystemClock.sleep(LOG_LAG_MS);
                 read();
             }
-            if (found != null) return found.system() ? SYSTEM : APP;
+            if (found != null) return COVERED;
             return gone ? GONE : UNKNOWN;
         }
 

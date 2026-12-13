@@ -165,7 +165,7 @@ Features and what they bring, beyond the methods named after them:
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 | `appImages` | `appdata.images` and `appdata.image`: pictures in an app's caches, read without stopping it ([App data](#app-data)) |
 | `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
-| `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a system window covers it or a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
+| `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 
 ## Requests and replies
 
@@ -679,22 +679,17 @@ sent right after `display.launch` may come before the app's window is
 there and be `rejected`; wait for the app (`ui.wait`, or a screenshot) or
 retry.
 
-Android drops a touch as untrusted while a window of another uid that is
-not a trusted overlay covers the point (`InputDispatcher`'s touch
-occlusion, every touch alike, the injected ones included). The window
-manager's dim behind a dialog or bottom sheet is such a window, owned by
-the system (uid 1000): it fades out for about 200 ms after the sheet
-closes, so a tap right then reaches nothing. With `inputSettle` a call that
-waits for its result (`wait` true, the default) sends the first touch of a
-gesture (the `down` that starts it) again every 50 ms for up to 1 s while
-Android refuses it at once and the dispatcher's log names a system window
-(an app id below 10000) over that point; the motion after it never waits.
-A window of an app over the point ends the wait at once: the device does
-not hold a touch until another app's overlay moves away. Queued input
-(`wait:false`, the owner's live screen) never waits, so a refused first
-touch never holds up the events behind it. A touch still refused is
-`rejected`, and when Android dropped it as untrusted the error names what
-covered the point:
+Stock Android drops a touch as untrusted while a window of another uid
+that is not a trusted overlay covers the point (`InputDispatcher`'s touch
+occlusion), the window manager's dim behind a dialog or bottom sheet
+included. Popcan turns that protection off at every boot ([Touch
+occlusion off](#touch-occlusion-off)): every window the window manager
+makes allows touches through, and its dim layers are trusted overlays, so
+a tap under a fading dim, a dimmed sheet or another app's untouchable
+overlay reaches the window under it, from an agent, the live screen
+(`wait:false`) and a finger alike. If Android still drops a touch as
+untrusted (a layer outside the window manager), the call is `rejected` at
+once and the error names what covered the point:
 
 ```json
 {"id":9,"ok":false,"error":{"code":"rejected","message":"…","obscured":{"uid":1000,"package":"","window":"Dim Layer for - Task=42#153"}}}
@@ -706,9 +701,8 @@ system); both are untrusted display text, at most 128 characters (UTF-16
 units, the Go client cuts them again to 128 bytes). The device reads them
 from the dispatcher's log through `popcan-data`, matching the stack of
 covering windows to the touch's point, so they are left out when the
-helper is not running or when drops at other points disagree; without
-them the device doesn't wait either. A touch that reached a window late
-(an answer slower than 500 ms) is plain `rejected`.
+helper is not running or when drops at other points disagree. A touch that
+reached a window late (an answer slower than 500 ms) is plain `rejected`.
 
 A sheet that closes also takes its window away under a gesture. Its app
 animates the sheet out inside its own window, which still takes touches,
@@ -722,17 +716,16 @@ an event for a window of another uid without delivering it); when the
 first touch lands on another uid's window, such as the keyboard or a
 system dialog, it is sent there untargeted as before. A targeted first
 touch refused because the window at the point lost its input channel (the
-dispatcher's log says so and shows no untrusted drop) is sent again like
-one under a system cover; refused for a reason the log doesn't show, it is
-`rejected` at once, since an untouchable overlay of another app also lets
-a targeted touch through to the dispatcher and drops it there. A targeted
+dispatcher's log says so and shows no untrusted drop) is sent again every
+50 ms for up to 1 s; refused for a reason the log doesn't show, it is
+`rejected` at once. A targeted
 gesture whose later event is refused at once (its window went away) is
 sent again from its first touch when that window was already closing: the
 device sent Back or Escape (`input.key` code 4 or 111) to the display
 less than 1 s before the gesture began, or the first touch was refused
 before it landed. It is sent again while less than 1 s has passed since
 the gesture began, at most five times; the restarted first touch waits
-for covers like the first one did, and the restarted gesture can only
+for a removed window like the first one did, and the restarted gesture can only
 land on a window of the same app. A window that closes in answer to the
 `down` itself, such as a menu or popup dismissed by a touch outside it,
 gets no second tap: the call is `rejected`, as a finger's tap would only
@@ -752,6 +745,17 @@ lists every finger that is down after the event (for `up`, before it);
   {"type":"up","pointer":1,"pointers":[{"id":0,"x":200,"y":1200},{"id":1,"x":800,"y":1200}],"delayMs":16},
   {"type":"up","pointers":[{"id":0,"x":200,"y":1200}]}]}}
 ```
+
+### Touch occlusion off
+
+The image's `services.jar` makes `WindowState.getTouchOcclusionMode`
+return `ALLOW` and marks each dim layer a trusted overlay when the window
+manager creates it (DECISIONS 81). The owner chose this: agents and the
+portal are the only input, and a tap that the screen shows landing must
+land. The trade-off is Android's tapjacking protection: an app with
+overlay access can draw an untouchable window over another app and the
+touches still reach that app, as on Android before 12. The
+`block_untrusted_touches` global setting does nothing on Android 16.
 
 ## Email, SMS and dial requests
 
