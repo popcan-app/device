@@ -96,6 +96,10 @@ type AppAccess struct {
 	FullScreenRequested     bool     `json:"fullScreenRequested"`
 	AllFiles                bool     `json:"allFiles"`
 	AllFilesRequested       bool     `json:"allFilesRequested"`
+	Links                   bool     `json:"links"`
+	Domains                 []string `json:"domains"`
+	SelectedDomains         []string `json:"selectedDomains"`
+	TakenDomains            []string `json:"takenDomains"`
 }
 
 type AppAccessSet struct {
@@ -109,6 +113,7 @@ type AppAccessSet struct {
 	Hibernation    *bool  `json:"hibernation,omitempty"`
 	FullScreen     *bool  `json:"fullScreen,omitempty"`
 	AllFiles       *bool  `json:"allFiles,omitempty"`
+	Links          *bool  `json:"links,omitempty"`
 }
 
 type PermissionPolicy struct {

@@ -217,6 +217,36 @@ func TestAppsAccess(t *testing.T) {
 			t.Fatalf("access after %+v: %+v %v", c.set, again, err)
 		}
 	}
+	if !dev.Hello().Has(proto.FeatureLinkSelection) {
+		t.Fatal("no linkSelection feature")
+	}
+	{
+		t.Cleanup(func() {
+			_, _ = dev.AppsAccessSet(ctxFor(t, time.Minute), proto.AppAccessSet{Package: probePkg, Links: &no, AllFiles: &no})
+		})
+		for _, c := range []struct {
+			set   proto.AppAccessSet
+			check func(proto.AppAccess) bool
+		}{
+			{proto.AppAccessSet{Package: probePkg, OpenLinks: &no}, func(a proto.AppAccess) bool {
+				return !a.Links && slices.Equal(a.Domains, []string{"links.popcan.test"}) && len(a.SelectedDomains) == 0
+			}},
+			{proto.AppAccessSet{Package: probePkg, Links: &yes}, func(a proto.AppAccess) bool {
+				return a.Links && a.OpenLinks && slices.Equal(a.SelectedDomains, []string{"links.popcan.test"}) && len(a.TakenDomains) == 0
+			}},
+			{proto.AppAccessSet{Package: probePkg, Links: &no}, func(a proto.AppAccess) bool { return !a.Links && a.OpenLinks && len(a.SelectedDomains) == 0 }},
+			{proto.AppAccessSet{Package: probePkg, AllFiles: &yes}, func(a proto.AppAccess) bool { return a.AllFiles && a.AllFilesRequested }},
+			{proto.AppAccessSet{Package: probePkg, AllFiles: &no}, func(a proto.AppAccess) bool { return !a.AllFiles }},
+		} {
+			got, err := dev.AppsAccessSet(ctx, c.set)
+			if err != nil || !c.check(got) {
+				t.Fatalf("access.set %+v: %+v %v", c.set, got, err)
+			}
+			if again, err := dev.AppsAccess(ctx, proto.PackageRef{Package: probePkg}); err != nil || !c.check(again) {
+				t.Fatalf("access after %+v: %+v %v", c.set, again, err)
+			}
+		}
+	}
 	if c, err := dev.AppsAccess(ctx, proto.PackageRef{Package: "org.chromium.chrome"}); err != nil || c.OverlayRequested {
 		t.Fatalf("chromium %+v %v", c, err)
 	}

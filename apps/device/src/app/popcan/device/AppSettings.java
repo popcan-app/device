@@ -20,12 +20,15 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -52,7 +55,7 @@ final class AppSettings {
 
     static void features(JSONArray f) {
         f.put("appPermissions").put("appEnabled").put("appSizes").put("appAccess").put("packageExport").put("packageSigners")
-                .put("imeSuppress").put("deviceStorage").put("appColors");
+                .put("imeSuppress").put("deviceStorage").put("appColors").put("linkSelection");
         PermissionPolicy.features(f);
     }
 
@@ -353,31 +356,80 @@ final class AppSettings {
                 .put("overlay", opAllowed(c, OP_OVERLAY, OVERLAY, uid, pkg))
                 .put("installUnknown", opAllowed(c, OP_INSTALL, INSTALL, uid, pkg));
         boolean links = true;
-        List<String> verified = new ArrayList<>();
-        try {
-            DomainVerificationUserState s = c.getSystemService(DomainVerificationManager.class).getDomainVerificationUserState(pkg);
-            if (s != null) {
-                links = s.isLinkHandlingAllowed();
-                for (Map.Entry<String, Integer> e : s.getHostToStateMap().entrySet()) {
-                    if (e.getValue() == DomainVerificationUserState.DOMAIN_STATE_VERIFIED) verified.add(e.getKey());
-                }
+        List<String> verified = new ArrayList<>(), selected = new ArrayList<>(), domains = new ArrayList<>(), taken = new ArrayList<>();
+        DomainVerificationUserState s = domainState(c, pkg);
+        if (s != null) {
+            links = s.isLinkHandlingAllowed();
+            for (Map.Entry<String, Integer> e : s.getHostToStateMap().entrySet()) {
+                domains.add(e.getKey());
+                if (e.getValue() == DomainVerificationUserState.DOMAIN_STATE_VERIFIED) verified.add(e.getKey());
+                if (e.getValue() == DomainVerificationUserState.DOMAIN_STATE_SELECTED) selected.add(e.getKey());
+                if (e.getValue() == DomainVerificationUserState.DOMAIN_STATE_NONE && verifiedByOther(c, e.getKey(), pkg)) taken.add(e.getKey());
             }
-        } catch (PackageManager.NameNotFoundException e) {
-            throw new Server.Failure("not_found", pkg + " is not installed");
         }
         Collections.sort(verified);
+        Collections.sort(selected);
+        Collections.sort(domains);
+        Collections.sort(taken);
+        boolean all = links && !domains.isEmpty() && verified.size() + selected.size() + taken.size() == domains.size();
         AppOpsManager ops = c.getSystemService(AppOpsManager.class);
         int alarm = ops.unsafeCheckOpRawNoThrow(PermissionPolicy.OP_EXACT_ALARM, uid, pkg);
         boolean alarmRequested = requests(c, pkg, PermissionPolicy.EXACT_ALARM);
         boolean exact = requests(c, pkg, USE_EXACT_ALARM) || alarm == AppOpsManager.MODE_ALLOWED
                 || (alarm == AppOpsManager.MODE_DEFAULT && alarmRequested && targetSdk(c, pkg) < 33);
         return o.put("openLinks", links).put("verifiedDomains", new JSONArray(verified))
+                .put("links", all).put("domains", new JSONArray(domains)).put("selectedDomains", new JSONArray(selected)).put("takenDomains", new JSONArray(taken))
                 .put("overlayRequested", requests(c, pkg, OVERLAY)).put("installUnknownRequested", requests(c, pkg, INSTALL))
                 .put("exactAlarm", exact).put("exactAlarmRequested", alarmRequested)
                 .put("hibernation", ops.unsafeCheckOpRawNoThrow(PermissionPolicy.OP_HIBERNATION, uid, pkg) != AppOpsManager.MODE_IGNORED)
                 .put("fullScreen", opAllowed(c, PermissionPolicy.OP_FULL_SCREEN, PermissionPolicy.FULL_SCREEN, uid, pkg))
                 .put("fullScreenRequested", requests(c, pkg, PermissionPolicy.FULL_SCREEN))
                 .put("allFiles", opAllowed(c, OP_ALL_FILES, ALL_FILES, uid, pkg)).put("allFilesRequested", requests(c, pkg, ALL_FILES));
+    }
+
+    private static DomainVerificationUserState domainState(Context c, String pkg) throws Exception {
+        try {
+            return c.getSystemService(DomainVerificationManager.class).getDomainVerificationUserState(pkg);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new Server.Failure("not_found", pkg + " is not installed");
+        }
+    }
+
+    private static boolean verifiedByOther(Context c, String host, String pkg) throws Exception {
+        DomainVerificationManager dvm = c.getSystemService(DomainVerificationManager.class);
+        Collection<?> owners = (Collection<?>) call(DomainVerificationManager.class.getMethod("getOwnersForDomain", String.class), dvm, host);
+        if (owners == null) return false;
+        for (Object o : owners) {
+            Class<?> k = o.getClass();
+            if (!pkg.equals(k.getMethod("getPackageName").invoke(o)) && !(Boolean) k.getMethod("isOverrideable").invoke(o)) return true;
+        }
+        return false;
+    }
+
+    private static List<String> selectLinks(Context c, String pkg, boolean on) throws Exception {
+        DomainVerificationManager dvm = c.getSystemService(DomainVerificationManager.class);
+        DomainVerificationUserState s = domainState(c, pkg);
+        Set<String> hosts = new TreeSet<>();
+        if (s != null) {
+            for (Map.Entry<String, Integer> e : s.getHostToStateMap().entrySet()) {
+                int state = e.getValue();
+                if (on ? state == DomainVerificationUserState.DOMAIN_STATE_NONE && !verifiedByOther(c, e.getKey(), pkg)
+                        : state == DomainVerificationUserState.DOMAIN_STATE_SELECTED) {
+                    hosts.add(e.getKey());
+                }
+            }
+        }
+        if (on) {
+            call(DomainVerificationManager.class.getMethod("setDomainVerificationLinkHandlingAllowed", String.class, boolean.class), dvm, pkg, true);
+        }
+        List<String> refused = new ArrayList<>();
+        if (hosts.isEmpty()) return refused;
+        Object id = call(DomainVerificationUserState.class.getMethod("getIdentifier"), s);
+        Method select = DomainVerificationManager.class.getMethod("setDomainVerificationUserSelection", UUID.class, Set.class, boolean.class);
+        for (String h : hosts) {
+            if ((Integer) call(select, dvm, id, Set.of(h), on) != 0) refused.add(h);
+        }
+        return refused;
     }
 
     private static int targetSdk(Context c, String pkg) throws Exception {
@@ -396,6 +448,11 @@ final class AppSettings {
         }
         Boolean data = bool(p, "backgroundData"), overlay = bool(p, "overlay"), install = bool(p, "installUnknown"), links = bool(p, "openLinks");
         Boolean exact = bool(p, "exactAlarm"), hibernation = bool(p, "hibernation"), full = bool(p, "fullScreen"), files = bool(p, "allFiles");
+        Boolean select = bool(p, "links");
+        if (Boolean.TRUE.equals(select)) {
+            DomainVerificationUserState s = domainState(c, pkg);
+            if (s == null || s.getHostToStateMap().isEmpty()) throw new Server.Failure("rejected", pkg + " declares no web links");
+        }
         if (overlay != null && !requests(c, pkg, OVERLAY)) throw new Server.Failure("rejected", pkg + " doesn't request SYSTEM_ALERT_WINDOW");
         if (exact != null && !requests(c, pkg, PermissionPolicy.EXACT_ALARM)) throw new Server.Failure("rejected", pkg + " doesn't request SCHEDULE_EXACT_ALARM");
         if (full != null && !requests(c, pkg, PermissionPolicy.FULL_SCREEN)) throw new Server.Failure("rejected", pkg + " doesn't request USE_FULL_SCREEN_INTENT");
@@ -411,6 +468,7 @@ final class AppSettings {
             DomainVerificationManager dvm = c.getSystemService(DomainVerificationManager.class);
             call(DomainVerificationManager.class.getMethod("setDomainVerificationLinkHandlingAllowed", String.class, boolean.class), dvm, pkg, links);
         }
+        List<String> refused = select == null ? List.of() : selectLinks(c, pkg, select);
         Map<String, String> chosen = new TreeMap<>();
         if (exact != null) chosen.put("exactAlarm", exact.toString());
         if (hibernation != null) chosen.put("hibernation", hibernation.toString());
@@ -424,6 +482,9 @@ final class AppSettings {
         if (!chosen.isEmpty()) PermissionPolicy.chooseAccess(pkg, chosen);
         if (stays) {
             throw new Server.Failure("rejected", pkg + " stays " + now.getString("battery") + ": the system keeps it on its allowlist");
+        }
+        if (!refused.isEmpty()) {
+            throw new Server.Failure("rejected", pkg + " can't open " + String.join(", ", refused) + ": another app verified them");
         }
         return now;
     }

@@ -128,14 +128,21 @@ func (s *Server) accessOf(pkg string) proto.AppAccess {
 	for _, a := range s.st.Access {
 		if a.Package == pkg {
 			out := a
-			out.VerifiedDomains = slices.Clone(a.VerifiedDomains)
-			if out.VerifiedDomains == nil {
-				out.VerifiedDomains = []string{}
+			for _, l := range []*[]string{&out.VerifiedDomains, &out.Domains, &out.SelectedDomains, &out.TakenDomains} {
+				*l = slices.Clone(*l)
+				if *l == nil {
+					*l = []string{}
+				}
 			}
+			out.Links = linksAll(out)
 			return out
 		}
 	}
-	return proto.AppAccess{Package: pkg, Battery: proto.BatteryOptimized, BackgroundData: true, OpenLinks: true, VerifiedDomains: []string{}}
+	return proto.AppAccess{Package: pkg, Battery: proto.BatteryOptimized, BackgroundData: true, OpenLinks: true, VerifiedDomains: []string{}, Domains: []string{}, SelectedDomains: []string{}, TakenDomains: []string{}}
+}
+
+func linksAll(a proto.AppAccess) bool {
+	return a.OpenLinks && len(a.Domains) > 0 && len(a.VerifiedDomains)+len(a.SelectedDomains)+len(a.TakenDomains) == len(a.Domains)
 }
 
 func (s *Server) exportOf(pkg string) (proto.PackageExport, []APK, bool) {
@@ -280,7 +287,8 @@ func (s *Server) manage() {
 		}
 		a := s.accessOf(p.Package)
 		if p.Package == proto.SystemApp || (p.Overlay != nil && !a.OverlayRequested) || (p.InstallUnknown != nil && !a.InstallUnknownRequested) ||
-			(p.ExactAlarm != nil && !a.ExactAlarmRequested) || (p.FullScreen != nil && !a.FullScreenRequested) || (p.AllFiles != nil && !a.AllFilesRequested) {
+			(p.ExactAlarm != nil && !a.ExactAlarmRequested) || (p.FullScreen != nil && !a.FullScreenRequested) || (p.AllFiles != nil && !a.AllFilesRequested) ||
+			(p.Links != nil && *p.Links && len(a.Domains) == 0) {
 			return nil, &proto.Error{Code: proto.CodeRejected}
 		}
 		if p.Battery != "" {
@@ -299,6 +307,18 @@ func (s *Server) manage() {
 		set(&a.Hibernation, p.Hibernation)
 		set(&a.FullScreen, p.FullScreen)
 		set(&a.AllFiles, p.AllFiles)
+		if p.Links != nil {
+			a.SelectedDomains = []string{}
+			if *p.Links {
+				a.OpenLinks = true
+				for _, d := range a.Domains {
+					if !slices.Contains(a.VerifiedDomains, d) && !slices.Contains(a.TakenDomains, d) {
+						a.SelectedDomains = append(a.SelectedDomains, d)
+					}
+				}
+			}
+		}
+		a.Links = linksAll(a)
 		s.chooseAccess(p.Package, p)
 		j := slices.IndexFunc(s.st.Access, func(x proto.AppAccess) bool { return x.Package == p.Package })
 		if j < 0 {

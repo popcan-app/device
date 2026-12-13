@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -165,6 +165,7 @@ Features and what they bring, beyond the methods named after them:
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 | `appImages` | `appdata.images` and `appdata.image`: pictures in an app's caches, read without stopping it ([App data](#app-data)) |
 | `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
+| `linkSelection` | `links`, `domains`, `selectedDomains` and `takenDomains` in `AppAccess`, `links` in `apps.access.set` ([App settings](#app-settings)) |
 | `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 
 ## Requests and replies
@@ -333,7 +334,7 @@ may change.
 | `apps.enabled.set` | `{package, enabled}` | `{package, enabled}`: disables the app for user 0 (Settings' "Disable", `pm disable-user`) or enables it again |
 | `apps.sizes` | `{packages?:[package]}` | `{sizes:[{package, app, data, cache}]}`: bytes on internal storage, every installed package (at most 1000) when `packages` is omitted |
 | `apps.access` | `{package}` | `AppAccess`: battery use, background data, overlay, unknown sources, links, exact alarms, hibernation, full-screen intents, all files |
-| `apps.access.set` | `{package, battery?, backgroundData?, overlay?, installUnknown?, openLinks?, exactAlarm?, hibernation?, fullScreen?, allFiles?}` | `AppAccess` after the change; absent fields stay as they are |
+| `apps.access.set` | `{package, battery?, backgroundData?, overlay?, installUnknown?, openLinks?, exactAlarm?, hibernation?, fullScreen?, allFiles?, links?}` | `AppAccess` after the change; absent fields stay as they are |
 | `permissions.policy.get` | | `PermissionPolicy`: what the device grants apps by itself, with `lastPass` once a pass over every app finished ([Permission policy](#permission-policy)) |
 | `permissions.policy.set` | `PermissionPolicy` | `PermissionPolicy` as stored; every app is reconciled with it in the background |
 | `packages.export` | `{package}` | `PackageExport`: what an [export](#export) of the installed app would send |
@@ -1566,7 +1567,8 @@ Call log permissions count as `phone`. Only permissions whose protection is `dan
 ```json
 {"package":"com.example.app","battery":"optimized","backgroundData":true,"overlay":false,"installUnknown":false,
  "openLinks":true,"verifiedDomains":["example.com"],"overlayRequested":true,"installUnknownRequested":false,
- "exactAlarm":true,"exactAlarmRequested":true,"hibernation":false,"fullScreen":false,"fullScreenRequested":true,"allFiles":false,"allFilesRequested":false}
+ "exactAlarm":true,"exactAlarmRequested":true,"hibernation":false,"fullScreen":false,"fullScreenRequested":true,"allFiles":false,"allFilesRequested":false,
+ "links":false,"domains":["example.com","www.example.com"],"selectedDomains":[],"takenDomains":[]}
 ```
 
 - `battery`: `unrestricted` when the app is on the power allowlist (Doze and App Standby don't hold it back, `dumpsys deviceidle whitelist`), `restricted` when the `RUN_ANY_IN_BACKGROUND` app op is ignored (no background work), `optimized` otherwise.
@@ -1574,8 +1576,9 @@ Call log permissions count as `phone`. Only permissions whose protection is `dan
 - `overlay`: the `SYSTEM_ALERT_WINDOW` app op ("Display over other apps"); `installUnknown`: the `REQUEST_INSTALL_PACKAGES` app op ("Install unknown apps"). `overlayRequested` and `installUnknownRequested` tell whether the app requests those permissions at all.
 - `openLinks`: whether the app may open the web links it declares (Settings' "Open supported links"); `verifiedDomains`: the hosts Android verified for it (App Links), sorted.
 - With feature `permissionPolicy`: `exactAlarm`, whether the app may schedule exact alarms (the `SCHEDULE_EXACT_ALARM` app op, or `USE_EXACT_ALARM`; Android 14 denies it by default to apps targeting 13 or later); `hibernation`, whether Android may take the app's permissions away and hibernate it when unused (false when the `AUTO_REVOKE_PERMISSIONS_IF_UNUSED` app op is ignored); `fullScreen`, the `USE_FULL_SCREEN_INTENT` app op; `allFiles`, the `MANAGE_EXTERNAL_STORAGE` app op ("All files access"). `exactAlarmRequested`, `fullScreenRequested` and `allFilesRequested` tell whether the app requests those permissions.
+- With feature `linkSelection`: `domains`, every web host the app declares in an `http`/`https` intent filter, sorted; `selectedDomains`, the ones selected for it in Settings' "Supported web addresses" (`DOMAIN_STATE_SELECTED`, user 0); `takenDomains`, the ones another app verified, which no selection can give this app (`getOwnersForDomain`); `links`, true when `openLinks` is on and each of `domains` is verified, selected or taken, so every link the app can get opens in it (false for an app that declares none).
 
-`apps.access.set` changes the fields it is given: `battery` `unrestricted` puts the app on the power allowlist and allows background work, `optimized` takes it off and allows background work, `restricted` takes it off and stops background work; `overlay` and `installUnknown` set their app op to allowed or errored, as Settings does, and are refused (`rejected`) for an app that doesn't request the permission; `exactAlarm`, `fullScreen` and `allFiles` work the same way, and `hibernation:false` ignores the app op (`true` allows it). An app the system keeps on its own power allowlist can't leave `unrestricted` (`rejected`, the other fields are applied).
+`apps.access.set` changes the fields it is given: `battery` `unrestricted` puts the app on the power allowlist and allows background work, `optimized` takes it off and allows background work, `restricted` takes it off and stops background work; `overlay` and `installUnknown` set their app op to allowed or errored, as Settings does, and are refused (`rejected`) for an app that doesn't request the permission; `exactAlarm`, `fullScreen` and `allFiles` work the same way, and `hibernation:false` ignores the app op (`true` allows it). An app the system keeps on its own power allowlist can't leave `unrestricted` (`rejected`, the other fields are applied). `links:true` turns `openLinks` on and selects each declared host that isn't verified, as Settings' "Supported web addresses" does (`setDomainVerificationUserSelection` for user 0, which takes the host from another app that had selected it); it is refused (`rejected`) for an app that declares no web hosts, and a host another app verified is left out (it is in `takenDomains`; a host that another app verifies while the call runs ends it `rejected` after the rest is applied). `links:false` clears the app's selected hosts and leaves `openLinks` as it is. Android keeps selections over updates for the hosts the new version still declares; they are not part of the permission policy.
 
 ### Permission policy
 

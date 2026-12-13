@@ -24,7 +24,7 @@ func appState() prototest.State {
 		{Group: "contacts", Level: proto.PermissionDeny, Levels: []string{"allow", "ask", "deny"}, Fixed: true},
 	}}}
 	st.Access = []proto.AppAccess{{Package: "app.example", Battery: proto.BatteryOptimized, BackgroundData: true, OpenLinks: true,
-		VerifiedDomains: []string{"example.com"}, OverlayRequested: true}}
+		VerifiedDomains: []string{"example.com"}, Domains: []string{"example.com", "example.net", "example.org", "example.xyz"}, TakenDomains: []string{"example.xyz"}, OverlayRequested: true}}
 	st.Sizes = []proto.AppSize{{Package: "app.example", App: 100, Data: 20, Cache: 3}, {Package: "app.gone", App: 1}}
 	st.APKs = map[string][]prototest.APK{"app.example": {{Name: "base.apk", Data: []byte("base bytes")}, {Name: "split_config.xxhdpi.apk", Split: "config.xxhdpi", Data: []byte("dpi")}}}
 	st.Core = []string{"android"}
@@ -84,6 +84,32 @@ func TestAppSettings(t *testing.T) {
 	}
 	if _, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", Battery: "always"}); !proto.IsCode(err, proto.CodeBadParams) {
 		t.Fatalf("bad battery: %v", err)
+	}
+
+	no := false
+	if !c.Hello().Has(proto.FeatureLinkSelection) {
+		t.Fatal("no linkSelection feature")
+	}
+	if a.Links || len(a.SelectedDomains) != 0 {
+		t.Fatalf("links before selection %+v", a)
+	}
+	a, err = c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", OpenLinks: &no})
+	if err != nil || a.OpenLinks {
+		t.Fatalf("openLinks off %+v %v", a, err)
+	}
+	a, err = c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", Links: &yes})
+	if err != nil || !a.Links || !a.OpenLinks || !slices.Equal(a.SelectedDomains, []string{"example.net", "example.org"}) ||
+		!slices.Equal(a.TakenDomains, []string{"example.xyz"}) {
+		t.Fatalf("links on %+v %v", a, err)
+	}
+	if a, err = c.AppsAccess(x, proto.PackageRef{Package: "app.example"}); err != nil || !a.Links {
+		t.Fatalf("links after selection %+v %v", a, err)
+	}
+	if a, err = c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", Links: &no}); err != nil || a.Links || len(a.SelectedDomains) != 0 || !a.OpenLinks {
+		t.Fatalf("links off %+v %v", a, err)
+	}
+	if _, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.gone", Links: &yes}); err == nil {
+		t.Fatal("links for a missing app")
 	}
 
 	if s, err := c.ImeSuppress(x, proto.ImeSuppress{On: true}); err != nil || !s.Suppressed {
