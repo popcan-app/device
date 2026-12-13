@@ -66,6 +66,14 @@ public final class OcclusionTest {
         check("package named", f == null ? null : Occlusion.describe(f, 500),
                 "Android dropped the touch as untrusted for 500 ms: window \"Bad Name\" of com.overlay (uid 10090) covers that point");
 
+        String unconnected = "Not sending touch to 3b16af lt.example.app/lt.example.app.MainActivity because there's no corresponding connection";
+        check("a removed window", Occlusion.gone(List.of(unconnected, unconnected)), true);
+        check("nothing logged is no removed window", Occlusion.gone(List.of()), false);
+        check("a drop anywhere is no removed window", Occlusion.gone(List.of(unconnected,
+                "Stack of obscuring windows during untrusted touch (10.0, 10.0):", overlay, "Dropping untrusted touch event due to com.overlay/10090")), false);
+        check("an occlusion line is no removed window", Occlusion.gone(List.of(
+                "Untrusted touch due to occlusion by com.overlay/10090 (obscuring opacity = 0.90, maximum allowed = 0.80)", unconnected)), false);
+
         check("system uid of another user", new Occlusion.Found(1001000, "", "", 0, 0).system(), true);
         check("app uid of another user", new Occlusion.Found(1010075, "", "", 0, 0).system(), false);
         check("nothing dropped", Occlusion.find(List.of("Dropping event because no targets were found: MotionEvent(...)"), at), null);

@@ -192,3 +192,38 @@ func TestTouchWhileSheetCloses(t *testing.T) {
 		t.Fatal("no touch reached the app under the sheet")
 	}
 }
+
+func TestTapOutsidePopup(t *testing.T) {
+	phase(t, "")
+	ds, err := dev.DisplayList(ctxFor(t, 30*time.Second))
+	if err != nil {
+		t.Fatalf("display.list: %v", err)
+	}
+	var w, h float64
+	for _, d := range ds.Displays {
+		if d.ID == 0 {
+			w, h = float64(d.Width), float64(d.Height)
+		}
+	}
+	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
+	for round := range 3 {
+		since := time.Now().UnixMilli() - 1000
+		id := probe(t, 0, url.Values{"popup": {""}})
+		probeLog(t, since, func(s string) bool { return s == "PROBE popup "+id+" shown" }, 30*time.Second)
+		time.Sleep(500 * time.Millisecond)
+		sent := time.Now().UnixMilli() - 50
+		_, err := dev.InputTap(ctxFor(t, 30*time.Second), proto.Tap{X: w / 4, Y: h * 0.6})
+		probeLog(t, since, func(s string) bool { return s == "PROBE popup "+id+" dismissed" }, 10*time.Second)
+		time.Sleep(2 * time.Second)
+		r, lerr := dev.LogsRead(ctxFor(t, 30*time.Second), proto.LogFilter{Package: probePkg, Tag: "PopcanProbe", Since: sent, Max: 1000})
+		if lerr != nil {
+			t.Fatalf("logs: %v", lerr)
+		}
+		for _, e := range r.Entries {
+			if strings.HasPrefix(e.Message, "PROBE touch ACTION_DOWN display=0 ") {
+				t.Fatalf("round %d: the tap that closed the popup also reached the app under it: %q (tap: %v)", round, e.Message, err)
+			}
+		}
+		t.Logf("round %d: popup closed, nothing under it touched (tap: %v)", round, err)
+	}
+}

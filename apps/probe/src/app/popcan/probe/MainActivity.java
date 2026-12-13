@@ -98,6 +98,7 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("bars")) bars(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("sheet")) sheet(getIntent().getStringExtra("id"), getIntent().getStringExtra("sheet"));
         if (getIntent().hasExtra("overlay")) overlay(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("popup")) popup(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
         String apk = getIntent().getStringExtra("install");
@@ -708,6 +709,23 @@ public class MainActivity extends Activity {
         w.setDimAmount(0.6f);
         d.setOnShowListener(x -> log("sheet " + id + " shown"));
         d.show();
+    }
+
+    private void popup(String id) {
+        root.post(() -> {
+            TextView menu = new TextView(this);
+            menu.setText("Menu");
+            menu.setBackgroundColor(0xffffffff);
+            menu.setTextColor(0xff000000);
+            android.widget.PopupWindow p = new android.widget.PopupWindow(menu, getResources().getDisplayMetrics().widthPixels / 2,
+                    getResources().getDisplayMetrics().heightPixels / 5);
+            p.setFocusable(true);
+            p.setEnterTransition(null);
+            p.setExitTransition(null);
+            p.setOnDismissListener(() -> log("popup " + id + " dismissed"));
+            p.showAtLocation(root, android.view.Gravity.TOP | android.view.Gravity.END, 0, 0);
+            log("popup " + id + " shown");
+        });
     }
 
     private void overlay(String id) {

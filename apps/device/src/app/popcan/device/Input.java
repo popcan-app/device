@@ -24,6 +24,7 @@ final class Input {
     private static final long MAX_GESTURE_MS = 60_000;
     private static final int LOG_MS = 1000, LOG_LAG_MS = 30;
     private static final Map<Integer, ExecutorService> workers = new ConcurrentHashMap<>();
+    private static final Map<Integer, Long> backs = new ConcurrentHashMap<>();
     private static final Pointers.Clock CLOCK = new Pointers.Clock() {
         @Override
         public long now() {
@@ -84,6 +85,7 @@ final class Input {
     static void forget(int display) {
         ExecutorService w = workers.remove(display);
         if (w != null) w.shutdownNow();
+        backs.remove(display);
     }
 
     private interface Gesture {
@@ -138,7 +140,9 @@ final class Input {
 
     private static void gesture(int d, boolean settle, Pointers.Body body) throws Exception {
         try {
-            Pointers.gesture(sink(d), CLOCK, settle ? topUid(d) : -1, body);
+            Long back = backs.get(d);
+            boolean closing = back != null && SystemClock.uptimeMillis() - back < Pointers.SETTLE_MS;
+            Pointers.gesture(sink(d), CLOCK, settle ? topUid(d) : -1, closing, body);
         } catch (Pointers.Lost l) {
             throw rejected();
         }
@@ -168,6 +172,7 @@ final class Input {
         private final Pointers.P[] at;
         private final long since = System.currentTimeMillis() - 10;
         Occlusion.Found found;
+        boolean gone;
 
         Cover(Pointers.P[] at) {
             this.at = at;
@@ -175,16 +180,18 @@ final class Input {
 
         @Override
         public int check() {
-            found = read();
-            if (found == null) {
+            read();
+            if (found == null && !gone) {
                 SystemClock.sleep(LOG_LAG_MS);
-                found = read();
+                read();
             }
-            if (found == null) return UNKNOWN;
-            return found.system() ? SYSTEM : APP;
+            if (found != null) return found.system() ? SYSTEM : APP;
+            return gone ? GONE : UNKNOWN;
         }
 
-        private Occlusion.Found read() {
+        private void read() {
+            found = null;
+            gone = false;
             try {
                 JSONObject r = DataHelper.call(new JSONObject().put("op", "logs").put("follow", false).put("since", since).put("max", 200)
                         .put("uids", new JSONArray().put(android.os.Process.SYSTEM_UID)).put("tags", new JSONArray().put(Occlusion.TAG))
@@ -192,9 +199,10 @@ final class Input {
                 JSONArray entries = r.optJSONArray("entries");
                 java.util.List<String> lines = new java.util.ArrayList<>();
                 for (int i = 0; entries != null && i < entries.length(); i++) lines.add(entries.getJSONObject(i).optString("message"));
-                return Occlusion.find(lines, at);
+                found = Occlusion.find(lines, at);
+                gone = Occlusion.gone(lines);
             } catch (Exception e) {
-                return null;
+                found = null;
             }
         }
     }
@@ -282,6 +290,7 @@ final class Input {
             if (!action.equals("down")) {
                 send(new KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD,
                         0, 0, InputDevice.SOURCE_KEYBOARD), d, MODE_WAIT_FOR_RESULT);
+                if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) backs.put(d, SystemClock.uptimeMillis());
             }
         });
     }

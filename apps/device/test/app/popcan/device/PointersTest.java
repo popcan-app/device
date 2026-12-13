@@ -133,7 +133,7 @@ public final class PointersTest {
         d.window = true;
         d.clock = c;
         d.coveredUntil = c.t + 300;
-        s = new Pointers.Stroke(d, -1, c.t);
+        s = new Pointers.Stroke(d, -1, c.t, false);
         check("first touch waits for a fading system cover", s.press(c, Pointers.DOWN, one, true, system), Pointers.LANDED);
         check("it landed once the cover went", c.t >= d.coveredUntil && c.t < d.coveredUntil + Pointers.SETTLE_STEP_MS, true);
         check("then the gesture goes on", s.send(c.t, Pointers.UP, one, true), true);
@@ -145,7 +145,7 @@ public final class PointersTest {
         d.window = true;
         d.clock = c;
         d.coveredUntil = Long.MAX_VALUE;
-        s = new Pointers.Stroke(d, -1, c.t);
+        s = new Pointers.Stroke(d, -1, c.t, false);
         check("a system cover that stays", s.press(c, Pointers.DOWN, one, true, system), Pointers.COVERED);
         check("is given up within the settle time", c.t - start <= Pointers.SETTLE_MS && c.t - start >= Pointers.SETTLE_MS - Pointers.SETTLE_STEP_MS, true);
         check("nothing held after giving up", ids(d), "");
@@ -156,7 +156,7 @@ public final class PointersTest {
             d.window = true;
             d.clock = c;
             d.coveredUntil = Long.MAX_VALUE;
-            s = new Pointers.Stroke(d, -1, c.t);
+            s = new Pointers.Stroke(d, -1, c.t, false);
             check("cover " + k + " is not waited for", s.press(c, Pointers.DOWN, one, true, () -> k),
                     k == Pointers.Cover.APP ? Pointers.COVERED : Pointers.REFUSED);
             check("cover " + k + " gets one attempt", String.join(" ", d.log), "DOWN CANCEL! DOWN CANCEL!");
@@ -170,7 +170,7 @@ public final class PointersTest {
         d.coveredUntil = Long.MAX_VALUE;
         d.failCost = Pointers.SLOW_MS;
         asked[0] = 0;
-        s = new Pointers.Stroke(d, -1, c.t);
+        s = new Pointers.Stroke(d, -1, c.t, false);
         check("a slow failure is not retried", s.press(c, Pointers.DOWN, one, true, system), Pointers.REFUSED);
         check("one attempt", String.join(" ", d.log), "DOWN CANCEL! DOWN CANCEL!");
         check("no cover asked after a slow failure", asked[0], 0);
@@ -181,7 +181,7 @@ public final class PointersTest {
         d.clock = c;
         d.coveredUntil = Long.MAX_VALUE;
         Dispatcher slowNext = d;
-        s = new Pointers.Stroke(d, -1, c.t);
+        s = new Pointers.Stroke(d, -1, c.t, false);
         check("a slow failure after a fast one is a plain refusal", s.press(c, Pointers.DOWN, one, true, () -> {
             slowNext.failCost = Pointers.SLOW_MS;
             return Pointers.Cover.SYSTEM;
@@ -190,18 +190,18 @@ public final class PointersTest {
         c = new FakeClock();
         d = new Dispatcher();
         d.window = false;
-        s = new Pointers.Stroke(d, -1, c.t);
+        s = new Pointers.Stroke(d, -1, c.t, false);
         check("only a first touch waits", s.press(c, Pointers.UP, one, true, system), Pointers.REFUSED);
         check("no wait for it", c.t, 1000L);
 
-        Pointers.Cover unknown = () -> Pointers.Cover.UNKNOWN;
+        Pointers.Cover gone = () -> Pointers.Cover.GONE;
         c = new FakeClock();
         d = new Dispatcher();
         d.window = true;
         d.clock = c;
         d.coveredUntil = c.t + 200;
-        s = new Pointers.Stroke(d, 10075, c.t);
-        check("a first touch for the top app waits for a window that is going away", s.press(c, Pointers.DOWN, one, true, unknown), Pointers.LANDED);
+        s = new Pointers.Stroke(d, 10075, c.t, false);
+        check("a first touch for the top app waits for a window that is going away", s.press(c, Pointers.DOWN, one, true, gone), Pointers.LANDED);
         check("it landed once the window went", c.t >= d.coveredUntil, true);
 
         c = new FakeClock();
@@ -210,16 +210,30 @@ public final class PointersTest {
         d.window = true;
         d.clock = c;
         d.coveredUntil = Long.MAX_VALUE;
-        s = new Pointers.Stroke(d, 10075, c.t);
-        check("an unknown refusal that stays", s.press(c, Pointers.DOWN, one, true, unknown), Pointers.REFUSED);
+        s = new Pointers.Stroke(d, 10075, c.t, true);
+        check("a removed window that stays", s.press(c, Pointers.DOWN, one, true, gone), Pointers.REFUSED);
         check("is given up within the settle time too", c.t - start <= Pointers.SETTLE_MS, true);
+
+        for (boolean targeted : new boolean[] {true, false}) {
+            c = new FakeClock();
+            d = new Dispatcher();
+            d.window = true;
+            d.clock = c;
+            d.coveredUntil = Long.MAX_VALUE;
+            s = new Pointers.Stroke(d, targeted ? 10075 : -1, c.t, true);
+            Pointers.Cover k = targeted ? () -> Pointers.Cover.UNKNOWN : gone;
+            check("an unknown cover of a targeted press, or a removed window of an untargeted one " + targeted, s.press(c, Pointers.DOWN, one, true, k),
+                    Pointers.REFUSED);
+            check("is not retried " + targeted, String.join(" ", d.log), "DOWN CANCEL! DOWN CANCEL!");
+            check("and takes no time " + targeted, c.t, 1000L);
+        }
 
         c = new FakeClock();
         d = new Dispatcher();
         d.window = true;
         d.clock = c;
         d.owner = 1000;
-        s = new Pointers.Stroke(d, 10075, c.t);
+        s = new Pointers.Stroke(d, 10075, c.t, true);
         check("a first touch on another uid's window", s.press(c, Pointers.DOWN, one, true, system), Pointers.LANDED);
         check("goes there untargeted", String.join(" ", d.log), "DOWN? DOWN");
         d.removals = 1;
@@ -231,11 +245,11 @@ public final class PointersTest {
         d.clock = c;
         d.coveredUntil = Long.MAX_VALUE;
         Dispatcher moved = d;
-        s = new Pointers.Stroke(d, 10075, c.t);
+        s = new Pointers.Stroke(d, 10075, c.t, true);
         check("another uid's window after a retry is refused", s.press(c, Pointers.DOWN, one, true, () -> {
             moved.coveredUntil = 0;
             moved.owner = 1000;
-            return Pointers.Cover.UNKNOWN;
+            return Pointers.Cover.GONE;
         }), Pointers.REFUSED);
 
         for (int removals : new int[] {1, 2}) {
@@ -247,7 +261,7 @@ public final class PointersTest {
             FakeClock clock = c;
             Dispatcher app = d;
             int[] runs = new int[1];
-            Pointers.gesture(d, c, 10075, st -> {
+            Pointers.gesture(d, c, 10075, true, st -> {
                 runs[0]++;
                 check("restarted press " + removals, st.press(clock, Pointers.DOWN, one, true, system), Pointers.LANDED);
                 clock.t += 50;
@@ -265,7 +279,7 @@ public final class PointersTest {
         FakeClock dimmed = c;
         Dispatcher under = d;
         int[] tries = new int[1];
-        Pointers.gesture(d, c, 10075, st -> {
+        Pointers.gesture(d, c, 10075, true, st -> {
             tries[0]++;
             check("a restart waits its own second for the dim", st.press(dimmed, Pointers.DOWN, one, true, system), Pointers.LANDED);
             if (tries[0] == 1) {
@@ -281,9 +295,44 @@ public final class PointersTest {
         d.window = true;
         d.clock = c;
         d.removals = 1;
+        FakeClock popup = c;
+        Dispatcher menu = d;
+        int[] taps = new int[1];
+        boolean[] up = new boolean[1];
+        Pointers.gesture(d, c, 10075, false, st -> {
+            taps[0]++;
+            st.press(popup, Pointers.DOWN, one, true, system);
+            popup.t += 50;
+            up[0] = st.follow(popup, Pointers.UP, one, true);
+        });
+        check("a window that goes away on the down itself gets no second tap", taps[0], 1);
+        check("its up is refused", up[0], false);
+        check("one down only", String.join(" ", menu.log), "DOWN UP CANCEL!");
+
+        c = new FakeClock();
+        d = new Dispatcher();
+        d.window = true;
+        d.clock = c;
+        d.coveredUntil = c.t + 100;
+        d.removals = 1;
+        FakeClock waited = c;
+        int[] again = new int[1];
+        Pointers.gesture(d, c, 10075, false, st -> {
+            again[0]++;
+            st.press(waited, Pointers.DOWN, one, true, gone);
+            waited.t += 50;
+            st.follow(waited, Pointers.UP, one, true);
+        });
+        check("a down that waited for a closing window is sent again without a back key", again[0], 2);
+
+        c = new FakeClock();
+        d = new Dispatcher();
+        d.window = true;
+        d.clock = c;
+        d.removals = 1;
         FakeClock late = c;
         try {
-            Pointers.gesture(d, c, 10075, st -> {
+            Pointers.gesture(d, c, 10075, true, st -> {
                 st.press(late, Pointers.DOWN, one, true, system);
                 late.t += Pointers.SETTLE_MS;
                 if (!st.follow(late, Pointers.UP, one, true)) throw new IllegalStateException("refused");

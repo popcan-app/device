@@ -80,17 +80,17 @@ final class Pointers {
     }
 
     interface Cover {
-        int UNKNOWN = 0, SYSTEM = 1, APP = 2;
+        int UNKNOWN = 0, SYSTEM = 1, APP = 2, GONE = 3;
 
         int check();
     }
 
     static final int MAX_RESTARTS = 5;
 
-    static void gesture(Sink sink, Clock c, int uid, Body body) throws Exception {
+    static void gesture(Sink sink, Clock c, int uid, boolean closing, Body body) throws Exception {
         long start = c.now();
         for (int restarts = 0; ; restarts++) {
-            Stroke s = new Stroke(sink, uid, start);
+            Stroke s = new Stroke(sink, uid, start, closing);
             try {
                 body.run(s);
                 return;
@@ -107,19 +107,21 @@ final class Pointers {
     static final class Stroke {
         private final Sink sink;
         private final long start;
+        private final boolean closing;
         private int uid;
         private boolean owned;
         private long down;
         private P[] held = NONE;
 
         Stroke(Sink sink) {
-            this(sink, -1, 0);
+            this(sink, -1, 0, false);
         }
 
-        Stroke(Sink sink, int uid, long start) {
+        Stroke(Sink sink, int uid, long start, boolean closing) {
             this.sink = sink;
             this.uid = uid;
             this.start = start;
+            this.closing = closing;
         }
 
         boolean send(long now, int action, P[] ps, boolean wait) throws Exception {
@@ -138,7 +140,7 @@ final class Pointers {
         }
 
         int press(Clock c, int action, P[] ps, boolean wait, Cover cover) throws Exception {
-            boolean first = true;
+            boolean first = true, refused = false;
             long from = c.now();
             while (true) {
                 long t = c.now();
@@ -153,13 +155,14 @@ final class Pointers {
                 }
                 first = false;
                 if (ok) {
-                    owned = starts(action) && uid >= 0;
+                    owned = starts(action) && uid >= 0 && (closing || refused);
                     return LANDED;
                 }
+                refused = true;
                 if (!starts(action) || c.now() - t >= SLOW_MS) return REFUSED;
                 int k = cover.check();
                 if (k == Cover.APP) return COVERED;
-                if (k == Cover.UNKNOWN && uid < 0) return REFUSED;
+                if (k == Cover.UNKNOWN || (k == Cover.GONE && uid < 0)) return REFUSED;
                 if (c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return k == Cover.SYSTEM ? COVERED : REFUSED;
                 c.sleep(SETTLE_STEP_MS);
             }

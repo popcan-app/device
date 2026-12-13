@@ -165,7 +165,7 @@ Features and what they bring, beyond the methods named after them:
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 | `appImages` | `appdata.images` and `appdata.image`: pictures in an app's caches, read without stopping it ([App data](#app-data)) |
 | `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
-| `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a system window covers it or a window of the display's top app is going away, a gesture whose window of that app closed under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
+| `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a system window covers it or a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 
 ## Requests and replies
 
@@ -721,14 +721,24 @@ app (its top task's package, Android's targeted injection, which refuses
 an event for a window of another uid without delivering it); when the
 first touch lands on another uid's window, such as the keyboard or a
 system dialog, it is sent there untargeted as before. A targeted first
-touch refused with no cover named is sent again like one under a system
-cover, and a targeted gesture whose later event is refused at once (its
-window went away) is sent again from its first touch, while less than
-1 s has passed since the gesture began, at most five times; the restarted
-first touch waits for covers like the first one did, and the restarted
-gesture can only land on a window of the same app. A window of another app is never waited
-for and its gestures are never sent again, so no app can choose when a
-touch reaches what is under its window.
+touch refused because the window at the point lost its input channel (the
+dispatcher's log says so and shows no untrusted drop) is sent again like
+one under a system cover; refused for a reason the log doesn't show, it is
+`rejected` at once, since an untouchable overlay of another app also lets
+a targeted touch through to the dispatcher and drops it there. A targeted
+gesture whose later event is refused at once (its window went away) is
+sent again from its first touch when that window was already closing: the
+device sent Back or Escape (`input.key` code 4 or 111) to the display
+less than 1 s before the gesture began, or the first touch was refused
+before it landed. It is sent again while less than 1 s has passed since
+the gesture began, at most five times; the restarted first touch waits
+for covers like the first one did, and the restarted gesture can only
+land on a window of the same app. A window that closes in answer to the
+`down` itself, such as a menu or popup dismissed by a touch outside it,
+gets no second tap: the call is `rejected`, as a finger's tap would only
+have closed the menu. A window of another app is never waited for and its
+gestures are never sent again, so no app can choose when a touch reaches
+what is under its window.
 
 `input.touch` events are sent in order, each after its `delayMs`. `pointers`
 lists every finger that is down after the event (for `up`, before it);

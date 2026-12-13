@@ -7,7 +7,8 @@ final class Occlusion {
     static final String TAG = "InputDispatcher";
     private static final String STACK = "Stack of obscuring windows during untrusted touch";
     private static final String ENTRY = "* package=";
-    private static final String DROP = "Dropping untrusted touch event due to ";
+    private static final String DROP = "Dropping untrusted touch event due to ", OCCLUDED = "Untrusted touch due to occlusion";
+    private static final String UNCONNECTED = "Not sending touch to ", NO_CONNECTION = " because there's no corresponding connection";
     private static final int MAX_NAME = 128;
     private static final float NEAR = 1.5f;
 
@@ -47,6 +48,16 @@ final class Occlusion {
         Found last = drops.get(drops.size() - 1);
         for (Found f : drops) if (!f.same(last)) return null;
         return last;
+    }
+
+    static boolean gone(List<String> messages) {
+        boolean unconnected = false;
+        for (String m : messages) {
+            String t = m.trim();
+            if (t.startsWith(DROP) || t.startsWith(STACK) || t.startsWith(OCCLUDED)) return false;
+            if (t.startsWith(UNCONNECTED) && t.endsWith(NO_CONNECTION)) unconnected = true;
+        }
+        return unconnected;
     }
 
     static List<Found> parse(List<String> messages) {
