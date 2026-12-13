@@ -2,8 +2,10 @@ package com.android.server.pm;
 
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageManagerInternal;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
+import android.os.Binder;
 import android.os.Bundle;
 import android.os.SystemProperties;
 import android.util.Log;
@@ -21,7 +23,10 @@ public final class SignatureOverride {
     static final String PERMISSION = "android.permission.FAKE_PACKAGE_SIGNATURE";
     static final String META = "fake-signature";
     static final String DEFAULT_DEVICE = "default:0";
+    static final String OWNER = "app.popcan.device";
+    static final int PER_USER_RANGE = 100000;
     static final boolean ON = SystemProperties.getBoolean("ro.popcan.signatures", false);
+    private static volatile int ownerAppId = -1;
 
     private SignatureOverride() {}
 
@@ -39,6 +44,7 @@ public final class SignatureOverride {
             PermissionManagerServiceInternal perms = LocalServices.getService(PermissionManagerServiceInternal.class);
             if (perms == null || perms.checkPermission(ps.getPackageName(), PERMISSION, DEFAULT_DEVICE, userId)
                     != PackageManager.PERMISSION_GRANTED) return pi;
+            if (fromOwner(userId)) return pi;
             Signature sig = new Signature((String) value);
             X509Certificate cert = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(sig.toByteArray()));
             if (pi.signatures != null) pi.signatures = new Signature[] {sig};
@@ -47,5 +53,20 @@ public final class SignatureOverride {
             Log.w("SignatureOverride", "ignored for " + ps.getPackageName() + ": " + t);
         }
         return pi;
+    }
+
+    private static boolean fromOwner(int userId) {
+        try {
+            int id = ownerAppId;
+            if (id < 0) {
+                PackageManagerInternal pm = LocalServices.getService(PackageManagerInternal.class);
+                int uid = pm == null ? -1 : pm.getPackageUid(OWNER, 0, userId);
+                if (uid < 0) return false;
+                ownerAppId = id = uid % PER_USER_RANGE;
+            }
+            return Binder.getCallingUid() % PER_USER_RANGE == id;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 }

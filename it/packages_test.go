@@ -132,14 +132,23 @@ func TestRestartSignatureOverride(t *testing.T) {
 	if a != fake || b != fake {
 		t.Fatal("with the override active the probe must see the fake certificate")
 	}
+	list, err := dev.PackagesList(ctx, proto.PackagesList{})
+	if err != nil {
+		t.Fatalf("packages.list: %v", err)
+	}
+	i := slices.IndexFunc(list.Packages, func(p proto.InstalledPackage) bool { return p.Package == probePkg })
+	if i < 0 || len(list.Packages[i].Signers) != 1 || list.Packages[i].Signers[0] == fake {
+		t.Fatalf("packages.list must report the probe's own certificate, not the fake one: %+v", list.Packages)
+	}
+	own := list.Packages[i].Signers[0]
 	if _, err := dev.SignaturesRevoke(ctx, proto.PackageRef{Package: probePkg}); err != nil {
 		t.Fatalf("signatures.revoke: %v", err)
 	}
 	if _, err := dev.AppsStop(ctx, proto.PackageRef{Package: probePkg}); err != nil {
 		t.Fatalf("apps.stop: %v", err)
 	}
-	if a, _ := probeSignatures(t); a == fake {
-		t.Fatal("after revoke the probe still sees the fake certificate")
+	if a, _ := probeSignatures(t); a != own {
+		t.Fatal("after revoke the probe must see the certificate packages.list reported")
 	}
 	st, err = dev.SignaturesSet(ctx, proto.SignaturesSet{Enabled: false})
 	if err != nil || st.Enabled || !st.RestartRequired {
