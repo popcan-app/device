@@ -165,7 +165,7 @@ Features and what they bring, beyond the methods named after them:
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 | `appImages` | `appdata.images` and `appdata.image`: pictures in an app's caches, read without stopping it ([App data](#app-data)) |
 | `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
-| `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a system window covers it, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
+| `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a system window covers it or a window of the display's top app is going away, a gesture whose window of that app closed under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 
 ## Requests and replies
 
@@ -709,6 +709,26 @@ covering windows to the touch's point, so they are left out when the
 helper is not running or when drops at other points disagree; without
 them the device doesn't wait either. A touch that reached a window late
 (an answer slower than 500 ms) is plain `rejected`.
+
+A sheet that closes also takes its window away under a gesture. Its app
+animates the sheet out inside its own window, which still takes touches,
+and removes the window when the animation ends; the window then stays in
+the dispatcher's list for a frame without its input channel. A `down`
+sent meanwhile lands on the closing sheet and the rest of the gesture
+reaches nothing, or the `down` itself is refused with no cover in the log.
+With `inputSettle` a waited gesture is injected into the display's top
+app (its top task's package, Android's targeted injection, which refuses
+an event for a window of another uid without delivering it); when the
+first touch lands on another uid's window, such as the keyboard or a
+system dialog, it is sent there untargeted as before. A targeted first
+touch refused with no cover named is sent again like one under a system
+cover, and a targeted gesture whose later event is refused at once (its
+window went away) is sent again from its first touch, while less than
+1 s has passed since the gesture began, at most five times; the restarted
+first touch waits for covers like the first one did, and the restarted
+gesture can only land on a window of the same app. A window of another app is never waited
+for and its gestures are never sent again, so no app can choose when a
+touch reaches what is under its window.
 
 `input.touch` events are sent in order, each after its `delayMs`. `pointers`
 lists every finger that is down after the event (for `up`, before it);

@@ -54,7 +54,23 @@ final class Pointers {
     }
 
     interface Sink {
-        boolean send(long down, long now, int action, P[] ps, boolean wait) throws Exception;
+        boolean send(long down, long now, int action, P[] ps, boolean wait, int uid) throws Exception;
+    }
+
+    static final class Mismatch extends RuntimeException {
+        Mismatch() {
+            super(null, null, false, false);
+        }
+    }
+
+    static final class Lost extends Exception {
+        Lost() {
+            super(null, null, false, false);
+        }
+    }
+
+    interface Body {
+        void run(Stroke s) throws Exception;
     }
 
     interface Clock {
@@ -69,22 +85,50 @@ final class Pointers {
         int check();
     }
 
+    static final int MAX_RESTARTS = 5;
+
+    static void gesture(Sink sink, Clock c, int uid, Body body) throws Exception {
+        long start = c.now();
+        for (int restarts = 0; ; restarts++) {
+            Stroke s = new Stroke(sink, uid, start);
+            try {
+                body.run(s);
+                return;
+            } catch (Lost l) {
+                s.abandon(c.now());
+                if (restarts >= MAX_RESTARTS) throw l;
+            } catch (Exception e) {
+                s.abandon(c.now());
+                throw e;
+            }
+        }
+    }
+
     static final class Stroke {
         private final Sink sink;
+        private final long start;
+        private int uid;
+        private boolean owned;
         private long down;
         private P[] held = NONE;
 
         Stroke(Sink sink) {
+            this(sink, -1, 0);
+        }
+
+        Stroke(Sink sink, int uid, long start) {
             this.sink = sink;
+            this.uid = uid;
+            this.start = start;
         }
 
         boolean send(long now, int action, P[] ps, boolean wait) throws Exception {
             if (starts(action) || down == 0) down = now;
-            if (!sink.send(down, now, action, ps, wait)) {
+            if (!sink.send(down, now, action, ps, wait, uid)) {
                 held = NONE;
                 cancel(now, held(action, ps));
                 if (!starts(action)) return false;
-                if (!sink.send(down, now, action, ps, wait)) {
+                if (!sink.send(down, now, action, ps, wait, uid)) {
                     cancel(now, ps);
                     return false;
                 }
@@ -94,16 +138,44 @@ final class Pointers {
         }
 
         int press(Clock c, int action, P[] ps, boolean wait, Cover cover) throws Exception {
-            long start = c.now();
+            boolean first = true;
+            long from = c.now();
             while (true) {
                 long t = c.now();
-                if (send(t, action, ps, wait)) return LANDED;
+                boolean ok;
+                try {
+                    ok = send(t, action, ps, wait);
+                } catch (Mismatch m) {
+                    if (!first || !starts(action)) return REFUSED;
+                    uid = -1;
+                    first = false;
+                    continue;
+                }
+                first = false;
+                if (ok) {
+                    owned = starts(action) && uid >= 0;
+                    return LANDED;
+                }
                 if (!starts(action) || c.now() - t >= SLOW_MS) return REFUSED;
                 int k = cover.check();
-                if (k == Cover.UNKNOWN) return REFUSED;
-                if (k == Cover.APP || c.now() + SETTLE_STEP_MS - start > SETTLE_MS) return COVERED;
+                if (k == Cover.APP) return COVERED;
+                if (k == Cover.UNKNOWN && uid < 0) return REFUSED;
+                if (c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return k == Cover.SYSTEM ? COVERED : REFUSED;
                 c.sleep(SETTLE_STEP_MS);
             }
+        }
+
+        boolean follow(Clock c, int action, P[] ps, boolean wait) throws Exception {
+            long t = c.now();
+            boolean ok;
+            try {
+                ok = send(t, action, ps, wait);
+            } catch (Mismatch m) {
+                ok = false;
+            }
+            if (ok) return true;
+            if (owned && c.now() - t < SLOW_MS && c.now() - start < SETTLE_MS) throw new Lost();
+            return false;
         }
 
         void abandon(long now) {
@@ -114,7 +186,7 @@ final class Pointers {
         private void cancel(long now, P[] ps) {
             if (ps.length == 0) return;
             try {
-                sink.send(down, now, CANCEL, ps, false);
+                sink.send(down, now, CANCEL, ps, false, uid);
             } catch (Exception ignored) {
             }
         }

@@ -96,7 +96,7 @@ public class MainActivity extends Activity {
         if (write != null) write(Integer.parseInt(write));
         if (getIntent().hasExtra("launcher")) launcher(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("bars")) bars(getIntent().getStringExtra("id"));
-        if (getIntent().hasExtra("sheet")) sheet(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("sheet")) sheet(getIntent().getStringExtra("id"), getIntent().getStringExtra("sheet"));
         if (getIntent().hasExtra("overlay")) overlay(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
@@ -673,7 +673,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void sheet(String id) {
+    private void sheet(String id, String slide) {
         android.app.Dialog d = new android.app.Dialog(this);
         TextView close = new TextView(this);
         close.setText("Close");
@@ -681,8 +681,24 @@ public class MainActivity extends Activity {
         close.setBackgroundColor(0xffffffff);
         close.setTextColor(0xff000000);
         close.setOnClickListener(v -> d.dismiss());
-        d.setContentView(close);
+        android.widget.FrameLayout content = new android.widget.FrameLayout(this) {
+            @Override
+            public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+                if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) log("sheet " + id + " touch ACTION_DOWN");
+                super.dispatchTouchEvent(e);
+                return true;
+            }
+        };
+        content.addView(close);
+        d.setContentView(content);
         d.setCanceledOnTouchOutside(false);
+        if (slide != null && !slide.isEmpty()) {
+            long ms = Long.parseLong(slide);
+            d.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> {
+                log("sheet " + id + " closing");
+                close.animate().translationY(close.getHeight()).setDuration(ms).withEndAction(d::dismiss);
+            });
+        }
         d.setOnDismissListener(x -> log("sheet " + id + " closed"));
         android.view.Window w = d.getWindow();
         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xffffffff));

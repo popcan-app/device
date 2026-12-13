@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -130,4 +131,64 @@ func TestTouchUnderAppOverlay(t *testing.T) {
 		t.Fatalf("obscured = %+v, want the probe's overlay", e.Obscured)
 	}
 	t.Logf("rejected after %v, obscured by %q of %s", took, e.Obscured.Window, e.Obscured.Package)
+}
+
+func TestTouchWhileSheetCloses(t *testing.T) {
+	phase(t, "")
+	ds, err := dev.DisplayList(ctxFor(t, 30*time.Second))
+	if err != nil {
+		t.Fatalf("display.list: %v", err)
+	}
+	var w, h float64
+	for _, d := range ds.Displays {
+		if d.ID == 0 {
+			w, h = float64(d.Width), float64(d.Height)
+		}
+	}
+	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
+	const slide = 250
+	var refused []string
+	app := 0
+	for off := 200; off <= 340; off += 4 {
+		since := time.Now().UnixMilli() - 1000
+		id := probe(t, 0, url.Values{"sheet": {strconv.Itoa(slide)}})
+		probeLog(t, since, func(s string) bool { return s == "PROBE sheet "+id+" shown" }, 30*time.Second)
+		time.Sleep(500 * time.Millisecond)
+		if _, err := dev.InputKey(ctxFor(t, 30*time.Second), proto.Key{Code: 4}); err != nil {
+			t.Fatalf("%d ms: back: %v", off, err)
+		}
+		time.Sleep(time.Duration(off) * time.Millisecond)
+		sent := time.Now().UnixMilli() - 50
+		start := time.Now()
+		kind := "tap"
+		if off%8 == 0 {
+			_, err = dev.InputTap(ctxFor(t, 30*time.Second), proto.Tap{X: w / 2, Y: h * 0.85})
+		} else {
+			kind = "swipe"
+			_, err = dev.InputSwipe(ctxFor(t, 30*time.Second), proto.Swipe{X1: w / 2, Y1: h * 0.85, X2: w / 2, Y2: h * 0.6, Ms: 150})
+		}
+		took := time.Since(start)
+		if err != nil {
+			var o string
+			if e, ok := errors.AsType[*proto.Error](err); ok && e.Obscured != nil {
+				o = fmt.Sprintf(" (obscured by %q of uid %d)", e.Obscured.Window, e.Obscured.UID)
+			}
+			refused = append(refused, fmt.Sprintf("%s %d ms after back: %v%s after %v", kind, off, err, o, took))
+			continue
+		}
+		probeLog(t, since, func(s string) bool { return s == "PROBE sheet "+id+" closed" }, 10*time.Second)
+		got := probeLog(t, sent, func(s string) bool {
+			return s == "PROBE sheet "+id+" touch ACTION_DOWN" || strings.HasPrefix(s, "PROBE touch ACTION_DOWN display=0 ")
+		}, 10*time.Second)
+		if !strings.HasPrefix(got, "PROBE sheet") {
+			app++
+		}
+		t.Logf("%s %d ms after back: %q after %v", kind, off, got, took)
+	}
+	if len(refused) > 0 {
+		t.Fatalf("touches refused while the sheet closed:\n%s", strings.Join(refused, "\n"))
+	}
+	if app == 0 {
+		t.Fatal("no touch reached the app under the sheet")
+	}
 }

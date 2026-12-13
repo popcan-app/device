@@ -35,18 +35,42 @@ final class Input {
             SystemClock.sleep(ms);
         }
     };
-    private static Method inject, setDisplay;
+    private static Method inject, injectTo, setDisplay;
 
     private static synchronized void init() throws Exception {
         if (inject != null) return;
         inject = InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class);
+        injectTo = InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class, int.class);
         setDisplay = InputEvent.class.getMethod("setDisplayId", int.class);
     }
 
     private static boolean deliver(InputEvent e, int display, int mode) throws Exception {
+        return deliver(e, display, mode, -1);
+    }
+
+    private static boolean deliver(InputEvent e, int display, int mode, int uid) throws Exception {
         init();
         setDisplay.invoke(e, display);
-        return Boolean.TRUE.equals(inject.invoke(App.instance.getSystemService(InputManager.class), e, mode));
+        InputManager im = App.instance.getSystemService(InputManager.class);
+        if (uid < 0) return Boolean.TRUE.equals(inject.invoke(im, e, mode));
+        try {
+            return Boolean.TRUE.equals(injectTo.invoke(im, e, mode, uid));
+        } catch (java.lang.reflect.InvocationTargetException x) {
+            if (x.getCause() instanceof IllegalArgumentException) throw new Pointers.Mismatch();
+            throw x;
+        }
+    }
+
+    private static int topUid(int display) {
+        try {
+            for (android.app.ActivityManager.RunningTaskInfo t : App.instance.getSystemService(android.app.ActivityManager.class).getRunningTasks(100)) {
+                if (Browser.display(t) != display) continue;
+                if (t.topActivity == null) return -1;
+                return App.instance.getPackageManager().getPackageUid(t.topActivity.getPackageName(), 0);
+            }
+        } catch (Exception ignored) {
+        }
+        return -1;
     }
 
     private static Server.Failure rejected() {
@@ -108,13 +132,21 @@ final class Input {
                 KeyCharacterMap.VIRTUAL_KEYBOARD, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
     }
 
-    private static Pointers.Stroke stroke(int d) {
-        return new Pointers.Stroke((down, now, action, ps, wait) -> deliver(motion(down, now, action, ps), d, wait ? MODE_WAIT_FOR_RESULT : MODE_ASYNC));
+    private static Pointers.Sink sink(int d) {
+        return (down, now, action, ps, wait, uid) -> deliver(motion(down, now, action, ps), d, wait ? MODE_WAIT_FOR_RESULT : MODE_ASYNC, uid);
+    }
+
+    private static void gesture(int d, boolean settle, Pointers.Body body) throws Exception {
+        try {
+            Pointers.gesture(sink(d), CLOCK, settle ? topUid(d) : -1, body);
+        } catch (Pointers.Lost l) {
+            throw rejected();
+        }
     }
 
     private static void step(Pointers.Stroke s, int action, Pointers.P[] ps, boolean wait, boolean settle) throws Exception {
         if (!settle || !Pointers.starts(action)) {
-            if (!s.send(SystemClock.uptimeMillis(), action, ps, wait)) throw rejected();
+            if (!s.follow(CLOCK, action, ps, wait)) throw rejected();
             return;
         }
         Cover c = new Cover(ps);
@@ -172,8 +204,7 @@ final class Input {
     }
 
     private static void line(int d, float x1, float y1, float x2, float y2, long ms, boolean settle) throws Exception {
-        Pointers.Stroke s = stroke(d);
-        try {
+        gesture(d, settle, s -> {
             step(s, MotionEvent.ACTION_DOWN, one(x1, y1), true, settle);
             long steps = Math.max(1, ms / FRAME_MS);
             for (long i = 1; i <= steps; i++) {
@@ -182,10 +213,7 @@ final class Input {
                 step(s, MotionEvent.ACTION_MOVE, one(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k), false, settle);
             }
             step(s, MotionEvent.ACTION_UP, one(x2, y2), true, settle);
-        } catch (Exception e) {
-            s.abandon(SystemClock.uptimeMillis());
-            throw e;
-        }
+        });
     }
 
     static JSONObject tap(JSONObject p) throws Exception {
@@ -205,38 +233,32 @@ final class Input {
         JSONArray events = Limits.items(p, "events");
         int d = display(p);
         boolean settle = settles(p);
-        return schedule(p, d, () -> {
-            Pointers.Stroke s = stroke(d);
-            try {
-                for (int i = 0; i < events.length(); i++) {
-                    JSONObject e = events.getJSONObject(i);
-                    long delay = Math.max(0, Math.min(MAX_GESTURE_MS, e.optLong("delayMs", 0)));
-                    if (delay > 0) SystemClock.sleep(delay);
-                    JSONArray pa = e.getJSONArray("pointers");
-                    if (pa.length() == 0 || pa.length() > 10) throw new Server.Failure("bad_params", "1 to 10 pointers");
-                    Pointers.P[] ps = new Pointers.P[pa.length()];
-                    for (int k = 0; k < ps.length; k++) {
-                        JSONObject o = pa.getJSONObject(k);
-                        ps[k] = new Pointers.P(o.optInt("id", k), (float) o.getDouble("x"), (float) o.getDouble("y"));
-                    }
-                    int index = ps.length - 1;
-                    if (e.has("pointer")) {
-                        for (int k = 0; k < ps.length; k++) if (ps[k].id == e.getInt("pointer")) index = k;
-                    }
-                    String type = e.getString("type");
-                    int action;
-                    try {
-                        action = Pointers.action(type, ps.length, index);
-                    } catch (IllegalArgumentException x) {
-                        throw new Server.Failure("bad_params", x.getMessage());
-                    }
-                    step(s, action, ps, !type.equals("move"), settle);
+        return schedule(p, d, () -> gesture(d, settle, s -> {
+            for (int i = 0; i < events.length(); i++) {
+                JSONObject e = events.getJSONObject(i);
+                long delay = Math.max(0, Math.min(MAX_GESTURE_MS, e.optLong("delayMs", 0)));
+                if (delay > 0) SystemClock.sleep(delay);
+                JSONArray pa = e.getJSONArray("pointers");
+                if (pa.length() == 0 || pa.length() > 10) throw new Server.Failure("bad_params", "1 to 10 pointers");
+                Pointers.P[] ps = new Pointers.P[pa.length()];
+                for (int k = 0; k < ps.length; k++) {
+                    JSONObject o = pa.getJSONObject(k);
+                    ps[k] = new Pointers.P(o.optInt("id", k), (float) o.getDouble("x"), (float) o.getDouble("y"));
                 }
-            } catch (Exception x) {
-                s.abandon(SystemClock.uptimeMillis());
-                throw x;
+                int index = ps.length - 1;
+                if (e.has("pointer")) {
+                    for (int k = 0; k < ps.length; k++) if (ps[k].id == e.getInt("pointer")) index = k;
+                }
+                String type = e.getString("type");
+                int action;
+                try {
+                    action = Pointers.action(type, ps.length, index);
+                } catch (IllegalArgumentException x) {
+                    throw new Server.Failure("bad_params", x.getMessage());
+                }
+                step(s, action, ps, !type.equals("move"), settle);
             }
-        });
+        }));
     }
 
     static JSONObject key(JSONObject p) throws Exception {
