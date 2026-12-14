@@ -1,3 +1,3 @@
 on post-fs-data
-    write /data/local/chrome-command-line "_ --disable-fre --no-default-browser-check --no-first-run"
+    write /data/local/chrome-command-line "_ --disable-fre --no-default-browser-check --no-first-run --disable-startup-promos-for-testing --disable-ntp-theme-promo-bottom-sheet --propagate-iph-for-testing --enable-features=NotificationPermissionVariant:permission_request_max_count/0 --disable-features=SessionRestoreAfterCrash,DefaultBrowserPromoFre,DefaultBrowserPromoEntryPoint"
     chmod 0644 /data/local/chrome-command-line
