@@ -3,4 +3,11 @@
     <component-override package="com.android.webview">
         <component class="org.chromium.android_webview.devui.LauncherActivity" enabled="false" />
     </component-override>
+    <component-override package="com.android.providers.contacts">
+        <component class="com.android.providers.contacts.ContactsUpgradeReceiver" enabled="false" />
+    </component-override>
+    <component-override package="com.android.providers.calendar">
+        <component class="com.android.providers.calendar.CalendarUpgradeReceiver" enabled="false" />
+        <component class="com.android.providers.calendar.CalendarReceiver" enabled="false" />
+    </component-override>
 </config>

@@ -4,6 +4,7 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.CalendarContract;
@@ -11,6 +12,7 @@ import android.provider.CalendarContract.Calendars;
 import android.provider.CalendarContract.Events;
 import android.provider.CalendarContract.Reminders;
 import java.security.MessageDigest;
+import java.util.List;
 import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -34,7 +36,117 @@ final class CalendarSync {
     private static final String[] MINE_ARGS = {Accounts.TYPE, Accounts.NAME};
     private static final String[] EVENT_COLS = {Events._ID, Events._SYNC_ID, Events.SYNC_DATA1, Events.DELETED, Events.CALENDAR_ID,
         Events.TITLE, Events.DESCRIPTION, Events.EVENT_LOCATION, Events.DTSTART, Events.DTEND, Events.DURATION, Events.ALL_DAY,
-        Events.EVENT_TIMEZONE, Events.RRULE, Events.EXDATE, Events.AVAILABILITY, Events.STATUS};
+        Events.EVENT_TIMEZONE, Events.RRULE, Events.EXDATE, Events.AVAILABILITY, Events.STATUS, Events.SYNC_DATA2, Events.SYNC_DATA3};
+
+    static Uri handleIntent(Context ctx, Intent in, String callerPkg, int callerUser) {
+        if (in == null) return null;
+        ContentResolver cr = ctx.getContentResolver();
+        Accounts.ensure(ctx);
+        Long existingId = parseEventId(cr, in.getData());
+        ContentValues v = new ContentValues();
+        if (in.hasExtra(Events.TITLE)) v.put(Events.TITLE, nonNull(in.getStringExtra(Events.TITLE)));
+        else if (existingId == null) v.put(Events.TITLE, "");
+        if (in.hasExtra(Events.DESCRIPTION)) v.put(Events.DESCRIPTION, in.getStringExtra(Events.DESCRIPTION));
+        if (in.hasExtra(Events.EVENT_LOCATION)) v.put(Events.EVENT_LOCATION, in.getStringExtra(Events.EVENT_LOCATION));
+        boolean allDay = boolExtra(in, CalendarContract.EXTRA_EVENT_ALL_DAY, boolExtra(in, Events.ALL_DAY, false));
+        boolean hasAllDay = in.hasExtra(CalendarContract.EXTRA_EVENT_ALL_DAY) || in.hasExtra(Events.ALL_DAY);
+        if (hasAllDay || existingId == null) v.put(Events.ALL_DAY, allDay ? 1 : 0);
+        long start = longExtra(in, CalendarContract.EXTRA_EVENT_BEGIN_TIME, longExtra(in, Events.DTSTART, Long.MIN_VALUE));
+        boolean hasStart = start != Long.MIN_VALUE;
+        if (!hasStart && existingId == null) start = System.currentTimeMillis();
+        if (hasStart || existingId == null) v.put(Events.DTSTART, start);
+        String rrule = in.getStringExtra(Events.RRULE);
+        if (in.hasExtra(Events.RRULE)) v.put(Events.RRULE, rrule);
+        if (rrule != null && !rrule.isEmpty()) {
+            String dur = in.getStringExtra(Events.DURATION);
+            v.put(Events.DURATION, dur != null && !dur.isEmpty() ? dur : "PT1H");
+            v.putNull(Events.DTEND);
+        } else {
+            long end = longExtra(in, CalendarContract.EXTRA_EVENT_END_TIME, longExtra(in, Events.DTEND, Long.MIN_VALUE));
+            if (end != Long.MIN_VALUE) {
+                v.put(Events.DTEND, end);
+                v.putNull(Events.DURATION);
+            } else if (existingId == null) {
+                v.put(Events.DTEND, start + (allDay ? 86_400_000L : 3_600_000L));
+                v.putNull(Events.DURATION);
+            }
+        }
+        String tz = in.getStringExtra(Events.EVENT_TIMEZONE);
+        if (tz != null && !tz.isEmpty()) v.put(Events.EVENT_TIMEZONE, tz);
+        else if (existingId == null) v.put(Events.EVENT_TIMEZONE, allDay ? "UTC" : TimeZone.getDefault().getID());
+        if (in.hasExtra(Events.AVAILABILITY)) v.put(Events.AVAILABILITY, in.getIntExtra(Events.AVAILABILITY, Events.AVAILABILITY_BUSY));
+        else if (existingId == null) v.put(Events.AVAILABILITY, Events.AVAILABILITY_BUSY);
+        if (existingId == null) {
+            v.put(Events.CALENDAR_ID, ensureDefaultCalendar(cr));
+            v.put(Events.STATUS, Events.STATUS_CONFIRMED);
+        }
+        v.put(Events.DIRTY, 1);
+        if (callerPkg != null && !callerPkg.isEmpty()) {
+            v.put(Events.SYNC_DATA2, callerPkg);
+            v.put(Events.SYNC_DATA3, Integer.toString(Math.max(0, callerUser)));
+        }
+        if (existingId != null) {
+            Uri target = ContentUris.withAppendedId(Events.CONTENT_URI, existingId);
+            if (cr.update(sync(target), v, null, null) > 0) return target;
+            return null;
+        }
+        Uri inserted = cr.insert(sync(Events.CONTENT_URI), v);
+        if (inserted == null) return null;
+        return ContentUris.withAppendedId(Events.CONTENT_URI, ContentUris.parseId(inserted));
+    }
+
+    private static Long parseEventId(ContentResolver cr, Uri data) {
+        if (data == null || !"com.android.calendar".equals(data.getAuthority())) return null;
+        List<String> segs = data.getPathSegments();
+        if (segs.size() < 2 || !"events".equals(segs.get(0))) return null;
+        try {
+            long id = Long.parseLong(segs.get(1));
+            try (Cursor c = cr.query(sync(Events.CONTENT_URI), new String[] {Events._ID},
+                    MINE_EVENTS + " AND " + Events._ID + "=?", new String[] {Accounts.TYPE, Accounts.NAME, String.valueOf(id)}, null)) {
+                return c != null && c.moveToFirst() ? id : null;
+            }
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static long ensureDefaultCalendar(ContentResolver cr) {
+        try (Cursor c = cr.query(sync(Calendars.CONTENT_URI), new String[] {Calendars._ID},
+                MINE + " AND " + Calendars.CALENDAR_ACCESS_LEVEL + ">=" + Calendars.CAL_ACCESS_CONTRIBUTOR, MINE_ARGS, Calendars._ID)) {
+            if (c != null && c.moveToFirst()) return c.getLong(0);
+        }
+        ContentValues v = new ContentValues();
+        v.put(Calendars.ACCOUNT_NAME, Accounts.NAME);
+        v.put(Calendars.ACCOUNT_TYPE, Accounts.TYPE);
+        v.put(Calendars.OWNER_ACCOUNT, Accounts.NAME);
+        v.put(Calendars._SYNC_ID, "default");
+        v.put(Calendars.NAME, "Popcan");
+        v.put(Calendars.CALENDAR_DISPLAY_NAME, "Popcan");
+        v.put(Calendars.CALENDAR_COLOR, 0xFF3F7DE8);
+        v.put(Calendars.CALENDAR_TIME_ZONE, TimeZone.getDefault().getID());
+        v.put(Calendars.VISIBLE, 1);
+        v.put(Calendars.SYNC_EVENTS, 1);
+        v.put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER);
+        return ContentUris.parseId(cr.insert(sync(Calendars.CONTENT_URI), v));
+    }
+
+    private static boolean boolExtra(Intent in, String key, boolean def) {
+        if (!in.hasExtra(key)) return def;
+        Object o = in.getExtras() != null ? in.getExtras().get(key) : null;
+        if (o instanceof Boolean) return (Boolean) o;
+        if (o instanceof Number) return ((Number) o).intValue() != 0;
+        return def;
+    }
+
+    private static long longExtra(Intent in, String key, long def) {
+        if (!in.hasExtra(key)) return def;
+        Object o = in.getExtras() != null ? in.getExtras().get(key) : null;
+        return o instanceof Number ? ((Number) o).longValue() : def;
+    }
+
+    private static String nonNull(String s) {
+        return s == null ? "" : s;
+    }
 
     JSONObject pushCalendars(JSONObject p) throws Exception {
         JSONArray in = Limits.items(p, "calendars");
@@ -251,11 +363,28 @@ final class CalendarSync {
         JSONObject ch = new JSONObject().put("localId", c.getLong(0));
         if (!c.isNull(1)) ch.put("id", c.getString(1));
         if (!c.isNull(2) && !c.getString(2).isEmpty()) ch.put("version", c.getString(2));
+        putCreator(ch, c);
         ch.put("deleted", deleted);
         String body = deleted ? "deleted" : read(c).toString();
         if (!deleted) ch.put("event", new JSONObject(body));
         ch.put("localVersion", digest(body));
         return ch;
+    }
+
+    private static void putCreator(JSONObject o, Cursor c) throws Exception {
+        if (c.isNull(17)) return;
+        String pkg = c.getString(17);
+        if (pkg == null || pkg.isEmpty()) return;
+        o.put("createdBy", pkg);
+        if (!c.isNull(18)) {
+            String u = c.getString(18);
+            if (u != null && !u.isEmpty()) {
+                try {
+                    o.put("user", Integer.parseInt(u));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
     }
 
     private Cursor dirtyRows(String extra, String[] extraArgs) {
@@ -322,6 +451,7 @@ final class CalendarSync {
                         JSONObject o = new JSONObject().put("localId", c.getLong(0));
                         if (!c.isNull(1)) o.put("id", c.getString(1));
                         if (!c.isNull(2) && !c.getString(2).isEmpty()) o.put("version", c.getString(2));
+                        putCreator(o, c);
                         o.put("event", read(c));
                         out.put(o);
                     } while (out.length() < limit && c.moveToNext());

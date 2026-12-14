@@ -8,7 +8,7 @@ import org.json.JSONObject;
 
 final class Ready {
     static final long WAIT_MS = 60_000;
-    private static final long POLL_MS = 100;
+    private static final long POLL_MS = 25;
     private static boolean ready;
     private static volatile boolean synced;
 

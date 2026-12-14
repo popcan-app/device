@@ -79,10 +79,12 @@ public class App extends Application {
         try {
             Accounts.ensure(this);
             ContactsSync cs = new ContactsSync(this);
-            cs.ensureVisible();
             contacts = cs;
             calendar = new CalendarSync(this);
-            watch(ContactsContract.AUTHORITY_URI, "contacts.changed", () -> contacts.dirty());
+            watch(ContactsContract.AUTHORITY_URI, "contacts.changed", () -> {
+                cs.ensureVisibleOnce();
+                return cs.dirty();
+            });
             ContactsVisibility.synced();
             watch(CalendarContract.Events.CONTENT_URI, "calendar.changed", () -> calendar.dirty());
         } catch (RuntimeException e) {
@@ -90,6 +92,21 @@ public class App extends Application {
         } finally {
             Ready.synced();
         }
+    }
+
+    void notifyCalendarChanged() {
+        Handler h = work;
+        if (h == null) return;
+        h.post(() -> {
+            CalendarSync cs = calendar;
+            if (cs == null) return;
+            int n = cs.dirty();
+            if (n == 0) return;
+            try {
+                server.event("calendar.changed", new org.json.JSONObject().put("dirty", n));
+            } catch (org.json.JSONException ignored) {
+            }
+        });
     }
 
     private void watch(Uri uri, String event, java.util.function.IntSupplier dirty) {

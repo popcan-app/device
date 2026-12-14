@@ -399,9 +399,11 @@ type CalendarChange struct {
 	LocalID      int64          `json:"localId"`
 	ID           string         `json:"id,omitempty"`
 	Version      string         `json:"version,omitempty"`
-	LocalVersion int64          `json:"localVersion"`
+	LocalVersion string         `json:"localVersion"`
 	Deleted      bool           `json:"deleted"`
 	Event        *CalendarEvent `json:"event,omitempty"`
+	CreatedBy    string         `json:"createdBy,omitempty"`
+	User         *int           `json:"user,omitempty"`
 }
 
 type CalendarChanges struct {
@@ -409,11 +411,24 @@ type CalendarChanges struct {
 	More    bool             `json:"more"`
 }
 
+type CalendarAckItem struct {
+	LocalID      int64  `json:"localId"`
+	LocalVersion string `json:"localVersion"`
+	ID           string `json:"id,omitempty"`
+	Version      string `json:"version,omitempty"`
+}
+
+type CalendarAck struct {
+	Items []CalendarAckItem `json:"items"`
+}
+
 type CalendarEntry struct {
-	LocalID int64         `json:"localId"`
-	ID      string        `json:"id,omitempty"`
-	Version string        `json:"version,omitempty"`
-	Event   CalendarEvent `json:"event"`
+	LocalID   int64         `json:"localId"`
+	ID        string        `json:"id,omitempty"`
+	Version   string        `json:"version,omitempty"`
+	Event     CalendarEvent `json:"event"`
+	CreatedBy string        `json:"createdBy,omitempty"`
+	User      *int          `json:"user,omitempty"`
 }
 
 type CalendarList struct {
@@ -437,7 +452,7 @@ func (a API) CalendarPull(ctx context.Context, p Pull) (CalendarChanges, error) 
 	return call[CalendarChanges](ctx, a, "calendar.pull", p)
 }
 
-func (a API) CalendarAck(ctx context.Context, p Ack) (AckResult, error) {
+func (a API) CalendarAck(ctx context.Context, p CalendarAck) (AckResult, error) {
 	return call[AckResult](ctx, a, "calendar.ack", p)
 }
 

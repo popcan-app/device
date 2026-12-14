@@ -9,8 +9,11 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
+import android.net.EthernetNetworkSpecifier;
 import android.net.InetAddresses;
 import android.net.LocalSocket;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
@@ -106,6 +109,7 @@ final class Network {
     private static volatile boolean connected;
     private static final AtomicInteger ids = new AtomicInteger();
     private static final Map<Integer, CompletableFuture<JSONObject>> pending = new ConcurrentHashMap<>();
+    private static ConnectivityManager.NetworkCallback cellHold;
 
     private Network() {}
 
@@ -136,6 +140,19 @@ final class Network {
         Thread h = new Thread(Network::loop, "popcan-net-helper");
         h.setDaemon(true);
         h.start();
+        ConnectivityManager cm = a.getSystemService(ConnectivityManager.class);
+        if (cm != null) {
+            try {
+                cellHold = new ConnectivityManager.NetworkCallback() {};
+                cm.requestNetwork(new NetworkRequest.Builder()
+                        .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .setNetworkSpecifier(new EthernetNetworkSpecifier("cell0"))
+                        .build(), cellHold, work);
+            } catch (RuntimeException e) {
+                Log.w(App.TAG, "cell hold: " + e);
+            }
+        }
     }
 
     private static SharedPreferences prefs() {

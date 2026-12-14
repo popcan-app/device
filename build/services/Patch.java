@@ -1,3 +1,4 @@
+import com.android.tools.smali.dexlib2.AccessFlags;
 import com.android.tools.smali.dexlib2.Opcode;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.android.tools.smali.dexlib2.iface.ClassDef;
@@ -6,10 +7,12 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef;
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile;
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod;
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation;
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11n;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11x;
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21s;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21t;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction3rc;
@@ -24,13 +27,15 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-import java.util.function.Function;
 import java.util.zip.ZipOutputStream;
 
 public final class Patch {
@@ -40,6 +45,9 @@ public final class Patch {
     static final String USER_BUILDER = "Lcom/android/server/pm/UserTypeDetails$Builder;";
     static final String LOCATION = "Landroid/location/Location;";
     static final String LAST_LOC_REQ = "Landroid/location/LastLocationRequest;";
+    static final String SYSTEM_SERVICE = "Lcom/android/server/SystemService;";
+    static final String SYSTEM_SERVICE_MANAGER = "Lcom/android/server/SystemServiceManager;";
+    static final String TELEPHONY_REGISTRY = "Lcom/android/server/TelephonyRegistry;";
     static final int ALLOW = 2;
 
     record Target(String type, String name, List<String> params, String ret, Function<Method, List<Method>> edit) {
@@ -47,6 +55,8 @@ public final class Patch {
             return m.getName().equals(name) && Patch.params(m).equals(params) && m.getReturnType().equals(ret);
         }
     }
+
+    record StubSpec(String generated, String stubSuper, String handlerClass) {}
 
     static final List<Target> TARGETS = List.of(
             new Target("Lcom/android/server/pm/ComputerEngine;", "generatePackageInfo",
@@ -66,10 +76,30 @@ public final class Patch {
             new Target("Lcom/android/server/clipboard/ClipboardService;", "addActiveOwnerLocked",
                     List.of("I", "I", "Ljava/lang/String;"), "V", Patch::clipboardOwner),
             new Target("Lcom/android/server/location/LocationManagerService;", "getLastLocation",
-                    List.of("Ljava/lang/String;", LAST_LOC_REQ, "Ljava/lang/String;", "Ljava/lang/String;"), LOCATION, Patch::callerLocation));
+                    List.of("Ljava/lang/String;", LAST_LOC_REQ, "Ljava/lang/String;", "Ljava/lang/String;"), LOCATION, Patch::callerLocation),
+            new Target(SYSTEM_SERVICE_MANAGER, "startServiceFromJar",
+                    List.of("Ljava/lang/String;", "Ljava/lang/String;"), SYSTEM_SERVICE, Patch::startServiceFromJar),
+            new Target(TELEPHONY_REGISTRY, "systemRunning",
+                    List.of(), "V", Patch::telephonyRunning));
+
+    static final List<StubSpec> STUBS = List.of(
+            new StubSpec("Lcom/android/server/PopcanBluetoothManagerStub;",
+                    "Landroid/bluetooth/IBluetoothManager$Stub;", "Lcom/android/server/PopcanBluetooth$ManagerHandlers;"),
+            new StubSpec("Lcom/android/server/PopcanBluetoothAdapterStub;",
+                    "Landroid/bluetooth/IBluetooth$Stub;", "Lcom/android/server/PopcanBluetooth$AdapterHandlers;"),
+            new StubSpec("Lcom/android/server/PopcanBluetoothScanStub;",
+                    "Landroid/bluetooth/IBluetoothScan$Stub;", "Lcom/android/server/PopcanBluetooth$ScanHandlers;"),
+            new StubSpec("Lcom/android/server/PopcanBluetoothGattStub;",
+                    "Landroid/bluetooth/IBluetoothGatt$Stub;", null),
+            new StubSpec("Lcom/android/server/PopcanTelephonyStub;",
+                    "Lcom/android/internal/telephony/ITelephony$Stub;", "Lcom/android/server/PopcanTelephony$PhoneHandlers;"),
+            new StubSpec("Lcom/android/server/PopcanSubStub;",
+                    "Lcom/android/internal/telephony/ISub$Stub;", "Lcom/android/server/PopcanTelephony$SubHandlers;"),
+            new StubSpec("Lcom/android/server/PopcanPhoneSubInfoStub;",
+                    "Lcom/android/internal/telephony/IPhoneSubInfo$Stub;", "Lcom/android/server/PopcanTelephony$InfoHandlers;"));
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 3) fail("usage: Patch services.jar helper.dex out.jar");
+        if (args.length < 4) fail("usage: Patch services.jar helper.dex out.jar framework.jar...");
         Map<String, byte[]> entries = new LinkedHashMap<>();
         Map<String, ZipEntry> meta = new LinkedHashMap<>();
         try (ZipFile z = new ZipFile(args[0])) {
@@ -129,12 +159,161 @@ public final class Patch {
             int n = found.getOrDefault(t, 0);
             if (n != 1) fail(t.type + "->" + t.name + t.params + t.ret + " found " + n + " times");
         }
-        byte[] helper = Files.readAllBytes(Path.of(args[1]));
+        byte[] helperRaw = Files.readAllBytes(Path.of(args[1]));
+        byte[] helper = appendStubs(helperRaw, args);
         if (version(helper) > lowest) fail("the helper dex is newer than the platform's");
         String added = dexName(dexes.size() + 1);
         entries.put(added, helper);
         write(args[2], entries, meta);
         System.out.println("helpers as " + added);
+    }
+
+    static byte[] appendStubs(byte[] helperRaw, String[] args) throws Exception {
+        Map<String, ClassDef> framework = new HashMap<>();
+        for (int i = 3; i < args.length; i++) {
+            try (ZipFile z = new ZipFile(args[i])) {
+                for (Enumeration<? extends ZipEntry> e = z.entries(); e.hasMoreElements();) {
+                    ZipEntry ze = e.nextElement();
+                    if (!ze.getName().endsWith(".dex")) continue;
+                    byte[] b = z.getInputStream(ze).readAllBytes();
+                    DexBackedDexFile df = DexBackedDexFile.fromInputStream(null, new ByteArrayInputStream(b));
+                    for (ClassDef c : df.getClasses()) framework.putIfAbsent(c.getType(), c);
+                }
+            }
+        }
+        DexBackedDexFile helperDex = DexBackedDexFile.fromInputStream(null, new ByteArrayInputStream(helperRaw));
+        Map<String, ClassDef> helpers = new HashMap<>();
+        List<ClassDef> classes = new ArrayList<>();
+        for (ClassDef c : helperDex.getClasses()) {
+            classes.add(c);
+            helpers.put(c.getType(), c);
+        }
+        for (StubSpec spec : STUBS) {
+            classes.add(generateStub(spec, framework, helpers));
+        }
+        MemoryDataStore out = new MemoryDataStore();
+        DexPool.writeTo(out, new ImmutableDexFile(helperDex.getOpcodes(), classes));
+        return out.getData();
+    }
+
+    static ClassDef generateStub(StubSpec spec, Map<String, ClassDef> framework, Map<String, ClassDef> helpers) {
+        ClassDef superDef = framework.get(spec.stubSuper);
+        if (superDef == null) fail("missing stub superclass " + spec.stubSuper);
+        Set<String> concrete = new HashSet<>();
+        for (Method m : superDef.getMethods()) {
+            if ((m.getAccessFlags() & AccessFlags.ABSTRACT.getValue()) == 0) concrete.add(sig(m));
+        }
+        Map<String, Method> handlerMethods = new LinkedHashMap<>();
+        if (spec.handlerClass != null) {
+            ClassDef hc = helpers.get(spec.handlerClass);
+            if (hc == null) fail("missing handler class " + spec.handlerClass);
+            for (Method m : hc.getMethods()) {
+                if ((m.getAccessFlags() & AccessFlags.PUBLIC.getValue()) != 0
+                        && (m.getAccessFlags() & AccessFlags.STATIC.getValue()) != 0
+                        && !"<clinit>".equals(m.getName())) {
+                    handlerMethods.put(sig(m), m);
+                }
+            }
+        }
+        Set<String> seen = new HashSet<>(concrete);
+        Set<String> matched = new HashSet<>();
+        List<Method> toEmit = new ArrayList<>();
+        List<String> queue = new ArrayList<>(superDef.getInterfaces());
+        while (!queue.isEmpty()) {
+            String ifaceType = queue.remove(0);
+            ClassDef iface = framework.get(ifaceType);
+            if (iface == null) continue;
+            queue.addAll(iface.getInterfaces());
+            for (Method m : iface.getVirtualMethods()) {
+                String s = sig(m);
+                if (seen.add(s)) toEmit.add(m);
+            }
+        }
+        List<Method> methods = new ArrayList<>();
+        ImmutableMethodReference superInit = new ImmutableMethodReference(spec.stubSuper, "<init>", List.of(), "V");
+        methods.add(new ImmutableMethod(spec.generated, "<init>", List.of(), "V",
+                AccessFlags.PUBLIC.getValue() | AccessFlags.CONSTRUCTOR.getValue(),
+                Collections.emptySet(), Collections.emptySet(),
+                new ImmutableMethodImplementation(1, List.of(
+                        new ImmutableInstruction35c(Opcode.INVOKE_DIRECT, 1, 0, 0, 0, 0, 0, superInit),
+                        new ImmutableInstruction10x(Opcode.RETURN_VOID)), null, null)));
+        for (Method m : toEmit) {
+            String s = sig(m);
+            Method h = handlerMethods.get(s);
+            if (h != null) matched.add(s);
+            methods.add(emitMethod(spec.generated, m, h != null ? spec.handlerClass : null));
+        }
+        for (String hSig : handlerMethods.keySet()) {
+            if (!matched.contains(hSig)) fail("unmatched handler " + spec.handlerClass + "->" + hSig);
+        }
+        return new ImmutableClassDef(spec.generated, AccessFlags.PUBLIC.getValue() | AccessFlags.FINAL.getValue(),
+                spec.stubSuper, Collections.emptyList(), null, Collections.emptySet(), Collections.emptyList(), methods);
+    }
+
+    static Method emitMethod(String owner, Method ifaceMethod, String handlerClass) {
+        List<String> pTypes = params(ifaceMethod);
+        List<ImmutableMethodParameter> mp = new ArrayList<>(pTypes.size());
+        int paramRegs = 0;
+        for (String pt : pTypes) {
+            mp.add(new ImmutableMethodParameter(pt, Collections.emptySet(), null));
+            paramRegs += "J".equals(pt) || "D".equals(pt) ? 2 : 1;
+        }
+        int ins = 1 + paramRegs;
+        String ret = ifaceMethod.getReturnType();
+        int regs = Math.max(("J".equals(ret) || "D".equals(ret)) ? 2 : 1, ins);
+        List<ImmutableInstruction> code = new ArrayList<>();
+        if (handlerClass != null) {
+            ImmutableMethodReference ref = new ImmutableMethodReference(handlerClass, ifaceMethod.getName(), pTypes, ret);
+            int firstArg = regs - ins + 1;
+            if (paramRegs <= 5) {
+                int[] r = new int[5];
+                for (int i = 0; i < paramRegs; i++) r[i] = firstArg + i;
+                code.add(new ImmutableInstruction35c(Opcode.INVOKE_STATIC, paramRegs, r[0], r[1], r[2], r[3], r[4], ref));
+            } else {
+                code.add(new ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, firstArg, paramRegs, ref));
+            }
+            if ("V".equals(ret)) {
+                code.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
+            } else if ("J".equals(ret) || "D".equals(ret)) {
+                code.add(new ImmutableInstruction11x(Opcode.MOVE_RESULT_WIDE, 0));
+                code.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
+            } else if (ret.startsWith("L") || ret.startsWith("[")) {
+                code.add(new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0));
+                code.add(new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0));
+            } else {
+                code.add(new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0));
+                code.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+            }
+        } else {
+            if ("V".equals(ret)) {
+                code.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
+            } else if ("J".equals(ret) || "D".equals(ret)) {
+                code.add(new ImmutableInstruction21s(Opcode.CONST_WIDE_16, 0, 0));
+                code.add(new ImmutableInstruction11x(Opcode.RETURN_WIDE, 0));
+            } else if ("Ljava/util/List;".equals(ret)) {
+                ImmutableMethodReference emptyList = new ImmutableMethodReference("Ljava/util/Collections;", "emptyList", List.of(), "Ljava/util/List;");
+                code.add(new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0, emptyList));
+                code.add(new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0));
+                code.add(new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0));
+            } else if ("Ljava/util/Map;".equals(ret)) {
+                ImmutableMethodReference emptyMap = new ImmutableMethodReference("Ljava/util/Collections;", "emptyMap", List.of(), "Ljava/util/Map;");
+                code.add(new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0, emptyMap));
+                code.add(new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0));
+                code.add(new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0));
+            } else if (ret.startsWith("L") || ret.startsWith("[")) {
+                code.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 0));
+                code.add(new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0));
+            } else {
+                code.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 0));
+                code.add(new ImmutableInstruction11x(Opcode.RETURN, 0));
+            }
+        }
+        return new ImmutableMethod(owner, ifaceMethod.getName(), mp, ret, AccessFlags.PUBLIC.getValue(),
+                Collections.emptySet(), Collections.emptySet(), new ImmutableMethodImplementation(regs, code, null, null));
+    }
+
+    static String sig(Method m) {
+        return m.getName() + "(" + String.join("", params(m)) + ")" + m.getReturnType();
     }
 
     static Method renamed(Method m) {
@@ -268,6 +447,31 @@ public final class Patch {
                 new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 2, 0, 0, 0, hook),
                 new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
                 new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
+    }
+
+    static List<Method> startServiceFromJar(Method m) {
+        List<String> params = params(m);
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", params, SYSTEM_SERVICE);
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/PopcanBluetooth;", "tryStart",
+                List.of(SYSTEM_SERVICE_MANAGER, "Ljava/lang/String;"), SYSTEM_SERVICE);
+        return List.of(renamed(m), body(m, 4,
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 1, 2, 0, 0, 0, hook),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction21t(Opcode.IF_EQZ, 0, 3),
+                new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0),
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 3, 1, 2, 3, 0, 0, base),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
+    }
+
+    static List<Method> telephonyRunning(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", List.of(), "V");
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/PopcanTelephony;", "onTelephonyRegistryRunning",
+                List.of(TELEPHONY_REGISTRY), "V");
+        return List.of(renamed(m), body(m, 2,
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 1, 1, 0, 0, 0, 0, base),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 1, 0, 0, 0, 0, hook),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID)));
     }
 
     static List<String> params(Method m) {

@@ -185,6 +185,27 @@
         </activity-alias>
         <activity android:name=".Passkeys$Prompt" android:exported="false" android:theme="@style/Invisible"
             android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" />
+        <activity android:name=".CalendarActivity" android:exported="true" android:theme="@style/Invisible"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <action android:name="android.intent.action.INSERT_OR_EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.EDIT" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.item/event" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="com.android.calendar" android:pathPrefix="/time" />
+            </intent-filter>
+        </activity>
         <activity android:name=".BrowserRouter" android:exported="true" android:theme="@android:style/Theme.NoDisplay"
             android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity=""
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode">

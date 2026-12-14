@@ -1,27 +1,34 @@
 #!/bin/sh
-# Builds /out/services.jar: the image's services.jar with
-# ComputerEngine.generatePackageInfo wrapped by SignatureOverride.apply,
-# WindowState.getTouchOcclusionMode answering ALLOW, Dimmer$DimState.makeDimLayer
-# wrapped by PopcanTouches.trusted, and both helpers as one more dex. Every other
-# entry is unchanged.
 set -eu
 BT=/w/build-tools
 JAR=/w/platform/android.jar
 W=/w/services
 LIBS="$W/lib/smali-dexlib2.jar:$W/lib/guava.jar"
 cd "$W"
-rm -rf stubs-classes helper-classes helper-dex patch-classes
-mkdir -p stubs-classes helper-classes helper-dex patch-classes /out
+rm -rf stubs-classes helper-classes helper-dex patch-classes test-classes framework-bt.jar
+mkdir -p stubs-classes helper-classes helper-dex patch-classes test-classes /out
+if [ -f /in/bt/com.android.bt.apex ]; then
+  unzip -q /in/bt/com.android.bt.apex apex_payload.img
+  debugfs -R 'dump /javalib/framework-bluetooth.jar framework-bt.jar' apex_payload.img >/dev/null 2>&1
+  rm -f apex_payload.img
+elif [ -f /in/bt/javalib/framework-bluetooth.jar ]; then
+  cp /in/bt/javalib/framework-bluetooth.jar framework-bt.jar
+else
+  echo "services/build.sh: framework-bluetooth.jar missing in /in/bt" >&2
+  exit 1
+fi
 javac -nowarn --release 11 -encoding UTF-8 -cp "$JAR" -d stubs-classes $(find stubs -name '*.java')
-javac -nowarn --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR" -d helper-classes \
-  $(find src -name '*.java')
+javac -nowarn --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR" -d helper-classes $(find src -name '*.java')
+javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR:helper-classes" -d test-classes PopcanMockLogicTest.java
+java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.PopcanMockLogicTest
+rm -rf test-classes
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 28 --lib "$JAR" --classpath stubs-classes \
   --output helper-dex $(find helper-classes -name '*.class')
 javac --release 21 -encoding UTF-8 -cp "$LIBS" -d patch-classes Patch.java
-java -cp "patch-classes:$LIBS" Patch /in/services.jar helper-dex/classes.dex unaligned.jar
+java -cp "patch-classes:$LIBS" Patch /in/services.jar helper-dex/classes.dex unaligned.jar /in/framework.jar framework-bt.jar
 "$BT/zipalign" -f 4 unaligned.jar /out/services.jar
 "$BT/zipalign" -c 4 /out/services.jar
-rm -f unaligned.jar
+rm -f unaligned.jar framework-bt.jar
 
 mkdir -p check && cd check
 unzip -q /in/services.jar -d stock
@@ -53,15 +60,28 @@ one 'invoke-static {v4, v2}, Lcom/android/server/clipboard/PopcanClipboard;.allo
 one 'invoke-virtual {v1, v2, v3, v4}, Lcom/android/server/clipboard/ClipboardService;.addActiveOwnerLockedBase:(IILjava/lang/String;)V'
 one 'invoke-virtual/range {v1, v2, v3, v4, v5}, Lcom/android/server/location/LocationManagerService;.getLastLocationBase:(Ljava/lang/String;Landroid/location/LastLocationRequest;Ljava/lang/String;Ljava/lang/String;)Landroid/location/Location;'
 one 'invoke-static {v0, v2}, Lcom/android/server/location/PopcanLocation;.forCaller:(Landroid/location/Location;Ljava/lang/String;)Landroid/location/Location;'
+one 'invoke-static {v1, v2}, Lcom/android/server/PopcanBluetooth;.tryStart:(Lcom/android/server/SystemServiceManager;Ljava/lang/String;)Lcom/android/server/SystemService;'
+one 'invoke-virtual {v1, v2, v3}, Lcom/android/server/SystemServiceManager;.startServiceFromJarBase:(Ljava/lang/String;Ljava/lang/String;)Lcom/android/server/SystemService;'
+one 'invoke-virtual {v1}, Lcom/android/server/TelephonyRegistry;.systemRunningBase:()V'
+one 'invoke-static {v1}, Lcom/android/server/PopcanTelephony;.onTelephonyRegistryRunning:(Lcom/android/server/TelephonyRegistry;)V'
 grep -A 12 "name          : 'getTouchOcclusionMode'" dump.txt | grep -q '|0000: const/4 v0, #int 2'
 grep -q "com.android.server.pm.ComputerEngine.generatePackageInfoBase:(Lcom/android/server/pm/pkg/PackageStateInternal;JI)Landroid/content/pm/PackageInfo;" dump.txt
 grep -q 'com.android.server.wm.Dimmer$DimState.makeDimLayerBase:()Landroid/view/SurfaceControl;' dump.txt
 helpers="patched/classes$((n + 1)).dex"
-"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/pm/SignatureOverride;'"
-"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/wm/PopcanTouches;'"
-"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/display/PopcanDisplays;'"
-"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/pm/PopcanProfiles;'"
-"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/clipboard/PopcanClipboard;'"
-"$BT/dexdump" "$helpers" | grep -q "Class descriptor  : 'Lcom/android/server/location/PopcanLocation;'"
+for cls in \
+  SignatureOverride PopcanTouches PopcanDisplays PopcanProfiles PopcanClipboard PopcanLocation \
+  ../PopcanBluetooth ../PopcanTelephony ../PopcanBluetoothManagerStub ../PopcanBluetoothAdapterStub \
+  ../PopcanBluetoothScanStub ../PopcanBluetoothGattStub ../PopcanTelephonyStub ../PopcanSubStub ../PopcanPhoneSubInfoStub; do
+  case "$cls" in
+    SignatureOverride) desc="Lcom/android/server/pm/SignatureOverride;" ;;
+    PopcanTouches) desc="Lcom/android/server/wm/PopcanTouches;" ;;
+    PopcanDisplays) desc="Lcom/android/server/display/PopcanDisplays;" ;;
+    PopcanProfiles) desc="Lcom/android/server/pm/PopcanProfiles;" ;;
+    PopcanClipboard) desc="Lcom/android/server/clipboard/PopcanClipboard;" ;;
+    PopcanLocation) desc="Lcom/android/server/location/PopcanLocation;" ;;
+    ../*) desc="Lcom/android/server/${cls#../};" ;;
+  esac
+  "$BT/dexdump" "$helpers" | grep -q "Class descriptor  : '$desc'"
+done
 cd .. && rm -rf check
 chmod 755 /out && chmod 644 /out/services.jar

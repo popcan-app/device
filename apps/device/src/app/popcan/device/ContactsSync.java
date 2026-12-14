@@ -44,6 +44,13 @@ final class ContactsSync {
 
     private static final String MINE = RawContacts.ACCOUNT_TYPE + "=? AND " + RawContacts.ACCOUNT_NAME + "=?";
     private static final String[] MINE_ARGS = {Accounts.TYPE, Accounts.NAME};
+    private boolean visibleEnsured;
+
+    synchronized void ensureVisibleOnce() {
+        if (visibleEnsured) return;
+        ensureVisible();
+        visibleEnsured = true;
+    }
 
     void ensureVisible() {
         ContentValues v = new ContentValues();
@@ -55,6 +62,7 @@ final class ContactsSync {
     }
 
     JSONObject push(JSONObject p) throws Exception {
+        ensureVisibleOnce();
         JSONArray in = Limits.items(p, "contacts");
         JSONArray out = new JSONArray();
         int upserted = 0, deleted = 0;

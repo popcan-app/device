@@ -263,3 +263,29 @@ func TestNetDNSSetJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestCalendarCreatorJSON(t *testing.T) {
+	u0, u10 := 0, 10
+	for _, tt := range []struct {
+		v    any
+		want string
+	}{
+		{
+			CalendarChange{LocalID: 1, LocalVersion: "abc123", CreatedBy: "com.example.app", User: &u0},
+			`{"localId":1,"localVersion":"abc123","deleted":false,"createdBy":"com.example.app","user":0}`,
+		},
+		{
+			CalendarEntry{LocalID: 2, Event: CalendarEvent{Title: "Sync", Start: 1000, End: 2000}, CreatedBy: "com.example.app", User: &u10},
+			`{"localId":2,"event":{"title":"Sync","start":1000,"end":2000},"createdBy":"com.example.app","user":10}`,
+		},
+		{
+			CalendarAckItem{LocalID: 1, LocalVersion: "abc123", ID: "e1", Version: "v1"},
+			`{"localId":1,"localVersion":"abc123","id":"e1","version":"v1"}`,
+		},
+	} {
+		b, err := jsonMarshal(tt.v)
+		if err != nil || string(b) != tt.want {
+			t.Errorf("got %s (%v), want %s", b, err, tt.want)
+		}
+	}
+}

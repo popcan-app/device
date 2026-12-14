@@ -9,7 +9,7 @@ for d in \
   system/app/WallpaperBackup \
   system/priv-app/BuiltInPrintService system/priv-app/DeviceAsWebcam system/priv-app/DeviceDiagnostics \
   system/priv-app/DynamicSystemInstallationService system/priv-app/LiveWallpapersPicker system/priv-app/ManagedProvisioning \
-  system/priv-app/MtpService system/priv-app/MusicFX \
+  system/priv-app/MtpService system/priv-app/MusicFX system/priv-app/TeleService \
   system/product/app/Browser2 system/product/app/Calendar system/product/app/Camera2 system/product/app/DeskClock \
   system/product/app/Gallery2 system/product/app/LatinIME system/product/app/Music \
   system/product/app/PhotoTable system/product/app/QuickSearchBox \
@@ -20,12 +20,15 @@ for d in \
   test -d "$d" || { echo "prune: $d is missing upstream" >&2; exit 1; }
   rm -rf "$d"
 done
-for f in $(grep -rlE 'package="(com.android.launcher3|com.android.inputmethod.latin|com.android.provision|com.android.managedprovisioning|com.android.wallpapercropper|com.android.mtp|com.android.dynsystem|com.android.traceur|com.android.settings.intelligence|com.android.avatarpicker)"' system/etc/permissions system/system_ext/etc/permissions system/product/etc/permissions 2>/dev/null); do
+for f in $(grep -rlE 'package="(com.android.launcher3|com.android.inputmethod.latin|com.android.provision|com.android.managedprovisioning|com.android.wallpapercropper|com.android.mtp|com.android.dynsystem|com.android.traceur|com.android.settings.intelligence|com.android.avatarpicker|com.android.phone)"' system/etc/permissions system/system_ext/etc/permissions system/product/etc/permissions 2>/dev/null); do
   if [ "$(grep -c '<privapp-permissions ' "$f")" = 1 ]; then rm "$f"; fi
 done
-rm -rf system/product/app/webview/oat system/product/app/webview/lib
 test -d system/priv-app/ContactsProvider/oat || { echo "prune: ContactsProvider has no oat upstream" >&2; exit 1; }
-rm -rf system/priv-app/ContactsProvider/oat
+test -d system/priv-app/CalendarProvider/oat || { echo "prune: CalendarProvider has no oat upstream" >&2; exit 1; }
+rm -rf system/product/app/webview/oat system/product/app/webview/lib \
+  system/priv-app/ContactsProvider/oat system/priv-app/CalendarProvider/oat \
+  system/framework/oat/*/services.* system/framework/*/boot* system/framework/boot*.vdex
+find system -path '*/oat/*/*.odex' -delete
 chmod 755 system/priv-app/PopcanDevice system/product/app/Chromium system/etc/popcan system/etc/popcan/LICENSES system/etc/default-permissions
 bad=$(find system vendor -type d ! -perm -0001 ! -path system/xbin ! -path vendor/lost+found)
 [ -z "$bad" ] || { echo "prune: directories others can't enter: $bad" >&2; exit 1; }

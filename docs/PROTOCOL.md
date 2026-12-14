@@ -437,11 +437,15 @@ nothing: the portal syncs over this socket, as the account's sync adapter
   reminders and so on. `deleted:true` removes it for good. The portal wins:
   a push clears the item's local changes.
 - **Pull** returns what apps changed or deleted since the last ack: `Change`
-  is `{localId, id?, version?, localVersion, deleted, contact|event}`. Ack
+  is `{localId, id?, version?, localVersion, deleted, contact|event, createdBy?, user?}`. Ack
   each change with the `localVersion` it came with, plus the `id` and
   `version` the portal gave it. A contact without `id` that an app with a
   [visibility rule](#contacts-visibility) created carries `createdBy`, the
-  packages of that app (feature `contactsGuard`). An item changed again after the pull fails
+  packages of that app (feature `contactsGuard`). An event inserted or edited
+  through Android's calendar intent carries `createdBy` (the caller package)
+  and `user` (the Android user id: `0` for primary, `10+` for a clone
+  profile), automatically under a writable `Popcan` calendar (creating one
+  with `id:"default"` when none has been pushed yet). An item changed again after the pull fails
   the ack (`stale`) and shows up in the next pull. Acking a deletion removes
   the row.
 - At most 500 items per call; strings up to 16 KiB; lists up to 50 entries.

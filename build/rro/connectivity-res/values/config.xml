@@ -1,6 +1,7 @@
 <resources>
-    <string name="config_ethernet_iface_regex" translatable="false">uplink0</string>
+    <string name="config_ethernet_iface_regex" translatable="false">(uplink0|cell0)</string>
     <string-array name="config_ethernet_interfaces" translatable="false">
         <item>uplink0;*;;1</item>
+        <item>cell0;12,13,14,15,28,37;;0</item>
     </string-array>
 </resources>

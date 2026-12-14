@@ -53,6 +53,7 @@ final class ContactsVisibility {
     private static final Map<String, Integer> createdCounts = new TreeMap<>();
     private static volatile Bundle snapshot;
     private static volatile boolean computed;
+    private static boolean hadRules;
 
     private ContactsVisibility() {}
 
@@ -231,6 +232,23 @@ final class ContactsVisibility {
         synchronized (lock) {
             copy = new TreeMap<>(rules);
         }
+        if (copy.isEmpty()) {
+            boolean notify;
+            synchronized (lock) {
+                notify = hadRules;
+                hadRules = false;
+                publish(Map.of(), Map.of(), null);
+                computed = true;
+            }
+            if (notify) {
+                try {
+                    ctx.getContentResolver().call(ContactsContract.AUTHORITY_URI, "popcan_visibility_changed", null, null);
+                } catch (RuntimeException e) {
+                    Log.w(App.TAG, "contacts visibility: " + e);
+                }
+            }
+            return;
+        }
         Map<String, long[]> raws = new TreeMap<>(), groups = new TreeMap<>();
         Bundle made = created();
         for (Map.Entry<String, JSONObject> e : copy.entrySet()) {
@@ -239,6 +257,7 @@ final class ContactsVisibility {
             groups.put(e.getKey(), ownGroups(e.getKey()));
         }
         synchronized (lock) {
+            hadRules = true;
             publish(raws, groups, made);
             computed = true;
         }

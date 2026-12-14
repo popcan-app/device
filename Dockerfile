@@ -266,7 +266,8 @@ ARG DEXLIB2_VERSION=3.0.9
 ARG DEXLIB2_SHA256=8b547506f62f91d74b70f4beb4989b99e1ff61fc50b2525e9796ca35f0a351dc
 ARG GUAVA_VERSION=31.1-android
 ARG GUAVA_SHA256=32ac2ed709d96d278b5d2e3e5cea178fa4939939c525fb647532f013308db309
-COPY --from=redroid /system/framework/services.jar /in/
+COPY --from=redroid /system/framework/services.jar /system/framework/framework.jar /in/
+COPY --from=redroid /system/apex/com.android.bt* /in/bt/
 COPY build/services/ /w/services/
 RUN set -eux; \
     mkdir -p /w/services/lib; \
@@ -319,9 +320,10 @@ FROM scratch AS bluetooth-off
 COPY --from=bluetooth-off-build /out/ /
 
 FROM scratch AS bluetooth-on
+COPY build/permissions/android.hardware.bluetooth_le.xml /
 
 FROM bluetooth-on AS bluetooth-auto-amd64
-FROM bluetooth-off AS bluetooth-auto-arm64
+FROM bluetooth-on AS bluetooth-auto-arm64
 FROM bluetooth-auto-${TARGETARCH} AS bluetooth-auto
 
 FROM bluetooth-${BLUETOOTH} AS bluetooth
@@ -415,10 +417,11 @@ ARG NDK_TRANSLATION
 COPY --from=redroid /vendor/bin/gpu_config.sh /vendor/build.prop /in/
 COPY --from=redroid /odm/etc/build.prop /in/odm.prop
 COPY --from=redroid /system/build.prop /in/system.prop
+COPY --from=redroid /system/product/etc/build.prop /in/product.prop
 COPY --from=emu /ndk_translation.prop /in/
 COPY build/boot-props.sh build/abi.sh /
 RUN set -eux; \
-    mkdir -p /out/vendor/bin /out/odm/etc /out/system; \
+    mkdir -p /out/vendor/bin /out/odm/etc /out/system/product/etc; \
     grep -q '^    setprop ro.hardware.gralloc gbm$' /in/gpu_config.sh; \
     sed "s/^    setprop ro.hardware.gralloc gbm\$/    setprop ro.hardware.gralloc cros/" /in/gpu_config.sh > /out/vendor/bin/gpu_config.sh; \
     grep -q "^    setprop ro.hardware.gralloc cros\$" /out/vendor/bin/gpu_config.sh; \
@@ -426,6 +429,9 @@ RUN set -eux; \
     sed -i "s/^    setprop ro.hardware.gralloc redroid\$/    setprop ro.hardware.gralloc popcan/" /out/vendor/bin/gpu_config.sh; \
     grep -q "^    setprop ro.hardware.gralloc popcan\$" /out/vendor/bin/gpu_config.sh; \
     cp /in/build.prop /out/vendor/build.prop; cp /in/odm.prop /out/odm/etc/build.prop; cp /in/system.prop /out/system/build.prop; \
+    grep -qx 'ro.dalvik.vm.enable_uffd_gc=true' /in/product.prop; \
+    sed 's/^ro\.dalvik\.vm\.enable_uffd_gc=true$/ro.dalvik.vm.enable_uffd_gc=false/' /in/product.prop > /out/system/product/etc/build.prop; \
+    grep -qx 'ro.dalvik.vm.enable_uffd_gc=false' /out/system/product/etc/build.prop; \
     sh /abi.sh "$TARGETARCH" "$NDK_TRANSLATION" /in/ndk_translation.prop /out/vendor/build.prop /out/odm/etc/build.prop /out/system/build.prop; \
     grep -qx 'ro.boot.use_redroid_c2=1' /out/vendor/build.prop; \
     echo 'service.adb.root=1' >> /out/vendor/build.prop; \
@@ -434,7 +440,7 @@ RUN set -eux; \
     sh /boot-props.sh /out/vendor/build.prop /in/system.prop
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS rc
-COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /in/
+COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /vendor/etc/init/rild.rc /vendor/etc/init/android.hardware.bluetooth@1.1-service.sim.rc /in/
 RUN set -eux; \
     mkdir -p /out; \
     grep -q '^    write /proc/sys/kernel/sysrq 0$' /in/init.rc; \
@@ -449,8 +455,8 @@ RUN set -eux; \
     sed -i '/^    mount debugfs debugfs \/sys\/kernel\/debug mode=755$/d' /out/redroid.common.rc; \
     printf '\non early-init && property:ro.boot.redroid_gpu_mode=host\n    mount debugfs debugfs /sys/kernel/debug mode=755\n\non early-init && property:ro.boot.redroid_gpu_mode=auto\n    mount debugfs debugfs /sys/kernel/debug mode=755\n' >> /out/redroid.common.rc; \
     : > /out/wifi.rc; \
-    for f in wificond.rc incidentd.rc; do \
-      awk '{print} /^service (wificond|incidentd) / {print "    disabled"}' "/in/$f" > "/out/$f"; \
+    for f in wificond.rc incidentd.rc rild.rc android.hardware.bluetooth@1.1-service.sim.rc; do \
+      awk '{print} /^service (wificond|incidentd|vendor\.ril-daemon|vendor\.bluetooth-1-1) / {print "    disabled"}' "/in/$f" > "/out/$f"; \
       grep -q '^    disabled$' "/out/$f"; \
     done
 
@@ -464,17 +470,18 @@ COPY --from=rc --chown=0:0 --chmod=644 /out/init.rc /system/etc/init/hw/init.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/wifi.rc /system/etc/init/wifi.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/wificond.rc /system/etc/init/wificond.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/incidentd.rc /system/etc/init/incidentd.rc
-COPY --from=rc --chown=0:0 --chmod=644 /out/redroid.common.rc /vendor/etc/init/redroid.common.rc
+COPY --from=rc --chown=0:0 --chmod=644 /out/redroid.common.rc /out/rild.rc /out/android.hardware.bluetooth@1.1-service.sim.rc /vendor/etc/init/
 COPY --from=vendor --chown=0:2000 --chmod=755 /out/vendor/bin/gpu_config.sh /vendor/bin/gpu_config.sh
 COPY --from=vendor --chown=0:0 --chmod=600 /out/vendor/build.prop /vendor/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/odm/etc/build.prop /odm/etc/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/system/build.prop /system/build.prop
+COPY --from=vendor --chown=0:0 --chmod=600 /out/system/product/etc/build.prop /system/product/etc/build.prop
 COPY --chown=0:2000 --chmod=755 vendor/bin/redroid.c2.sh vendor/bin/popcan-cacerts.sh vendor/bin/popcan-services.sh vendor/bin/popcan-contacts.sh /vendor/bin/
 COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-device.rc vendor/etc/init/popcan-cacerts.rc vendor/etc/init/popcan-net.rc vendor/etc/init/popcan-services.rc vendor/etc/init/popcan-contacts.rc /vendor/etc/init/
 COPY --from=chromium --chown=0:0 --chmod=644 /out/webview.apk /system/product/app/webview/webview.apk
 COPY --from=chromium --chown=0:0 --chmod=644 /out/chromium.apk /system/product/app/Chromium/Chromium.apk
 COPY --from=apps-build --chown=0:0 --chmod=644 /out/device.apk /system/priv-app/PopcanDevice/PopcanDevice.apk
-COPY --from=services-build --chown=0:0 /out/ /system/framework/popcan/
+COPY --from=services-build --chown=0:0 --chmod=644 /out/services.jar /system/framework/services.jar
 COPY --from=contacts-build --chown=0:0 --chmod=644 /out/ContactsProvider.apk /system/priv-app/ContactsProvider/ContactsProvider.apk
 COPY --chown=0:0 --chmod=644 build/permissions/privapp-permissions-popcan.xml /system/etc/permissions/
 COPY --chown=0:0 --chmod=644 build/permissions/default-permissions-popcan.xml /system/etc/default-permissions/
@@ -489,6 +496,7 @@ COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors-popcan.xml /
 COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors.xml /vendor/etc/permissions/
 COPY --from=vulkan --chown=0:0 --chmod=644 / /vendor/lib64/hw/
 COPY --from=bluetooth --chown=0:0 --chmod=644 / /vendor/etc/permissions/
+COPY --chown=0:0 --chmod=644 build/permissions/android.hardware.telephony.gsm.xml /vendor/etc/permissions/
 COPY --from=camera --chown=0:0 / /vendor/
 COPY --from=gralloc --chown=0:0 / /vendor/
 COPY --from=hwcomposer --chown=0:0 / /vendor/
@@ -565,6 +573,14 @@ RUN --mount=type=bind,from=full,target=/full set -eux; \
     diff /caps.full /caps.pruned; \
     rm /caps.full /caps.pruned
 
+FROM ${DEBIAN_IMAGE} AS dexopt
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends unzip e2fsprogs && rm -rf /var/lib/apt/lists/*
+COPY --from=prune /rootfs/system /chroot/system
+COPY --from=redroid /system/framework /stock-fw
+COPY build/dexopt/dexopt.sh /
+RUN sh /dexopt.sh
+
 FROM sdk AS probe-build
 COPY apps/probe/ /w/app/
 COPY apps/build.sh /w/
@@ -591,6 +607,7 @@ RUN set -eu; mkdir /out; printf '%s\n' "$POPCAN_VERSION" | grep -qxE '[A-Za-z0-9
 
 FROM scratch
 COPY --from=prune /rootfs/ /
+COPY --from=dexopt --chown=0:0 /out/system/ /system/
 COPY --from=version --chown=0:0 --chmod=644 /out/version /system/etc/popcan/version
 ENTRYPOINT ["/popcan-init"]
 CMD ["qemu=1", "androidboot.hardware=redroid", "androidboot.redroid_gpu_mode=guest", "androidboot.use_memfd=true"]
