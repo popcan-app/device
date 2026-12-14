@@ -1,16 +1,16 @@
 #!/bin/sh
-# Downloads the Chromium and WebView APKs of chromium-builds release $V for
+# Downloads the Chromium and WebView APKs of popcan-app/browser release $V for
 # TARGETARCH into /out and checks the checksum, package, signer and native
 # libraries: chromium-<v>-<arch>.apk and webview-<v>-<arch>.apk.
 set -eu
 V=$CHROMIUM_VERSION
-REPO=${CHROMIUM_REPO:-holtdroid/chromium-builds}
+REPO=${CHROMIUM_REPO:-popcan-app/browser}
 case "$TARGETARCH" in
   amd64) arch=x86_64 abi=x86_64 cs=$CHROMIUM_SHA256_AMD64 ws=$WEBVIEW_SHA256_AMD64 ;;
   arm64) arch=arm64 abi=arm64-v8a cs=$CHROMIUM_SHA256_ARM64 ws=$WEBVIEW_SHA256_ARM64 ;;
   *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;;
 esac
-cert=${CHROMIUM_CERT:-32a2fc74d731105859e5a85df16d95f102d85b22099b8064c5d8915c61dad1e0}
+cert=${CHROMIUM_CERT:-4871ef537b081d9d6eae6aec353d7eac91df3a75c8485b3a3b6ffa49ce06c334}
 mkdir -p /out
 for spec in "chromium org.chromium.chrome $cs" "webview com.android.webview $ws"; do
   set -- $spec

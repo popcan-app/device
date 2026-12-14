@@ -346,13 +346,17 @@ final class Server {
             case "device.batteryReset":
                 return p -> DeviceControl.resetBattery(app);
             case "device.locale":
-                return DeviceControl::setLocale;
+                return p -> DeviceControl.setLocale(app, p);
             case "device.time":
                 return p -> DeviceControl.setTime(app, p);
             case "device.theme":
                 return p -> DeviceControl.setTheme(app, p);
             case "device.network":
                 return p -> DeviceControl.setNetwork(app, p);
+            case "device.sim":
+                return p -> DeviceControl.setSim(app, p);
+            case "device.gcm":
+                return p -> DeviceControl.setGcm(app, p);
             case "ui.tree":
                 return Ui::tree;
             case "ui.find":

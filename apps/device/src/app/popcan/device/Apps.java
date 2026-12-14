@@ -30,7 +30,7 @@ final class Apps {
     static final Set<String> HIDDEN = Set.of("com.android.settings", "com.android.contacts", "com.android.calendar");
     private static final ComponentName SETTINGS_LAUNCHER = new ComponentName("com.android.settings", "com.android.settings.Settings");
     private static final int ICON_PX = 192;
-    private static final int MAX_USER = 99;
+    static final int MAX_USER = 999;
 
     static void hideSettings(Context c) {
         try {

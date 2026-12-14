@@ -15,7 +15,7 @@ import org.json.JSONObject;
 final class DataHelper implements Closeable {
     private static final String SOCKET = "popcan.data";
     static final int MAX_LINE = 24 << 20;
-    private static final Set<String> CODES = Set.of("bad_params", "not_found", "rejected", "timeout", "invalid", "unsupported", "busy");
+    private static final Set<String> CODES = Set.of("bad_params", "not_found", "rejected", "timeout", "invalid", "unsupported", "busy", "conflict", "storage");
 
     final LocalSocket socket;
     final InputStream in;

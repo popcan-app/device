@@ -2,24 +2,188 @@ package app.popcan.device;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.util.Log;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class Profiles {
     static final String TYPE_CLONE = "android.os.usertype.profile.CLONE";
+    private static final String PREFS = "profiles";
+    private static final int DEFAULT_MAX_CLONES = 256;
+    private static final int DEFAULT_IDLE_TIMEOUT_SEC = 300;
+    private static final int MIN_IDLE_TIMEOUT_SEC = 10;
+    private static final int MAX_IDLE_TIMEOUT_SEC = 86400;
+    private static final long REAP_INTERVAL_MS = 15000;
     private static final int INSTALL_SUCCEEDED = 1;
     private static final int MAX_NAME = 64;
     private static final long START_TIMEOUT_MS = 15000;
+    private static final long STOP_TIMEOUT_MS = 5000;
+
+    private static Context appCtx;
+    private static Handler handler;
+    private static Thread mcsThread;
+    private static final long MCS_RECONNECT_MS = 2000;
+    private static int maxClones = DEFAULT_MAX_CLONES;
+    private static int idleTimeoutSec = DEFAULT_IDLE_TIMEOUT_SEC;
+    private static final Map<Integer, Long> lastUsedMs = new ConcurrentHashMap<>();
+    private static final Runnable reaper = Profiles::reapTick;
 
     private Profiles() {}
+
+    static synchronized void start(Context c) {
+        appCtx = c.getApplicationContext();
+        maxClones = defaultMaxClones();
+        idleTimeoutSec = DEFAULT_IDLE_TIMEOUT_SEC;
+        SharedPreferences sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (sp.contains("maxClones")) maxClones = clampClones(sp.getInt("maxClones", maxClones));
+        if (sp.contains("idleTimeoutSec")) idleTimeoutSec = clampIdle(sp.getInt("idleTimeoutSec", idleTimeoutSec));
+        if (handler == null) {
+            HandlerThread t = new HandlerThread("popcan-profiles");
+            t.start();
+            handler = new Handler(t.getLooper());
+        }
+        if (mcsThread == null) {
+            mcsThread = new Thread(Profiles::mcsLoop, "popcan-mcs-wake");
+            mcsThread.setDaemon(true);
+            mcsThread.start();
+        }
+        scheduleReaper();
+    }
+
+    private static void mcsLoop() {
+        while (true) {
+            try (DataHelper h = DataHelper.open(new JSONObject().put("op", "mcs_events"), 0)) {
+                while (true) {
+                    JSONObject ev = h.next();
+                    int u = ev.optInt("user", 0);
+                    if (u > 0) wakeFromMcs(u);
+                }
+            } catch (Exception e) {
+                SystemClock.sleep(MCS_RECONNECT_MS);
+            }
+        }
+    }
+
+    private static void wakeFromMcs(int userId) {
+        try {
+            synchronized (Profiles.class) {
+                if (appCtx == null) return;
+                UserManager um = appCtx.getSystemService(UserManager.class);
+                if (findUser(um, userId) == null) return;
+                startUser(um, userId);
+                touch(userId);
+            }
+        } catch (Exception e) {
+            Log.w(App.TAG, "mcs wake user " + userId + ": " + e);
+        }
+    }
+
+    private static void setMcsStandby(int userId, boolean watch) {
+        Handler h;
+        Context c;
+        synchronized (Profiles.class) {
+            if (userId <= 0 || handler == null || appCtx == null) return;
+            h = handler;
+            c = appCtx;
+        }
+        h.post(() -> {
+            try {
+                if (watch && !"real".equals(DeviceControl.gcmMode(c))) return;
+                DataHelper.call(new JSONObject().put("op", "mcs_standby").put("user", userId).put("watch", watch), 5000);
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    static synchronized void onGcmModeChanged(Context c, String mode) throws Exception {
+        UserManager um = c.getSystemService(UserManager.class);
+        boolean real = "real".equals(mode);
+        for (Object u : users(um)) {
+            int id = userId(u);
+            if (id <= 0 || !TYPE_CLONE.equals(userType(u))) continue;
+            if (!real) {
+                setMcsStandby(id, false);
+            } else if (!isRunning(um, of(id))) {
+                setMcsStandby(id, true);
+            }
+        }
+    }
+
+    private static int defaultMaxClones() {
+        try {
+            int n = (Integer) Class.forName("android.os.SystemProperties")
+                    .getMethod("getInt", String.class, int.class)
+                    .invoke(null, "ro.popcan.max_clones", DEFAULT_MAX_CLONES);
+            return clampClones(n);
+        } catch (Throwable ignored) {
+            return DEFAULT_MAX_CLONES;
+        }
+    }
+
+    private static int clampClones(int n) {
+        return Math.max(1, Math.min(Apps.MAX_USER, n));
+    }
+
+    private static int clampIdle(int s) {
+        if (s <= 0) return 0;
+        return Math.max(MIN_IDLE_TIMEOUT_SEC, Math.min(MAX_IDLE_TIMEOUT_SEC, s));
+    }
+
+    private static void scheduleReaper() {
+        if (handler == null) return;
+        handler.removeCallbacks(reaper);
+        if (idleTimeoutSec > 0) handler.postDelayed(reaper, REAP_INTERVAL_MS);
+    }
+
+    static void touch(int userId) {
+        if (userId > 0) lastUsedMs.put(userId, SystemClock.elapsedRealtime());
+    }
+
+    private static void reapTick() {
+        try {
+            reapIdle();
+        } catch (Throwable t) {
+            Log.w(App.TAG, "profiles reap: " + t);
+        } finally {
+            synchronized (Profiles.class) {
+                scheduleReaper();
+            }
+        }
+    }
+
+    private static synchronized void reapIdle() throws Exception {
+        if (appCtx == null || idleTimeoutSec <= 0) return;
+        UserManager um = appCtx.getSystemService(UserManager.class);
+        Set<Integer> active = activeTaskUsers(appCtx);
+        long now = SystemClock.elapsedRealtime();
+        long ttlMs = idleTimeoutSec * 1000L;
+        for (Object u : users(um)) {
+            int id = userId(u);
+            if (id <= 0 || !TYPE_CLONE.equals(userType(u))) continue;
+            if (active.contains(id) || !isRunning(um, of(id))) continue;
+            Long seen = lastUsedMs.get(id);
+            if (seen == null) {
+                lastUsedMs.put(id, now);
+                continue;
+            }
+            if (now - seen >= ttlMs) stopUser(um, id);
+        }
+    }
 
     static synchronized JSONObject list(Context c) throws Exception {
         UserManager um = c.getSystemService(UserManager.class);
@@ -35,10 +199,11 @@ final class Profiles {
         UserManager um = c.getSystemService(UserManager.class);
         if (p.has("user")) {
             int userId = Apps.user(p);
-            if (userId <= 0) throw new Server.Failure("bad_params", "user must be 1 to 99");
+            if (userId <= 0) throw new Server.Failure("bad_params", "user must be 1 to " + Apps.MAX_USER);
             Object existing = findUser(um, userId);
             if (existing == null) throw new Server.Failure("not_found", "no profile user " + userId);
             startUser(um, userId);
+            touch(userId);
             return toJson(um, existing).put("created", false);
         }
         String name = null;
@@ -54,16 +219,23 @@ final class Profiles {
                     int id = userId(u);
                     if (id > 0 && TYPE_CLONE.equals(userType(u)) && name.equals(userName(u))) {
                         startUser(um, id);
+                        touch(id);
                         return toJson(um, u).put("created", false);
                     }
                 }
             }
         }
-        if (name == null) {
-            int maxId = 0;
-            for (Object u : users(um)) maxId = Math.max(maxId, userId(u));
-            name = "clone-" + (maxId + 1);
+        int clones = 0;
+        int maxId = 0;
+        for (Object u : users(um)) {
+            int id = userId(u);
+            maxId = Math.max(maxId, id);
+            if (id > 0 && TYPE_CLONE.equals(userType(u))) clones++;
         }
+        if (clones >= maxClones) {
+            throw new Server.Failure("rejected", "at most " + maxClones + " clone profiles");
+        }
+        if (name == null) name = "clone-" + (maxId + 1);
         Object created;
         try {
             created = UserManager.class.getMethod("createProfileForUserEvenWhenDisallowed",
@@ -77,6 +249,8 @@ final class Profiles {
         }
         int id = userId(created);
         startUser(um, id);
+        Signatures.reconcileUser(id);
+        touch(id);
         return toJson(um, created).put("created", true);
     }
 
@@ -86,6 +260,7 @@ final class Profiles {
         try {
             if (findUser(um, userId) == null) throw new Server.Failure("not_found", "no profile user " + userId);
             startUser(um, userId);
+            touch(userId);
         } catch (Server.Failure f) {
             throw f;
         } catch (Exception e) {
@@ -101,15 +276,83 @@ final class Profiles {
         if (findUser(um, userId) == null) throw new Server.Failure("not_found", "no profile user " + userId);
         boolean ok = (Boolean) UserManager.class.getMethod("removeUser", int.class).invoke(um, userId);
         if (!ok) throw new Server.Failure("rejected", "cannot remove user " + userId);
+        lastUsedMs.remove(userId);
         Network.packagesChanged();
+        setMcsStandby(userId, false);
         return new JSONObject().put("user", userId).put("removed", true);
+    }
+
+    static synchronized JSONObject stop(Context c, JSONObject p) throws Exception {
+        UserManager um = c.getSystemService(UserManager.class);
+        JSONArray stopped = new JSONArray();
+        if (p.has("user")) {
+            int userId = Apps.user(p);
+            if (userId <= 0) throw new Server.Failure("bad_params", "user must be 1 to " + Apps.MAX_USER);
+            if (findUser(um, userId) == null) throw new Server.Failure("not_found", "no profile user " + userId);
+            if (isRunning(um, of(userId))) {
+                stopUser(um, userId);
+                stopped.put(userId);
+            }
+            return new JSONObject().put("user", userId).put("stopped", true).put("stoppedUsers", stopped);
+        }
+        if (p.optBoolean("idle", false)) {
+            Set<Integer> active = activeTaskUsers(c);
+            for (Object u : users(um)) {
+                int id = userId(u);
+                if (id <= 0 || !TYPE_CLONE.equals(userType(u)) || active.contains(id)) continue;
+                if (isRunning(um, of(id))) {
+                    stopUser(um, id);
+                    stopped.put(id);
+                }
+            }
+            return new JSONObject().put("stopped", true).put("stoppedUsers", stopped);
+        }
+        throw new Server.Failure("bad_params", "pass user or idle:true");
+    }
+
+    static synchronized JSONObject policy(Context c, JSONObject p) throws Exception {
+        SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = sp.edit();
+        if (p.has("maxClones")) {
+            if (!(p.opt("maxClones") instanceof Number)) throw new Server.Failure("bad_params", "maxClones must be an integer");
+            int n = p.getInt("maxClones");
+            if (n < 1 || n > Apps.MAX_USER) throw new Server.Failure("bad_params", "maxClones must be 1 to " + Apps.MAX_USER);
+            maxClones = n;
+            ed.putInt("maxClones", n);
+        }
+        if (p.has("idleTimeoutSec")) {
+            if (!(p.opt("idleTimeoutSec") instanceof Number)) throw new Server.Failure("bad_params", "idleTimeoutSec must be an integer");
+            int s = p.getInt("idleTimeoutSec");
+            if (s != 0 && (s < MIN_IDLE_TIMEOUT_SEC || s > MAX_IDLE_TIMEOUT_SEC)) {
+                throw new Server.Failure("bad_params", "idleTimeoutSec must be 0 or " + MIN_IDLE_TIMEOUT_SEC + " to " + MAX_IDLE_TIMEOUT_SEC);
+            }
+            idleTimeoutSec = s;
+            ed.putInt("idleTimeoutSec", s);
+        }
+        ed.commit();
+        scheduleReaper();
+        UserManager um = c.getSystemService(UserManager.class);
+        int active = 0;
+        int total = 0;
+        for (Object u : users(um)) {
+            int id = userId(u);
+            if (id > 0 && TYPE_CLONE.equals(userType(u))) {
+                total++;
+                if (isRunning(um, of(id))) active++;
+            }
+        }
+        return new JSONObject()
+                .put("maxClones", maxClones)
+                .put("idleTimeoutSec", idleTimeoutSec)
+                .put("activeClones", active)
+                .put("totalClones", total);
     }
 
     static JSONObject install(Context c, JSONObject p) throws Exception {
         String pkg = Limits.id(p, "package");
         if (!p.has("user")) throw new Server.Failure("bad_params", "user is required");
         int userId = Apps.user(p);
-        if (userId <= 0) throw new Server.Failure("bad_params", "user must be 1 to 99");
+        if (userId <= 0) throw new Server.Failure("bad_params", "user must be 1 to " + Apps.MAX_USER);
         try {
             Apps.packageUid(c, pkg, 0);
         } catch (PackageManager.NameNotFoundException e) {
@@ -127,6 +370,7 @@ final class Profiles {
             throw new Server.Failure("rejected", "installExistingPackageAsUser " + pkg + " status " + status);
         }
         PermissionPolicy.reconcileUser(pkg, userId);
+        Signatures.reconcileUser(userId);
         Network.packagesChanged();
         return new JSONObject().put("package", pkg).put("user", userId);
     }
@@ -144,6 +388,33 @@ final class Profiles {
         return ids;
     }
 
+    static List<Integer> cloneUsers(Context c) {
+        List<Integer> ids = new ArrayList<>();
+        try {
+            for (Object u : users(c.getSystemService(UserManager.class))) {
+                int id = userId(u);
+                if (id > 0 && TYPE_CLONE.equals(userType(u))) ids.add(id);
+            }
+        } catch (Exception ignored) {
+        }
+        return ids;
+    }
+
+    private static Set<Integer> activeTaskUsers(Context c) {
+        Set<Integer> out = new HashSet<>();
+        try {
+            for (ActivityManager.RunningTaskInfo t : c.getSystemService(ActivityManager.class).getRunningTasks(256)) {
+                int u = Browser.user(t);
+                if (u > 0) {
+                    out.add(u);
+                    touch(u);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
     private static List<?> users(UserManager um) throws Exception {
         Object res = UserManager.class.getMethod("getUsers").invoke(um);
         return res instanceof List<?> ? (List<?>) res : List.of();
@@ -157,8 +428,12 @@ final class Profiles {
     }
 
     private static void startUser(UserManager um, int userId) throws Exception {
+        setMcsStandby(userId, false);
         UserHandle handle = of(userId);
-        if (isRunning(um, handle) && isUnlocked(um, handle)) return;
+        if (isRunning(um, handle) && isUnlocked(um, handle)) {
+            Signatures.reconcileUser(userId);
+            return;
+        }
         Object am = ActivityManager.class.getMethod("getService").invoke(null);
         boolean started;
         try {
@@ -175,10 +450,43 @@ final class Profiles {
         }
         long deadline = SystemClock.uptimeMillis() + START_TIMEOUT_MS;
         while (SystemClock.uptimeMillis() < deadline) {
-            if (isRunning(um, handle) && isUnlocked(um, handle)) return;
+            if (isRunning(um, handle) && isUnlocked(um, handle)) {
+                Signatures.reconcileUser(userId);
+                return;
+            }
             SystemClock.sleep(50);
         }
         throw new Server.Failure("timeout", "profile user " + userId + " did not unlock");
+    }
+
+    private static void stopUser(UserManager um, int userId) throws Exception {
+        UserHandle handle = of(userId);
+        if (!isRunning(um, handle)) {
+            setMcsStandby(userId, true);
+            return;
+        }
+        Object am = ActivityManager.class.getMethod("getService").invoke(null);
+        boolean stopped = false;
+        try {
+            stopped = (Boolean) am.getClass().getMethod("stopProfile", int.class).invoke(am, userId);
+        } catch (InvocationTargetException e) {
+            if (!(e.getCause() instanceof IllegalArgumentException)) throw e;
+        }
+        if (!stopped && isRunning(um, handle)) {
+            try {
+                Class<?> cb = Class.forName("android.app.IStopUserCallback");
+                am.getClass().getMethod("stopUser", int.class, boolean.class, cb).invoke(am, userId, true, null);
+            } catch (Throwable ignored) {
+            }
+        }
+        long deadline = SystemClock.uptimeMillis() + STOP_TIMEOUT_MS;
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (!isRunning(um, handle)) {
+                setMcsStandby(userId, true);
+                return;
+            }
+            SystemClock.sleep(50);
+        }
     }
 
     private static boolean isRunning(UserManager um, UserHandle handle) throws Exception {

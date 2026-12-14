@@ -14,10 +14,11 @@ const (
 	firstAppUID     = 10000
 	lastAppUID      = 19999
 	perUserRange    = 100000
-	maxUser         = 99
+	maxUser         = 999
 	cacheGIDOffset  = 10000
 	extDataRW       = 1078
 	extObbRW        = 1079
+	mediaRW         = 1023
 	everybody       = 9997
 )
 
@@ -37,10 +38,17 @@ func (a app) forUser(u int) app {
 
 func (a app) cacheGID() int { return a.UID + cacheGIDOffset }
 
-func workerGroups(a app, op string, parts []string) []uint32 {
+func workerGroups(a app, op string, parts []string, part string) []uint32 {
 	g := []uint32{uint32(a.cacheGID())}
-	if (op == "export" || op == "import") && (slices.Contains(parts, "external") || slices.Contains(parts, "obb")) {
-		g = append(g, extDataRW, extObbRW, everybody)
+	switch op {
+	case "export", "import", "clone_import":
+		if slices.Contains(parts, "external") || slices.Contains(parts, "obb") {
+			g = append(g, mediaRW, extDataRW, extObbRW, everybody)
+		}
+	case "list", "stat", "mkdir", "move", "delete", "read", "write":
+		if part == "external" || part == "obb" {
+			g = append(g, mediaRW, extDataRW, extObbRW, everybody)
+		}
 	}
 	return g
 }

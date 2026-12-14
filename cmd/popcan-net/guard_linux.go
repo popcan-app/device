@@ -326,8 +326,18 @@ func applyGuardTable(g Guard) error {
 	c.AddTable(t)
 	sets := map[string]*nftables.Set{}
 	add := func(s *nftables.Set, els []nftables.SetElement) error {
-		if err := c.AddSet(s, els); err != nil {
+		const chunk = 400
+		first := els
+		if len(first) > chunk {
+			first = els[:chunk]
+		}
+		if err := c.AddSet(s, first); err != nil {
 			return fmt.Errorf("set %s: %w", s.Name, err)
+		}
+		for i := chunk; i < len(els); i += chunk {
+			if err := c.SetAddElements(s, els[i:min(i+chunk, len(els))]); err != nil {
+				return fmt.Errorf("set %s: %w", s.Name, err)
+			}
 		}
 		sets[s.Name] = s
 		return nil

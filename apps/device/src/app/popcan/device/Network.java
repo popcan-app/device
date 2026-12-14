@@ -54,7 +54,7 @@ final class Network {
     private static final int FIRST_APP_UID = 10000;
     private static final int LAST_APP_UID = 19999;
     private static final int PER_USER_RANGE = 100000;
-    private static final int MAX_USER = 99;
+    private static final int MAX_USER = Apps.MAX_USER;
     private static final int SDK_SANDBOX_OFFSET = 10000;
     private static final int MAX_ROUTES = 16;
     private static final int MAX_MITM_PORTS = 16;

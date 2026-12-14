@@ -418,7 +418,7 @@ func TestKernelOtherUsers(t *testing.T) {
 			}
 		}
 	}
-	others := []uint32{1010123, 1020123, 1099001, 9910123, 10000123}
+	others := []uint32{1010123, 1020123, 1099001, 25610123, 99910123, 100000123}
 	apply(`"uids":{"10123":{"mitm":true}}`)
 	for _, uid := range others {
 		reach(uid, true)

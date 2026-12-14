@@ -1,7 +1,7 @@
 package com.android.server.pm;
 
 public final class PopcanProfiles {
-    private static final int MAX_CLONES = 16;
+    private static final int MAX_CLONES = 999;
 
     private PopcanProfiles() {}
 

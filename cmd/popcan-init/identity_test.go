@@ -76,6 +76,7 @@ func TestIdentityProps(t *testing.T) {
 		"ro.popcan.device_name=Pixel 8a",
 		"ro.product.board=akita",
 		"bluetooth.device.default_name=Pixel 8a",
+		"ro.popcan.max_clones=256",
 	}
 	for _, w := range want {
 		if !slices.Contains(props, w) {

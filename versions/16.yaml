@@ -12,15 +12,15 @@ system-image:
     amd64: b1bb0769d0bed7698e61f203d7dc9bf6e7c37cd01a39d0d8788a11186bc78160
     arm64: fb47d861d6f87230ee0fe70f610d579935ca77f41a0eefbf391595d3dc4b5ee2
 
-# Chromium and its WebView from github.com/holtdroid/chromium-builds.
+# Chromium and its WebView from github.com/popcan-app/browser.
 chromium:
-  version: 159.0.8154.58
+  version: 160.0.8195.35
   sha256:
-    amd64: 0fb156b792e67e71e88291097603f8310196fdf7f32a3356807eedf7bd979e32
-    arm64: 3c96e9f059866964355010c31851fab65958af3f712b33f65415fcdcd8a2fc54
+    amd64: 6c48d3858ae27e691dcd10771bdc905ea99b4ba63478b9a7b8d3cbaaef5621bd
+    arm64: ddc897c8aee299d91fd2256808962e994a49da88f456aeee8bf19f8b99fbe952
   webview-sha256:
-    amd64: 3af8ad5254c05a5d49cc2f8677a89401ab0fb410dfa48362050bad30f87bb784
-    arm64: a3c6fd75f1829d45682e4cd9a27e4debf6f0f9625e62228d84af748f2d3efb10
+    amd64: d34066d8d0b4ae116cc105088c7098d0d3e8df1664931b47a4fa00f109f0fb25
+    arm64: e9b29742a0d497260df972521ea0769eb195b6b6c8f242ac3284793d2b6408fc
 
 # Vulkan drivers built from source with GPU=mesa (amd64 only).
 mesa:

@@ -378,6 +378,7 @@ const (
 	PartUserDE   = "user_de"
 	PartExternal = "external"
 	PartObb      = "obb"
+	PartKeystore = "keystore"
 )
 
 type AppDataExport struct {
@@ -423,6 +424,87 @@ func ImportAppData(ctx context.Context, d Dialer, req AppDataImport, tar io.Read
 		return AppDataImported{}, s.copyErr(ctx, err)
 	}
 	var r AppDataImported
+	err = s.readReply(ctx, &r)
+	return r, err
+}
+
+type AppFileRead struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Part    string `json:"part,omitempty"`
+	Path    string `json:"path"`
+	Offset  int64  `json:"offset,omitempty"`
+	Size    *int64 `json:"size,omitempty"`
+}
+
+type AppFileReadHeader struct {
+	Part   string `json:"part"`
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Total  int64  `json:"total"`
+	Offset int64  `json:"offset"`
+}
+
+type AppFileReader struct {
+	Header AppFileReadHeader
+	r      io.Reader
+	s      *sideConn
+}
+
+func (f *AppFileReader) Read(p []byte) (int, error) { return f.r.Read(p) }
+
+func (f *AppFileReader) Close() error { return f.s.Close() }
+
+func ReadAppFile(ctx context.Context, d Dialer, req AppFileRead) (*AppFileReader, error) {
+	var h AppFileReadHeader
+	s, err := openSide(ctx, d, SocketAppData, struct {
+		Op string `json:"op"`
+		AppFileRead
+	}{"read", req}, &h)
+	if err != nil {
+		return nil, err
+	}
+	if h.Size < 0 {
+		_ = s.Close()
+		return nil, ErrProtocol
+	}
+	return &AppFileReader{Header: h, r: &exactReader{r: s, n: h.Size}, s: s}, nil
+}
+
+type AppFileWrite struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Part    string `json:"part,omitempty"`
+	Path    string `json:"path"`
+	Size    int64  `json:"size"`
+	Offset  *int64 `json:"offset,omitempty"`
+	Mkdirs  *bool  `json:"mkdirs,omitempty"`
+}
+
+type AppFileWritten struct {
+	Part   string `json:"part"`
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Total  int64  `json:"total"`
+	SHA256 string `json:"sha256"`
+}
+
+func WriteAppFile(ctx context.Context, d Dialer, req AppFileWrite, body io.Reader) (AppFileWritten, error) {
+	if req.Size < 0 {
+		return AppFileWritten{}, ErrInvalid
+	}
+	s, err := openSide(ctx, d, SocketAppData, struct {
+		Op string `json:"op"`
+		AppFileWrite
+	}{"write", req}, nil)
+	if err != nil {
+		return AppFileWritten{}, err
+	}
+	defer s.Close()
+	if _, err := io.CopyN(s.Conn, body, req.Size); err != nil {
+		return AppFileWritten{}, s.copyErr(ctx, err)
+	}
+	var r AppFileWritten
 	err = s.readReply(ctx, &r)
 	return r, err
 }
@@ -508,6 +590,14 @@ func (c *Client) ExportAppData(ctx context.Context, req AppDataExport) (io.ReadC
 
 func (c *Client) ImportAppData(ctx context.Context, req AppDataImport, tar io.Reader) (AppDataImported, error) {
 	return ImportAppData(ctx, c.d, req, tar)
+}
+
+func (c *Client) ReadAppFile(ctx context.Context, req AppFileRead) (*AppFileReader, error) {
+	return ReadAppFile(ctx, c.d, req)
+}
+
+func (c *Client) WriteAppFile(ctx context.Context, req AppFileWrite, body io.Reader) (AppFileWritten, error) {
+	return WriteAppFile(ctx, c.d, req, body)
 }
 
 func (c *Client) OpenCameraFeed(ctx context.Context, req CameraFeed) (*CameraFeedWriter, error) {

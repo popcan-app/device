@@ -33,14 +33,25 @@ func TestRejects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest := "@sha256:7b1e389bd15f37af3bcd06138f5b2ffa7cfba4332bd5ef54c53e99c2f160a15b"
+	parsed, err := parse(good)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, edit := range map[string]func(string) string{
-		"unknown field":  func(s string) string { return s + "\nextra: 1\n" },
-		"unpinned image": func(s string) string { return strings.Replace(s, digest, "", 1) },
-		"short checksum": func(s string) string { return strings.Replace(s, "0fb156b792e67e71", "0fb1", 1) },
-		"missing arch":   func(s string) string { return strings.Replace(s, "    arm64: 3c96", "    #arm64: 3c96", 1) },
-		"bad version":    func(s string) string { return strings.Replace(s, "version: 159.0.8154.58", "version: 159 0", 1) },
-		"two documents":  func(s string) string { return s + "\n---\nredroid: {}\n" },
+		"unknown field": func(s string) string { return s + "\nextra: 1\n" },
+		"unpinned image": func(s string) string {
+			return strings.SplitAfter(s, "@sha256:")[0] + "short\n" + strings.SplitN(s, "\n", 7)[6]
+		},
+		"short checksum": func(s string) string {
+			return strings.Replace(s, parsed.Chromium.SHA256.AMD64, parsed.Chromium.SHA256.AMD64[:8], 1)
+		},
+		"missing arch": func(s string) string {
+			return strings.Replace(s, "    arm64: "+parsed.Chromium.SHA256.ARM64, "    #arm64: "+parsed.Chromium.SHA256.ARM64, 1)
+		},
+		"bad version": func(s string) string {
+			return strings.Replace(s, "version: "+parsed.Chromium.Version, "version: 159 0", 1)
+		},
+		"two documents": func(s string) string { return s + "\n---\nredroid: {}\n" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, err := parse([]byte(edit(string(good))))

@@ -20,6 +20,8 @@ func TestValidateValue(t *testing.T) {
 		{"colour", "red", "unknown setting POPCAN_COLOUR"},
 		{"model", strings.Repeat("x", MaxValue+1), "longer than"},
 		{"serial", "", ""},
+		{"max_clones", "256", ""},
+		{"max_clones", "1000", "1 to 999"},
 	}
 	for _, tt := range tests {
 		err := ValidateValue(tt.key, tt.value)

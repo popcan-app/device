@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -41,6 +42,7 @@ var Settings = []Setting{
 	{"wifi_mac", ""},
 	{"bt_mac", ""},
 	{"wifi_ssid", "FizzBuzz"},
+	{"max_clones", "256"},
 }
 
 var (
@@ -118,6 +120,12 @@ func ValidateValue(key, value string) error {
 	}
 	if slices.Contains(codenameKeys, key) && !ValidCodename(value) {
 		return fmt.Errorf("%s may only contain letters, digits, '.', '_' and '-'", key)
+	}
+	if key == "max_clones" {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > 999 {
+			return fmt.Errorf("%s must be 1 to 999", key)
+		}
 	}
 	return nil
 }

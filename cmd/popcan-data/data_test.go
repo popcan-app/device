@@ -17,8 +17,10 @@ func testLayout(t *testing.T) layout {
 	d := t.TempDir()
 	l := layout{Data: d + "/data", DE: d + "/de", External: d + "/ext", Obb: d + "/obb"}
 	for _, p := range allParts {
-		if err := os.MkdirAll(l.root(p, "com.example.app"), 0o700); err != nil {
-			t.Fatal(err)
+		if r := l.root(p, "com.example.app"); r != "" {
+			if err := os.MkdirAll(r, 0o700); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	return l
@@ -48,14 +50,14 @@ func TestExportImportRoundTrip(t *testing.T) {
 	}
 	write(t, dst.root("data", pkg)+"/stale", "old")
 	var buf bytes.Buffer
-	st, err := exportTar(&buf, src, pkg, []string{"data", "user_de"}, false)
+	st, err := exportTar(&buf, src, pkg, []string{"data", "user_de"}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if st.Bytes != 6+70000+2 {
 		t.Fatalf("exported %d bytes", st.Bytes)
 	}
-	if _, err := importTar(bytes.NewReader(buf.Bytes()), dst, pkg, []string{"data", "user_de"}, testOwner()); err != nil {
+	if _, _, err := importTar(bytes.NewReader(buf.Bytes()), dst, pkg, []string{"data", "user_de"}, testOwner()); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(dst.root("data", pkg) + "/files/deep/b.bin")
@@ -113,7 +115,7 @@ func TestImportRefusesEscapes(t *testing.T) {
 	for name, hs := range cases {
 		t.Run(name, func(t *testing.T) {
 			l := testLayout(t)
-			_, err := importTar(bytes.NewReader(tarOf(t, hs...)), l, pkg, []string{"data", "user_de"}, testOwner())
+			_, _, err := importTar(bytes.NewReader(tarOf(t, hs...)), l, pkg, []string{"data", "user_de"}, testOwner())
 			if err == nil {
 				t.Fatal("accepted")
 			}
@@ -133,7 +135,7 @@ func TestImportReplacesSymlinkFile(t *testing.T) {
 		{Name: "data/f", Typeflag: tar.TypeSymlink, Linkname: outside, Mode: 0o777},
 		{Name: "data/f", Typeflag: tar.TypeReg, Size: 3, Mode: 0o600},
 	}
-	if _, err := importTar(bytes.NewReader(tarOf(t, hs...)), l, pkg, []string{"data"}, testOwner()); err != nil {
+	if _, _, err := importTar(bytes.NewReader(tarOf(t, hs...)), l, pkg, []string{"data"}, testOwner()); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(outside); string(b) != "keep" {
@@ -148,7 +150,7 @@ func TestExportDoesNotFollowSymlinks(t *testing.T) {
 	write(t, secret+"/s", "secret")
 	os.Symlink(secret, l.root("data", pkg)+"/out")
 	var buf bytes.Buffer
-	if _, err := exportTar(&buf, l, pkg, []string{"data"}, true); err != nil {
+	if _, err := exportTar(&buf, l, pkg, []string{"data"}, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(buf.Bytes(), []byte("secret")) {
@@ -271,18 +273,22 @@ func TestDecodeRequest(t *testing.T) {
 		`{"op":"image","package":"com.example.app","path":"data/cache/../shared_prefs/a.xml"}`,
 		`{"op":"image","package":"com.example.app","path":"data/cache/a","offset":9000}`,
 		`{"op":"images","package":"app.popcan.device"}`,
-		`{"op":"export","package":"com.example.app","user":100}`,
+		`{"op":"export","package":"com.example.app","user":1000}`,
 		`{"op":"clone","package":"com.example.app","user":0,"toUser":0}`,
 		`{"op":"clone","package":"com.example.app","user":2,"toUser":2}`,
+		`{"op":"list","package":"com.example.app","part":"keystore"}`,
+		`{"op":"stat","package":"com.example.app"}`,
+		`{"op":"move","package":"com.example.app","from":"/a"}`,
+		`{"op":"write","package":"com.example.app","path":"/a"}`,
 		`nope`,
 	} {
 		if _, f := decodeRequest([]byte(bad)); f == nil {
 			t.Errorf("accepted %s", bad)
 		}
 	}
-	r, f := decodeRequest([]byte(`{"op":"export","package":"com.example.app","parts":["obb","data"]}`))
-	if f != nil || !slices.Equal(r.Parts, []string{"data", "obb"}) {
-		t.Fatal(r.Parts, f)
+	r, f := decodeRequest([]byte(`{"op":"export","package":"com.example.app","user":256,"parts":["obb","data"]}`))
+	if f != nil || r.User != 256 || !slices.Equal(r.Parts, []string{"data", "obb"}) {
+		t.Fatal(r.User, r.Parts, f)
 	}
 	r, f = decodeRequest([]byte(`{"op":"image","package":"com.example.app","path":"data/cache/img/a.0","offset":12}`))
 	if f != nil || r.Path != "data/cache/img/a.0" || r.Offset != 12 {
@@ -293,7 +299,7 @@ func TestDecodeRequest(t *testing.T) {
 		t.Fatal(r.logQuery, f)
 	}
 	r, f = decodeRequest([]byte(`{"op":"clone","package":"com.example.app","user":0,"toUser":10}`))
-	if f != nil || r.User != 0 || r.ToUser != 10 || !slices.Equal(r.Parts, []string{"data", "user_de"}) {
+	if f != nil || r.User != 0 || r.ToUser != 10 || !slices.Equal(r.Parts, []string{"data", "user_de", "keystore"}) {
 		t.Fatal(r, f)
 	}
 }
@@ -361,18 +367,23 @@ func TestWorkerGroups(t *testing.T) {
 	for _, tt := range []struct {
 		op    string
 		parts []string
+		part  string
 		want  []uint32
 	}{
-		{"query", nil, []uint32{20075}},
-		{"databases", nil, []uint32{20075}},
-		{"images", nil, []uint32{20075}},
-		{"image", nil, []uint32{20075}},
-		{"export", []string{"data", "user_de"}, []uint32{20075}},
-		{"import", []string{"data", "external"}, []uint32{20075, extDataRW, extObbRW, everybody}},
-		{"export", []string{"obb"}, []uint32{20075, extDataRW, extObbRW, everybody}},
+		{"query", nil, "", []uint32{20075}},
+		{"databases", nil, "", []uint32{20075}},
+		{"images", nil, "", []uint32{20075}},
+		{"image", nil, "", []uint32{20075}},
+		{"export", []string{"data", "user_de"}, "", []uint32{20075}},
+		{"import", []string{"data", "external"}, "", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
+		{"clone_import", []string{"obb"}, "", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
+		{"export", []string{"obb"}, "", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
+		{"list", nil, "data", []uint32{20075}},
+		{"write", nil, "external", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
+		{"read", nil, "obb", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
 	} {
-		if got := workerGroups(a, tt.op, tt.parts); !slices.Equal(got, tt.want) {
-			t.Errorf("%s %v: %v, want %v", tt.op, tt.parts, got, tt.want)
+		if got := workerGroups(a, tt.op, tt.parts, tt.part); !slices.Equal(got, tt.want) {
+			t.Errorf("%s %v %q: %v, want %v", tt.op, tt.parts, tt.part, got, tt.want)
 		}
 	}
 }

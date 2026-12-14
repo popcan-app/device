@@ -131,6 +131,31 @@ final class Signatures {
         }
     }
 
+    static synchronized void reconcileUser(int userId) {
+        if (ctx == null || userId <= 0) return;
+        try {
+            boolean enabled = flag().exists();
+            TreeSet<String> chosen = chosen();
+            UserHandle handle = Profiles.of(userId);
+            List<?> pkgs = (List<?>) PackageManager.class.getMethod("getInstalledPackagesAsUser", int.class, int.class)
+                    .invoke(ctx.getPackageManager(), PackageManager.GET_PERMISSIONS | PackageManager.GET_META_DATA, userId);
+            if (pkgs == null) return;
+            for (Object item : pkgs) {
+                PackageInfo pi = (PackageInfo) item;
+                if (pi == null || pi.packageName.equals(ctx.getPackageName()) || !requested(pi)) continue;
+                boolean want = enabled && chosen.contains(pi.packageName) && declared(pi);
+                String method = want ? "grantRuntimePermission" : "revokeRuntimePermission";
+                try {
+                    PackageManager.class.getMethod(method, String.class, String.class, UserHandle.class)
+                            .invoke(ctx.getPackageManager(), pi.packageName, PERMISSION, handle);
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception e) {
+            Log.w(App.TAG, "signatures user " + userId + ": " + e);
+        }
+    }
+
     private static synchronized void reconcileAll() {
         try {
             boolean enabled = flag().exists();
@@ -200,9 +225,17 @@ final class Signatures {
 
     private static void permission(String method, String pkg) {
         try {
-            PackageManager.class.getMethod(method, String.class, String.class, UserHandle.class).invoke(ctx.getPackageManager(), pkg, PERMISSION, Process.myUserHandle());
+            PackageManager.class.getMethod(method, String.class, String.class, UserHandle.class)
+                    .invoke(ctx.getPackageManager(), pkg, PERMISSION, Process.myUserHandle());
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w(App.TAG, "signatures: " + method + " " + pkg + ": " + e);
+        }
+        for (int u : Profiles.cloneUsers(ctx)) {
+            try {
+                PackageManager.class.getMethod(method, String.class, String.class, UserHandle.class)
+                        .invoke(ctx.getPackageManager(), pkg, PERMISSION, Profiles.of(u));
+            } catch (Exception ignored) {
+            }
         }
     }
 

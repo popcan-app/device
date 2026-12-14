@@ -71,6 +71,9 @@ func identityProps(vals map[string]string, release, buildID string) []string {
 	add("ro.popcan.device_name", vals["device_name"])
 	add("bluetooth.device.default_name", vals["device_name"])
 	add("ro.popcan.wifi_ssid", vals["wifi_ssid"])
+	if vals["max_clones"] != "" {
+		add("ro.popcan.max_clones", vals["max_clones"])
+	}
 	if vals["wifi_mac"] != "" {
 		add("ro.popcan.wifi_mac", vals["wifi_mac"])
 	}

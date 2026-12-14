@@ -186,10 +186,107 @@ func (a API) AppdataImage(ctx context.Context, p AppImageRef) (AppImageData, err
 	return callWait[AppImageData](ctx, a, "appdata.image", p, 20000)
 }
 
+type AppFileList struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Part    string `json:"part,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Offset  int    `json:"offset,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+}
+
+type AppFileListing struct {
+	Package string      `json:"package"`
+	User    int         `json:"user,omitempty"`
+	Part    string      `json:"part"`
+	Path    string      `json:"path"`
+	Entries []FileEntry `json:"entries"`
+	Total   int         `json:"total"`
+}
+
+type AppFilePath struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Part    string `json:"part,omitempty"`
+	Path    string `json:"path"`
+}
+
+type AppFileStat struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Part    string `json:"part"`
+	Path    string `json:"path"`
+	Type    string `json:"type"`
+	Size    int64  `json:"size"`
+	Mtime   int64  `json:"mtime"`
+}
+
+type AppFileMkdir struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Part    string `json:"part"`
+	Path    string `json:"path"`
+	Created bool   `json:"created"`
+}
+
+type AppFileMove struct {
+	Package   string `json:"package"`
+	User      int    `json:"user,omitempty"`
+	Part      string `json:"part,omitempty"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+	Overwrite bool   `json:"overwrite,omitempty"`
+}
+
+type AppFileMoved struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Part    string `json:"part"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+}
+
+type AppFileDelete struct {
+	Package   string `json:"package"`
+	User      int    `json:"user,omitempty"`
+	Part      string `json:"part,omitempty"`
+	Path      string `json:"path"`
+	Recursive bool   `json:"recursive,omitempty"`
+}
+
+type AppFileDeleted struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Part    string `json:"part"`
+	Path    string `json:"path"`
+	Deleted int    `json:"deleted"`
+}
+
+func (a API) AppdataList(ctx context.Context, p AppFileList) (AppFileListing, error) {
+	return callWait[AppFileListing](ctx, a, "appdata.list", p, 20000)
+}
+
+func (a API) AppdataStat(ctx context.Context, p AppFilePath) (AppFileStat, error) {
+	return callWait[AppFileStat](ctx, a, "appdata.stat", p, 20000)
+}
+
+func (a API) AppdataMkdir(ctx context.Context, p AppFilePath) (AppFileMkdir, error) {
+	return callWait[AppFileMkdir](ctx, a, "appdata.mkdir", p, 20000)
+}
+
+func (a API) AppdataMove(ctx context.Context, p AppFileMove) (AppFileMoved, error) {
+	return callWait[AppFileMoved](ctx, a, "appdata.move", p, 35000)
+}
+
+func (a API) AppdataDelete(ctx context.Context, p AppFileDelete) (AppFileDeleted, error) {
+	return callWait[AppFileDeleted](ctx, a, "appdata.delete", p, 120000)
+}
+
 type AppDataAudit struct {
 	Op      string   `json:"op"`
 	Package string   `json:"package,omitempty"`
 	User    int      `json:"user,omitempty"`
+	Part    string   `json:"part,omitempty"`
 	OK      bool     `json:"ok"`
 	Code    string   `json:"code,omitempty"`
 	Ms      int64    `json:"ms"`

@@ -40,9 +40,9 @@ In the image built from it:
 - AOSP sources compiled here (hardware/interfaces AIDL definitions,
   system/media camera_metadata, frameworks/native and system/core headers):
   Apache-2.0.
-- Chromium and its WebView, built by holtdroid/chromium-builds
-  (https://github.com/holtdroid/chromium-builds) from unmodified Chromium
-  sources: BSD-3-Clause, with the licences of bundled third-party code
+- Chromium and its WebView, built by popcan-app/browser
+  (https://github.com/popcan-app/browser) from Chromium sources with
+  Popcan's patches: BSD-3-Clause, with the licences of bundled third-party code
   shown at chrome://credits and in the WebView's about page.
 - With NDK_TRANSLATION=on (amd64, off by default), libndk_translation and
   berberis from the Android emulator's Google APIs system image, distributed

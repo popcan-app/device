@@ -289,3 +289,43 @@ func TestCalendarCreatorJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestSimAndProfileAndAppFilesJSON(t *testing.T) {
+	u := 10
+	m := 300
+	idle := 60
+	for _, tt := range []struct {
+		v    any
+		want string
+	}{
+		{
+			SimSet{Country: Some("jp"), Operator: Some("Mobile JP"), PhoneNumber: Some("+819012345678")},
+			`{"country":"jp","operator":"Mobile JP","phoneNumber":"+819012345678"}`,
+		},
+		{
+			SimSet{Reset: true},
+			`{"reset":true}`,
+		},
+		{
+			GCMSet{Mode: "synthetic"},
+			`{"mode":"synthetic"}`,
+		},
+		{
+			ProfileStop{User: u},
+			`{"user":10}`,
+		},
+		{
+			ProfilePolicy{MaxClones: &m, IdleTimeoutSec: &idle},
+			`{"maxClones":300,"idleTimeoutSec":60}`,
+		},
+		{
+			AppFileMove{Package: "com.example.app", User: 10, Part: "data", From: "/a", To: "/b", Overwrite: true},
+			`{"package":"com.example.app","user":10,"part":"data","from":"/a","to":"/b","overwrite":true}`,
+		},
+	} {
+		b, err := jsonMarshal(tt.v)
+		if err != nil || string(b) != tt.want {
+			t.Errorf("got %s (%v), want %s", b, err, tt.want)
+		}
+	}
+}

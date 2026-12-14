@@ -4,14 +4,22 @@ import java.util.List;
 
 public final class PopcanMockLogicTest {
     public static void main(String[] args) {
-        PopcanTelephony.Carrier de = PopcanTelephony.resolveCarrier("DE", "");
-        check("de".equals(de.iso) && "262".equals(de.mcc) && "01".equals(de.mnc), "DE carrier");
-        PopcanTelephony.Carrier tzUa = PopcanTelephony.resolveCarrier("", "Europe/Kyiv");
-        check("ua".equals(tzUa.iso) && "255".equals(tzUa.mcc), "TZ carrier");
-        String iccid = PopcanTelephony.buildIccid("seed-1", de);
-        check(iccid.length() == 19 && iccid.startsWith("89262"), "iccid format: " + iccid);
-        String imsi = PopcanTelephony.buildImsi("seed-1", de);
-        check(imsi.length() == 15 && imsi.startsWith("26201"), "imsi format: " + imsi);
+        PopcanTelephony.Carrier def = PopcanTelephony.resolveCarrier("US", "");
+        check("us".equals(def.iso) && "310".equals(def.mcc) && "260".equals(def.mnc), "US default carrier");
+
+        PopcanTelephony.SimSpec custom = PopcanTelephony.resolveSpec(
+                "country=jp\nmcc=440\nmnc=10\noperator=Mobile JP\nphoneNumber=+819012345678\n", "US", "");
+        check(!custom.absent && custom.override && "jp".equals(custom.iso)
+                && "440".equals(custom.mcc) && "10".equals(custom.mnc)
+                && "Mobile JP".equals(custom.operator) && "+819012345678".equals(custom.phoneNumber), "override spec");
+
+        PopcanTelephony.SimSpec absent = PopcanTelephony.resolveSpec("absent=1\n", "US", "");
+        check(absent.absent && absent.override, "absent spec");
+
+        String iccid = PopcanTelephony.buildIccid("seed-1", custom.carrier());
+        check(iccid.length() == 19 && iccid.startsWith("89440"), "iccid format: " + iccid);
+        String imsi = PopcanTelephony.buildImsi("seed-1", custom.carrier());
+        check(imsi.length() == 15 && imsi.startsWith("44010"), "imsi format: " + imsi);
 
         List<PopcanBluetooth.DeviceSpec> btA = PopcanBluetooth.selectBonded("serial-A");
         List<PopcanBluetooth.DeviceSpec> btA2 = PopcanBluetooth.selectBonded("serial-A");

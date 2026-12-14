@@ -317,6 +317,8 @@ may change.
 | `profiles.list` | | `{profiles:[{user, type, name, running}]}`: lists Android user 0 and clone profiles (`profiles`) |
 | `profiles.ensure` | `{user? \| name?, fresh?=false}` | `{user, type, name, running, created}`: ensures a running clone profile (`profiles`) |
 | `profiles.remove` | `{user}` | `{user, removed}`: deletes a clone profile (`profiles`) |
+| `profiles.stop` | `{user? \| idle?=false}` | `{user?, stopped, stoppedUsers}`: stops a clone profile or all idle clones (`profiles`) |
+| `profiles.policy` | `{maxClones?, idleTimeoutSec?}` | `{maxClones, idleTimeoutSec, activeClones, totalClones}`: configures clone limit (1..999, default 256 / `POPCAN_MAX_CLONES`) and idle background stop timeout in seconds (0 = off, default 300) (`profiles`) |
 | `profiles.install` | `{package, user}` | `{package, user}`: links an already-installed package into a clone profile (`profiles`) |
 | `display.keyframe` | `{display?=0}` | `{display, streams}`: every [screen stream](#screen-streams) of that display sends a keyframe next |
 | `display.streams` | | `{streams:[{display, width, height, bitRate, maxFps, frames, bytes, since}]}` |
@@ -326,11 +328,18 @@ may change.
 | `files.move` | `{from, to, overwrite?=false}` | `{from, to}`: renames a file or directory, creating `to`'s parents |
 | `files.delete` | `{path, recursive?=false}` | `{path, deleted}`: a file, an empty directory, or a tree with `recursive` |
 | `logs.read` | `{package?, uid?, pid?, since?, max?=500, level?="V", tag?\|tags?, buffers?}` | `{entries:[LogEntry], truncated}`: see [Logs](#logs) |
-| `appdata.databases` | `{package}` | `{package, databases:[{path, size, mtime, wal}]}`: see [App data](#app-data) |
-| `appdata.query` | `{package, db, sql, readOnly?=true, maxRows?=500, maxBytes?=1048576, timeoutMs?=5000}` | `{columns, rows, truncated, immutable?}` |
-| `appdata.images` | `{package, since?=0, max?=2000}` | `{package, images:[{path, size, mtime, probed, format?, width?, height?, offset?}], truncated}`: see [App data](#app-data) |
-| `appdata.image` | `{package, path, offset?=0}` | `{package, path, size, data}`: `data` is base64 |
+| `appdata.databases` | `{package, user?=0}` | `{package, user?, databases:[{path, size, mtime, wal}]}`: see [App data](#app-data) |
+| `appdata.query` | `{package, user?=0, db, sql, readOnly?=true, maxRows?=500, maxBytes?=1048576, timeoutMs?=5000}` | `{columns, rows, truncated, immutable?}` |
+| `appdata.images` | `{package, user?=0, since?=0, max?=2000}` | `{package, user?, images:[{path, size, mtime, probed, format?, width?, height?, offset?}], truncated}`: see [App data](#app-data) |
+| `appdata.image` | `{package, user?=0, path, offset?=0}` | `{package, user?, path, size, data}`: `data` is base64 |
+| `appdata.list` | `{package, user?=0, part?="data", path?="/", offset?=0, limit?=500}` | `{package, user?, part, path, entries:[{name, type, size, mtime}], total}`: live access without stopping the app |
+| `appdata.stat` | `{package, user?=0, part?="data", path}` | `{package, user?, part, path, type, size, mtime}` |
+| `appdata.mkdir` | `{package, user?=0, part?="data", path}` | `{package, user?, part, path, created}` |
+| `appdata.move` | `{package, user?=0, part?="data", from, to, overwrite?=false}` | `{package, user?, part, from, to}` |
+| `appdata.delete` | `{package, user?=0, part?="data", path, recursive?=false}` | `{package, user?, part, path, deleted}` |
 | `device.animations` | `{all?, window?, transition?, animator?}` | `{window, transition, animator}`: animation scales, 0 (off) to 10 |
+| `device.sim` | `{reset?, absent?, country?, mcc?, mnc?, operator?, phoneNumber?}` | `{absent, country?, mcc?, mnc?, operator?, phoneNumber?, override}`: simulated SIM / carrier override; `reset` or `null`/`""` restores locale/timezone defaults |
+| `device.gcm` | `{mode:"real"\|"synthetic"\|"off"}` | `{mode}`: push registration mode for `com.google.android.gms` (`real`, `synthetic` or `off`); `DeviceState` carries `gcm` |
 | `net.mitm.window` | `{packages?:[package], uids?:[uid], durationMs}` | `NetState`: opens (or with `durationMs:0` closes) a decryption window for those apps; see [Decryption windows](#decryption-windows) |
 | `net.dns.set` | `{port:port\|null, all?=false}` | `NetState`: sends DNS to `127.0.0.1:<port>`: every direct app's DNS (its lookups through Android's resolver and its own DNS sockets) unless its choice has `dns:false`, and with `all` also the resolver lookups of root, the system and everyone else; `port:null` turns it off; see [DNS steering](#dns-steering) |
 | `ca.list` | | `{certificates:[CaCert]}`: user 0's added CAs; see [Runtime CAs](#runtime-cas) |
@@ -398,7 +407,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 | `device.ready` | `{}`: the device finished booting; calls held for it are answered now ([Readiness](#readiness)) |
 | `permissions.reconciled` | `{package, granted:[permission], special:[name], applied:[{group, level}], skipped:[{permission, reason}]}` (`applied` also lists access choices, `group` naming the access and `level` its value): the permission policy changed something for an app or failed to ([Permission policy](#permission-policy)) |
-| `appdata.audit` | `{op:"databases"\|"query"\|"images"\|"image"\|"export"\|"import", package?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, path?, peerUid?}`: after every app data operation, successful or not |
+| `appdata.audit` | `{op:"databases"\|"query"\|"images"\|"image"\|"list"\|"stat"\|"mkdir"\|"move"\|"delete"\|"read"\|"write"\|"export"\|"import", package?, user?, part?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, path?, peerUid?}`: after every app data operation, successful or not |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
 untrusted display text.
@@ -970,6 +979,7 @@ true for an app that checks).
   routed window that goes reports `browser.closed` with `reason:"gone"`;
   reopen them with `browser.open`.
 - `device.animations` sets the window, transition and animator duration scales (Developer options' three settings, 0 turns them off, 1 is normal); `all` sets the three at once and a named one wins over it. They stay across restarts. `DeviceState` has them as `animations: {window, transition, animator}`.
+- `device.sim` overrides the simulated SIM and mobile operator (`country` ISO-3166-1 alpha-2, 3-digit `mcc`, 2–3 digit `mnc`, `operator` name, `phoneNumber`, or `absent: true` for no SIM); omitted fields keep their current value and `reset: true` (or `null`/`""` per field) clears overrides back to the system timezone/locale mapping (`DeviceState` carries the current snapshot in `sim`).
 
 ## Browser per display
 
@@ -1498,21 +1508,26 @@ An app's private data can be listed, queried and copied out or replaced without 
 
 `appdata.image` reads one picture: `path` must be a file under `data/cache`, `data/app_webview` or `data/files`, `offset` at most 8192, at most 6 MiB from `offset` to the end, and the bytes at `offset` must start with a picture's signature, so the method never hands out anything but pictures (`rejected` otherwise, `not_found` for a missing file or a path through a symlink). Bytes after the picture (a cache entry's trailer) come along; decoders stop at the picture's end.
 
+`appdata.list`, `appdata.stat`, `appdata.mkdir`, `appdata.move` and `appdata.delete` inspect and modify files inside one app part (`data`, `user_de`, `external`, `obb`; default `data`) directly as the app's own uid, without stopping the app. Paths are relative to that part's root; `..` and symlinks are refused (`bad_params` / `rejected`). Modifying an open database, WAL journal or cached preference file while the app runs does not flush the app's in-memory state (`apps.stop` for quiesced edits, `apps.freeze` / backup for consistent snapshots).
+
 ### Socket: `@popcan.appdata`
 
-Backups and clones are tar streams over their own socket (the peer rule of `@popcan.device`, at most 2 at once). The client sends a header line; the app is force-stopped first, and again after a restore.
+Backups, clones and live file transfers run over their own socket (the peer rule of `@popcan.device`, at most 2 at once). The client sends a header line:
 
-- `{"op":"export","package":"com.example.app","parts"?:["data","user_de"],"cache"?:false}`: the device answers `{"ok":true}` and sends a tar (POSIX/PAX) until it closes. A stream that ends without tar's end-of-archive blocks failed.
-- `{"op":"import","package":"com.example.app","size":n,"parts"?:["data","user_de"]}`: the device answers `{"ok":true}`, reads exactly `n` bytes of tar, and answers `{"ok":true,"entries","bytes","skipped"}` or an error, then closes.
+- `{"op":"export","package":"com.example.app","user"?:0,"parts"?:["data","user_de","keystore"],"cache"?:false}`: the app is force-stopped first, then the device answers `{"ok":true}` and sends a tar (POSIX/PAX) until it closes. A stream that ends without tar's end-of-archive blocks failed.
+- `{"op":"import","package":"com.example.app","user"?:0,"size":n,"parts"?:["data","user_de","keystore"]}`: the app is force-stopped first and again after restore; the device answers `{"ok":true}`, reads exactly `n` bytes of tar, and answers `{"ok":true,"entries","bytes","skipped"}` or an error, then closes.
+- `{"op":"read","package":"com.example.app","user"?:0,"part"?:"data","path":"/files/a.bin","offset"?:0,"size"?:…}`: without stopping the app, the device answers `{"ok":true,"part","path","size","total","offset"}` and sends `size` bytes, then closes.
+- `{"op":"write","package":"com.example.app","user"?:0,"part"?:"data","path":"/files/a.bin","size":n,"offset"?:o,"mkdirs"?:true}`: without stopping the app, the device answers `{"ok":true}`, reads `n` bytes, syncs and answers `{"ok":true,"part","path","size","total","sha256"}`, then closes. Without `offset` the file is created or truncated first; with `offset` (at most current length) bytes overwrite/resume in place.
 
 | Part | Directory | In the archive |
 |---|---|---|
-| `data` | `/data/user/0/<package>` (credential-protected data) | `data/…` |
-| `user_de` | `/data/user_de/0/<package>` (device-protected data) | `user_de/…` |
+| `data` | `/data/user/<user>/<package>` (credential-protected data) | `data/…` |
+| `user_de` | `/data/user_de/<user>/<package>` (device-protected data) | `user_de/…` |
 | `external` | `/sdcard/Android/data/<package>` | `external/…` |
 | `obb` | `/sdcard/Android/obb/<package>` | `obb/…` |
+| `keystore` | Android Keystore2 client keys (`domain=0`, `key_type=0`) for the app's UID | `keystore/keys.json` |
 
-`parts` defaults to `data` and `user_de`. Export skips the contents of `cache/` and `code_cache/` unless `cache`, keeps symlinks as symlinks, and records modes, times, numeric owners and, where the kernel has them, SELinux labels. Import first empties every part it restores, then extracts: entries outside those parts, with `..` or absolute names, or under a symlink are refused (`invalid`, nothing outside the app's directories is touched), hard links and device files are skipped. Files belong to the app's uid (on another device, or after a reinstall, the new one), cache directories to its cache group; modes and times come from the archive. On a kernel with SELinux the parts are relabelled with `restorecon`. External parts' directories are created for the app if missing. Restoring a backup of another version of the app is the caller's choice; Android doesn't check it.
+`parts` defaults to `data`, `user_de` and `keystore`. Export skips the contents of `cache/` and `code_cache/` unless `cache`, keeps symlinks as symlinks, and records modes, times, numeric owners and, where the kernel has them, SELinux labels. Import first empties every part it restores, then extracts: entries outside those parts, with `..` or absolute names, or under a symlink are refused (`invalid`, nothing outside the app's directories is touched), hard links and device files are skipped. Files belong to the app's uid (on another device, or after a reinstall, the new one), cache directories to its cache group; modes and times come from the archive. `keystore/keys.json` exports and restores software KeyMaster-wrapped AndroidKeyStore keys mapped to the target package/user UID, allowing backups and clones across profiles and servers running software KeyMaster. On a kernel with SELinux the parts are relabelled with `restorecon`. External parts' directories are created for the app if missing (user 0 only). Restoring a backup of another version of the app is the caller's choice; Android doesn't check it.
 
 ## App control
 

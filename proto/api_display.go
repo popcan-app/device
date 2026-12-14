@@ -360,7 +360,37 @@ type DeviceState struct {
 	Airplane   bool        `json:"airplane"`
 	WiFi       bool        `json:"wifi"`
 	Animations *Animations `json:"animations,omitempty"`
+	Sim        *SimState   `json:"sim,omitempty"`
+	GCM        *GCMState   `json:"gcm,omitempty"`
 	Ready      bool        `json:"ready"`
+}
+
+type GCMState struct {
+	Mode string `json:"mode"`
+}
+
+type GCMSet struct {
+	Mode string `json:"mode"`
+}
+
+type SimState struct {
+	Absent      bool   `json:"absent"`
+	Country     string `json:"country,omitempty"`
+	MCC         string `json:"mcc,omitempty"`
+	MNC         string `json:"mnc,omitempty"`
+	Operator    string `json:"operator,omitempty"`
+	PhoneNumber string `json:"phoneNumber,omitempty"`
+	Override    bool   `json:"override"`
+}
+
+type SimSet struct {
+	Reset       bool        `json:"reset,omitempty"`
+	Absent      *bool       `json:"absent,omitempty"`
+	Country     Opt[string] `json:"country,omitzero"`
+	MCC         Opt[string] `json:"mcc,omitzero"`
+	MNC         Opt[string] `json:"mnc,omitzero"`
+	Operator    Opt[string] `json:"operator,omitzero"`
+	PhoneNumber Opt[string] `json:"phoneNumber,omitzero"`
 }
 
 type RotationSet struct {
@@ -396,6 +426,10 @@ type AnimationsSet struct {
 
 func (a API) DeviceState(ctx context.Context) (DeviceState, error) {
 	return call[DeviceState](ctx, a, "device.state", nil)
+}
+
+func (a API) DeviceGcm(ctx context.Context, p GCMSet) (GCMState, error) {
+	return call[GCMState](ctx, a, "device.gcm", p)
 }
 
 func (a API) DeviceRotation(ctx context.Context, p RotationSet) error {
@@ -434,4 +468,8 @@ func (a API) DeviceNetwork(ctx context.Context, p NetworkSet) error {
 
 func (a API) DeviceAnimations(ctx context.Context, p AnimationsSet) (Animations, error) {
 	return call[Animations](ctx, a, "device.animations", p)
+}
+
+func (a API) DeviceSim(ctx context.Context, p SimSet) (SimState, error) {
+	return call[SimState](ctx, a, "device.sim", p)
 }

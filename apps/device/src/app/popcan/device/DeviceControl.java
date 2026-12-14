@@ -4,6 +4,7 @@ import android.app.AlarmManager;
 import android.app.UiModeManager;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationManager;
@@ -76,8 +77,36 @@ final class DeviceControl {
         s.put("airplane", Settings.Global.getInt(cr, Settings.Global.AIRPLANE_MODE_ON, 0) == 1);
         s.put("wifi", hasWifiTransport(c) || c.getSystemService(WifiManager.class).isWifiEnabled());
         s.put("animations", animations(cr));
+        s.put("sim", simState(c));
+        s.put("gcm", gcmState(c));
         s.put("ready", Ready.get());
         return s;
+    }
+
+    private static final String SETTING_GCM_MODE = "popcan_gcm_mode";
+
+    static String gcmMode(Context c) {
+        String mode = Settings.Global.getString(c.getContentResolver(), SETTING_GCM_MODE);
+        if ("synthetic".equals(mode) || "off".equals(mode)) return mode;
+        return "real";
+    }
+
+    static JSONObject gcmState(Context c) throws Exception {
+        return new JSONObject().put("mode", gcmMode(c));
+    }
+
+    static JSONObject setGcm(Context c, JSONObject p) throws Exception {
+        Object raw = p.opt("mode");
+        if (!(raw instanceof String)) {
+            throw new Server.Failure("bad_params", "mode must be real, synthetic, or off");
+        }
+        String mode = (String) raw;
+        if (!"real".equals(mode) && !"synthetic".equals(mode) && !"off".equals(mode)) {
+            throw new Server.Failure("bad_params", "mode must be real, synthetic, or off");
+        }
+        Settings.Global.putString(c.getContentResolver(), SETTING_GCM_MODE, mode);
+        Profiles.onGcmModeChanged(c, mode);
+        return gcmState(c);
     }
 
     private static final String[][] ANIMATIONS = {
@@ -319,26 +348,158 @@ final class DeviceControl {
         return new JSONObject();
     }
 
-    static JSONObject setLocale(JSONObject p) throws Exception {
+    static JSONObject setLocale(Context c, JSONObject p) throws Exception {
         String tags = Limits.text(p, "locales");
         LocaleList l = LocaleList.forLanguageTags(tags);
         if (l.isEmpty() || l.get(0).getLanguage().isEmpty()) throw new Server.Failure("bad_params", "locales: BCP 47 tags, comma-separated");
         Class.forName("com.android.internal.app.LocalePicker").getMethod("updateLocales", LocaleList.class).invoke(null, l);
+        notifySimChanged(c);
         return new JSONObject().put("locales", l.toLanguageTags());
     }
 
     static JSONObject setTime(Context c, JSONObject p) throws Exception {
         ContentResolver cr = c.getContentResolver();
+        boolean tzChanged = false;
         if (p.has("timezone")) {
             String id = Limits.text(p, "timezone");
             if (!java.util.Arrays.asList(TimeZone.getAvailableIDs()).contains(id)) throw new Server.Failure("bad_params", "unknown time zone " + id);
             Settings.Global.putInt(cr, Settings.Global.AUTO_TIME_ZONE, 0);
             c.getSystemService(AlarmManager.class).setTimeZone(id);
+            tzChanged = true;
         }
         if (p.has("hour24")) {
             Settings.System.putString(cr, Settings.System.TIME_12_24, p.getBoolean("hour24") ? "24" : "12");
         }
+        if (tzChanged) notifySimChanged(c);
         return new JSONObject();
+    }
+
+    private static final String SETTING_SIM = "popcan_sim";
+    private static final String ACTION_SIM_CHANGED = "app.popcan.device.SIM_CHANGED";
+
+    private static String sysProp(String key) {
+        try {
+            return (String) Class.forName("android.os.SystemProperties")
+                    .getMethod("get", String.class, String.class)
+                    .invoke(null, key, "");
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static Map<String, String> parseSimConfig(String raw) {
+        Map<String, String> out = new TreeMap<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            String k = line.substring(0, eq).trim();
+            String v = line.substring(eq + 1).trim();
+            if (!k.isEmpty() && !v.isEmpty()) out.put(k, v);
+        }
+        return out;
+    }
+
+    private static JSONObject simState(Context c) throws Exception {
+        Map<String, String> cfg = parseSimConfig(Settings.Global.getString(c.getContentResolver(), SETTING_SIM));
+        String state = sysProp("gsm.sim.state");
+        boolean absent = "ABSENT".equals(state) || "1".equals(cfg.get("absent"));
+        JSONObject out = new JSONObject().put("absent", absent).put("override", !cfg.isEmpty());
+        if (!absent) {
+            String iso = sysProp("gsm.sim.operator.iso-country");
+            if (iso.isEmpty()) iso = cfg.getOrDefault("country", "");
+            String num = sysProp("gsm.sim.operator.numeric");
+            String op = sysProp("gsm.sim.operator.alpha");
+            if (op.isEmpty()) op = cfg.getOrDefault("operator", "");
+            String mcc = cfg.getOrDefault("mcc", num.length() >= 3 ? num.substring(0, 3) : "");
+            String mnc = cfg.getOrDefault("mnc", num.length() > 3 ? num.substring(3) : "");
+            if (!iso.isEmpty()) out.put("country", iso);
+            if (!mcc.isEmpty()) out.put("mcc", mcc);
+            if (!mnc.isEmpty()) out.put("mnc", mnc);
+            if (!op.isEmpty()) out.put("operator", op);
+            String phone = cfg.getOrDefault("phoneNumber", "");
+            if (!phone.isEmpty()) out.put("phoneNumber", phone);
+        }
+        return out;
+    }
+
+    static JSONObject setSim(Context c, JSONObject p) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        boolean reset = p.optBoolean("reset", false);
+        Map<String, String> cfg = reset ? new TreeMap<>() : parseSimConfig(Settings.Global.getString(cr, SETTING_SIM));
+        if (p.has("absent")) {
+            if (!(p.opt("absent") instanceof Boolean)) throw new Server.Failure("bad_params", "absent must be a boolean");
+            if (p.getBoolean("absent")) cfg.put("absent", "1");
+            else cfg.remove("absent");
+        }
+        for (String sk : new String[] {"country", "mcc", "mnc", "operator", "phoneNumber"}) {
+            if (p.has(sk) && !p.isNull(sk) && !(p.opt(sk) instanceof String)) {
+                throw new Server.Failure("bad_params", sk + " must be a string");
+            }
+        }
+        if (p.has("country")) {
+            if (p.isNull("country") || p.getString("country").isEmpty()) {
+                cfg.remove("country");
+            } else {
+                String iso = p.getString("country").trim();
+                if (!iso.matches("[A-Za-z]{2}")) throw new Server.Failure("bad_params", "country must be a 2-letter ISO code");
+                cfg.put("country", iso.toLowerCase(Locale.ROOT));
+            }
+        }
+        if (p.has("mcc")) {
+            if (p.isNull("mcc") || p.getString("mcc").isEmpty()) {
+                cfg.remove("mcc");
+            } else {
+                String mcc = p.getString("mcc").trim();
+                if (!mcc.matches("[0-9]{3}")) throw new Server.Failure("bad_params", "mcc must be 3 digits");
+                cfg.put("mcc", mcc);
+            }
+        }
+        if (p.has("mnc")) {
+            if (p.isNull("mnc") || p.getString("mnc").isEmpty()) {
+                cfg.remove("mnc");
+            } else {
+                String mnc = p.getString("mnc").trim();
+                if (!mnc.matches("[0-9]{2,3}")) throw new Server.Failure("bad_params", "mnc must be 2 or 3 digits");
+                cfg.put("mnc", mnc);
+            }
+        }
+        if (p.has("operator")) {
+            if (p.isNull("operator") || p.getString("operator").trim().isEmpty()) {
+                cfg.remove("operator");
+            } else {
+                String op = Limits.text(p, "operator").trim();
+                if (op.length() > 64 || op.indexOf('\n') >= 0 || op.indexOf('\r') >= 0) {
+                    throw new Server.Failure("bad_params", "operator must be 1 to 64 single-line characters");
+                }
+                cfg.put("operator", op);
+            }
+        }
+        if (p.has("phoneNumber")) {
+            if (p.isNull("phoneNumber") || p.getString("phoneNumber").isEmpty()) {
+                cfg.remove("phoneNumber");
+            } else {
+                String num = p.getString("phoneNumber").trim();
+                if (!num.matches("\\+?[0-9]{1,15}")) throw new Server.Failure("bad_params", "phoneNumber must be E.164 digits");
+                cfg.put("phoneNumber", num);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : cfg.entrySet()) {
+            sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
+        }
+        Settings.Global.putString(cr, SETTING_SIM, sb.toString());
+        notifySimChanged(c);
+        return simState(c);
+    }
+
+    private static void notifySimChanged(Context c) {
+        String prevSeq = sysProp("sys.popcan.sim.seq");
+        c.sendBroadcast(new Intent(ACTION_SIM_CHANGED).addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY));
+        long deadline = SystemClock.uptimeMillis() + 300;
+        while (SystemClock.uptimeMillis() < deadline && prevSeq.equals(sysProp("sys.popcan.sim.seq"))) {
+            SystemClock.sleep(10);
+        }
     }
 
     static JSONObject setTheme(Context c, JSONObject p) throws Exception {

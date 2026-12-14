@@ -97,6 +97,24 @@ type ProfileRemoved struct {
 	Removed bool `json:"removed"`
 }
 
+type ProfileStop struct {
+	User int  `json:"user,omitempty"`
+	Idle bool `json:"idle,omitempty"`
+}
+
+type ProfileStopped struct {
+	User         int   `json:"user,omitempty"`
+	Stopped      bool  `json:"stopped"`
+	StoppedUsers []int `json:"stoppedUsers"`
+}
+
+type ProfilePolicy struct {
+	MaxClones      *int `json:"maxClones,omitempty"`
+	IdleTimeoutSec *int `json:"idleTimeoutSec,omitempty"`
+	ActiveClones   int  `json:"activeClones,omitempty"`
+	TotalClones    int  `json:"totalClones,omitempty"`
+}
+
 type ProfileInstall struct {
 	Package string `json:"package"`
 	User    int    `json:"user"`
@@ -165,6 +183,14 @@ func (a API) ProfilesEnsure(ctx context.Context, p ProfileEnsure) (Profile, erro
 
 func (a API) ProfilesRemove(ctx context.Context, p ProfileRef) (ProfileRemoved, error) {
 	return call[ProfileRemoved](ctx, a, "profiles.remove", p)
+}
+
+func (a API) ProfilesStop(ctx context.Context, p ProfileStop) (ProfileStopped, error) {
+	return call[ProfileStopped](ctx, a, "profiles.stop", p)
+}
+
+func (a API) ProfilesPolicy(ctx context.Context, p ProfilePolicy) (ProfilePolicy, error) {
+	return call[ProfilePolicy](ctx, a, "profiles.policy", p)
 }
 
 func (a API) ProfilesInstall(ctx context.Context, p ProfileInstall) (ProfileInstalled, error) {

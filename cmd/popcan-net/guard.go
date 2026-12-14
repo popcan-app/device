@@ -20,7 +20,7 @@ const (
 	maxGuardDNS    = 8
 	maxGuardSize   = 64 << 10
 	perUserRange   = 100000
-	guardedUsers   = 100
+	guardedUsers   = 1000
 )
 
 var alwaysGuarded = []netip.Prefix{netip.MustParsePrefix("169.254.0.0/16")}

@@ -21,7 +21,7 @@ const (
 	maxEntries = 500000
 )
 
-var allParts = []string{"data", "user_de", "external", "obb"}
+var allParts = []string{"data", "user_de", "external", "obb", "keystore"}
 
 type layout struct {
 	Data, DE, External, Obb string
@@ -63,7 +63,7 @@ func (l layout) root(part, pkg string) string {
 
 func parseParts(in []string) ([]string, error) {
 	if len(in) == 0 {
-		return []string{"data", "user_de"}, nil
+		return []string{"data", "user_de", "keystore"}, nil
 	}
 	var out []string
 	for _, p := range in {
@@ -107,10 +107,18 @@ func isCacheDir(rel string) bool {
 	return rel == "cache" || rel == "code_cache"
 }
 
-func exportTar(w io.Writer, l layout, pkg string, parts []string, cache bool) (stats, error) {
+func exportTar(w io.Writer, l layout, pkg string, parts []string, cache bool, keystore []byte) (stats, error) {
 	tw := tar.NewWriter(w)
 	var st stats
 	for _, p := range parts {
+		if p == "keystore" {
+			if len(keystore) > 0 {
+				if err := writeKeystoreTar(tw, keystore, &st); err != nil {
+					return st, err
+				}
+			}
+			continue
+		}
 		fd, err := unix.Open(l.root(p, pkg), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if errors.Is(err, unix.ENOENT) {
 			continue
@@ -380,8 +388,43 @@ func parentDir(root int, segs []string) (int, error) {
 	return fd, nil
 }
 
-func importTar(r io.Reader, l layout, pkg string, parts []string, own owner) (stats, error) {
+func writeKeystoreTar(tw *tar.Writer, data []byte, st *stats) error {
+	now := time.Now().UTC()
+	st.Entries++
+	if st.Entries > maxEntries {
+		return errors.New("too many entries")
+	}
+	if err := tw.WriteHeader(&tar.Header{
+		Name:     "keystore/",
+		Mode:     0o700,
+		ModTime:  now,
+		Typeflag: tar.TypeDir,
+		Format:   tar.FormatPAX,
+	}); err != nil {
+		return err
+	}
+	st.Entries++
+	if st.Entries > maxEntries {
+		return errors.New("too many entries")
+	}
+	if err := tw.WriteHeader(&tar.Header{
+		Name:     "keystore/keys.json",
+		Mode:     0o600,
+		Size:     int64(len(data)),
+		ModTime:  now,
+		Typeflag: tar.TypeReg,
+		Format:   tar.FormatPAX,
+	}); err != nil {
+		return err
+	}
+	n, err := tw.Write(data)
+	st.Bytes += int64(n)
+	return err
+}
+
+func importTar(r io.Reader, l layout, pkg string, parts []string, own owner) (stats, []byte, error) {
 	var st stats
+	var ks []byte
 	roots := map[string]int{}
 	defer func() {
 		for _, fd := range roots {
@@ -389,37 +432,64 @@ func importTar(r io.Reader, l layout, pkg string, parts []string, own owner) (st
 		}
 	}()
 	for _, p := range parts {
+		if p == "keystore" {
+			continue
+		}
 		fd, err := unix.Open(l.root(p, pkg), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if err != nil {
-			return st, fmt.Errorf("%s: %w", p, err)
+			return st, nil, fmt.Errorf("%s: %w", p, err)
 		}
 		roots[p] = fd
 		if err := wipe(fd, 0); err != nil {
-			return st, fmt.Errorf("%s: %w", p, err)
+			return st, nil, fmt.Errorf("%s: %w", p, err)
 		}
 	}
 	tr := tar.NewReader(r)
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return st, nil
+			return st, ks, nil
 		}
 		if err != nil {
-			return st, err
+			return st, nil, err
 		}
 		st.Entries++
 		if st.Entries > maxEntries {
-			return st, errors.New("too many entries")
+			return st, nil, errors.New("too many entries")
 		}
 		part, segs, err := splitName(h.Name, parts)
 		if err != nil {
-			return st, err
+			return st, nil, err
+		}
+		if part == "keystore" {
+			if len(segs) == 0 {
+				if h.Typeflag != tar.TypeDir {
+					return st, nil, errors.New("keystore root must be a directory")
+				}
+				continue
+			}
+			if len(segs) == 1 && segs[0] == "keys.json" {
+				if h.Typeflag != tar.TypeReg {
+					return st, nil, errors.New("keystore/keys.json must be a regular file")
+				}
+				b, err := io.ReadAll(io.LimitReader(tr, maxKeystoreBytes+1))
+				if err != nil {
+					return st, nil, err
+				}
+				if len(b) > maxKeystoreBytes {
+					return st, nil, errors.New("keystore/keys.json too large")
+				}
+				ks = b
+				st.Bytes += int64(len(b))
+				continue
+			}
+			return st, nil, fmt.Errorf("unexpected entry in keystore part: %s", h.Name)
 		}
 		if len(segs) == 0 {
 			continue
 		}
 		if err := extract(roots[part], segs, h, tr, own, &st); err != nil {
-			return st, fmt.Errorf("%s: %w", h.Name, err)
+			return st, nil, fmt.Errorf("%s: %w", h.Name, err)
 		}
 	}
 }

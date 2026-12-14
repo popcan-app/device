@@ -32,7 +32,7 @@ for h in "$cr_amd64" "$wv_amd64" "$cr_arm64" "$wv_arm64"; do
 done
 
 gh release download "$tag" --repo "$repo" --pattern "chromium-$tag-arm64.apk" --dir "$tmp"
-cert=$(apksigner verify --print-certs "$tmp/chromium-$tag-arm64.apk" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -1)
+cert=$(apksigner verify --print-certs "$tmp/chromium-$tag-arm64.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
 [[ $cert =~ ^[0-9a-f]{64}$ ]] || { echo "failed to read signer cert sha256" >&2; exit 1; }
 
 python3 - "$root" "$repo" "$tag" "$cr_amd64" "$cr_arm64" "$wv_amd64" "$wv_arm64" "$cert" <<'PY'
@@ -57,7 +57,11 @@ f = re.sub(r"cert=\$\{CHROMIUM_CERT:-[^}]+\}", f"cert=${{CHROMIUM_CERT:-{cert}}}
 (root / "build/chromium/fetch.sh").write_text(f)
 
 n = (root / "NOTICE").read_text()
-n = re.sub(r"- Chromium and its WebView, built by [^\n]+\n  \(https://github\.com/[^)]+\)", f"- Chromium and its WebView, built by {repo}\n  (https://github.com/{repo})", n)
+n = re.sub(
+    r"- Chromium and its WebView, built by [^\n]+\n  \(https://github\.com/[^)]+\) from [^\n]+\n  [^\n]+:",
+    f"- Chromium and its WebView, built by {repo}\n  (https://github.com/{repo}) from Chromium sources with\n  Popcan's patches:",
+    n,
+)
 (root / "NOTICE").write_text(n)
 
 a = (root / "AGENTS.md").read_text()

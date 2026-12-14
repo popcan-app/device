@@ -21,14 +21,24 @@ const (
 var sqlite3 = "/system/bin/sqlite3"
 
 type request struct {
-	Op      string   `json:"op"`
-	Package string   `json:"package,omitempty"`
-	User    int      `json:"user,omitempty"`
-	ToUser  int      `json:"toUser,omitempty"`
-	Parts   []string `json:"parts,omitempty"`
-	Cache   bool     `json:"cache,omitempty"`
-	Frozen  bool     `json:"frozen,omitempty"`
-	Size    int64    `json:"size,omitempty"`
+	Op        string   `json:"op"`
+	Package   string   `json:"package,omitempty"`
+	User      int      `json:"user,omitempty"`
+	ToUser    int      `json:"toUser,omitempty"`
+	Parts     []string `json:"parts,omitempty"`
+	Cache     bool     `json:"cache,omitempty"`
+	Frozen    bool     `json:"frozen,omitempty"`
+	Size      int64    `json:"size,omitempty"`
+	Part      string   `json:"part,omitempty"`
+	From      string   `json:"from,omitempty"`
+	To        string   `json:"to,omitempty"`
+	Overwrite bool     `json:"overwrite,omitempty"`
+	Recursive bool     `json:"recursive,omitempty"`
+	Limit     int      `json:"limit,omitempty"`
+	Mkdirs    *bool    `json:"mkdirs,omitempty"`
+	HasOffset bool     `json:"hasOffset,omitempty"`
+	HasSize   bool     `json:"hasSize,omitempty"`
+	Watch     bool     `json:"watch,omitempty"`
 	queryRequest
 	logQuery
 	imageRequest
@@ -50,9 +60,18 @@ func decodeRequest(line []byte) (request, *failure) {
 	if len(line) > maxRequest {
 		return r, fail("bad_params", "request too large")
 	}
-	if err := json.Unmarshal(line, &r); err != nil {
+	var raw struct {
+		Path   *string `json:"path"`
+		From   *string `json:"from"`
+		To     *string `json:"to"`
+		Offset *int64  `json:"offset"`
+		Size   *int64  `json:"size"`
+	}
+	if err := json.Unmarshal(line, &r); err != nil || json.Unmarshal(line, &raw) != nil {
 		return r, fail("bad_request", "not a JSON object")
 	}
+	r.HasOffset = r.HasOffset || raw.Offset != nil
+	r.HasSize = r.HasSize || raw.Size != nil
 	if r.User < 0 || r.User > maxUser {
 		return r, fail("bad_params", "user must be 0 to %d", maxUser)
 	}
@@ -62,6 +81,49 @@ func decodeRequest(line []byte) (request, *failure) {
 			return r, fail("bad_params", "%v", err)
 		}
 		return r, nil
+	case "mcs_standby":
+		if r.User <= 0 || r.User > maxUser {
+			return r, fail("bad_params", "user must be 1 to %d", maxUser)
+		}
+		return r, nil
+	case "mcs_events":
+		return r, nil
+	case "list", "stat", "mkdir", "delete", "read", "write":
+		part, err := normAppPart(r.Part)
+		if err != nil {
+			return r, fail("bad_params", "%v", err)
+		}
+		r.Part = part
+		if r.Op != "list" && raw.Path == nil {
+			return r, fail("bad_params", "path must be a string")
+		}
+		if _, _, err := normAppPath(r.Path); err != nil {
+			return r, fail("bad_params", "%v", err)
+		}
+		if (r.Op == "list" || r.Op == "read" || r.Op == "write") && r.Offset < 0 {
+			return r, fail("bad_params", "offset must not be negative")
+		}
+		if r.Op == "read" && r.HasSize && r.Size < 0 {
+			return r, fail("bad_params", "size must not be negative")
+		}
+		if r.Op == "write" && (!r.HasSize || r.Size < 0 || r.Size > maxWrite) {
+			return r, fail("bad_params", "size must be 0 to %d bytes", maxWrite)
+		}
+	case "move":
+		part, err := normAppPart(r.Part)
+		if err != nil {
+			return r, fail("bad_params", "%v", err)
+		}
+		r.Part = part
+		if raw.From == nil || raw.To == nil {
+			return r, fail("bad_params", "from and to must be strings")
+		}
+		if _, _, err := normAppPath(r.From); err != nil {
+			return r, fail("bad_params", "%v", err)
+		}
+		if _, _, err := normAppPath(r.To); err != nil {
+			return r, fail("bad_params", "%v", err)
+		}
 	case "databases", "freeze":
 	case "images":
 		if r.Since < 0 || r.Max < 0 {
@@ -106,75 +168,133 @@ func decodeRequest(line []byte) (request, *failure) {
 }
 
 type job struct {
-	Req request `json:"req"`
-	UID int     `json:"uid"`
+	Req      request `json:"req"`
+	UID      int     `json:"uid"`
+	Keystore []byte  `json:"keystore,omitempty"`
 }
 
 type outcome struct {
-	Result json.RawMessage `json:"result,omitempty"`
-	Error  *failure        `json:"error,omitempty"`
+	Result   json.RawMessage `json:"result,omitempty"`
+	Keystore []byte          `json:"keystore,omitempty"`
+	Error    *failure        `json:"error,omitempty"`
 }
 
-func runJob(ctx context.Context, j job, l layout, in io.Reader, out io.Writer) (any, *failure) {
+func runJob(ctx context.Context, j job, l layout, in io.Reader, out io.Writer) (any, []byte, *failure) {
 	a := app{Package: j.Req.Package, UID: j.UID}
 	switch j.Req.Op {
 	case "databases", "freeze":
 		dbs, err := findDatabases(l, a.Package)
 		if err != nil {
-			return nil, fail("internal", "%v", err)
+			return nil, nil, fail("internal", "%v", err)
 		}
-		return map[string]any{"databases": dbs}, nil
+		return map[string]any{"databases": dbs}, nil, nil
 	case "query":
-		return runQuery(ctx, l, a.Package, j.Req.queryRequest)
+		res, f := runQuery(ctx, l, a.Package, j.Req.queryRequest)
+		return res, nil, f
 	case "images":
 		list, err := findImages(l, a.Package, j.Req.Since, j.Req.Max)
 		if err != nil {
-			return nil, fail("internal", "%v", err)
+			return nil, nil, fail("internal", "%v", err)
 		}
-		return list, nil
+		return list, nil, nil
 	case "image":
 		img, f := readImage(l, a.Package, j.Req.Path, j.Req.Offset)
 		if f != nil {
-			return nil, f
+			return nil, nil, f
 		}
-		return img, nil
+		return img, nil, nil
+	case "list":
+		res, f := listAppFiles(l, a.Package, j.Req.Part, j.Req.Path, int(j.Req.Offset), j.Req.Limit)
+		if f != nil {
+			return nil, nil, f
+		}
+		return res, nil, nil
+	case "stat":
+		res, f := statAppFile(l, a.Package, j.Req.Part, j.Req.Path)
+		if f != nil {
+			return nil, nil, f
+		}
+		return res, nil, nil
+	case "mkdir":
+		res, f := mkdirAppDir(l, a.Package, j.Req.Part, j.Req.Path, a.owner())
+		if f != nil {
+			return nil, nil, f
+		}
+		return res, nil, nil
+	case "move":
+		res, f := moveAppFile(l, a.Package, j.Req.Part, j.Req.From, j.Req.To, j.Req.Overwrite, a.owner())
+		if f != nil {
+			return nil, nil, f
+		}
+		return res, nil, nil
+	case "delete":
+		res, f := deleteAppFile(l, a.Package, j.Req.Part, j.Req.Path, j.Req.Recursive)
+		if f != nil {
+			return nil, nil, f
+		}
+		return res, nil, nil
+	case "read":
+		var sz *int64
+		if j.Req.HasSize {
+			v := j.Req.Size
+			sz = &v
+		}
+		if f := readAppFile(out, l, a.Package, j.Req.Part, j.Req.Path, j.Req.Offset, sz); f != nil {
+			return nil, nil, f
+		}
+		return nil, nil, nil
+	case "write":
+		var off *int64
+		if j.Req.HasOffset {
+			v := j.Req.Offset
+			off = &v
+		}
+		mkdirs := j.Req.Mkdirs == nil || *j.Req.Mkdirs
+		lr := io.LimitReader(in, j.Req.Size)
+		res, f := writeAppFile(lr, l, a.Package, j.Req.Part, j.Req.Path, j.Req.Size, off, mkdirs, a.owner())
+		_, _ = io.Copy(io.Discard, lr)
+		if f != nil {
+			return nil, nil, f
+		}
+		return res, nil, nil
 	case "export":
-		st, err := exportTar(out, l, a.Package, j.Req.Parts, j.Req.Cache)
+		st, err := exportTar(out, l, a.Package, j.Req.Parts, j.Req.Cache, j.Keystore)
 		if err != nil {
-			return st, fail("internal", "%v", err)
+			return st, nil, fail("internal", "%v", err)
 		}
-		return st, nil
+		return st, nil, nil
 	case "import":
 		lr := io.LimitReader(in, j.Req.Size)
-		st, err := importTar(lr, l, a.Package, j.Req.Parts, a.owner())
+		st, ks, err := importTar(lr, l, a.Package, j.Req.Parts, a.owner())
 		_, _ = io.Copy(io.Discard, lr)
 		if err != nil {
-			return st, fail("invalid", "%v", err)
+			return st, nil, fail("invalid", "%v", err)
 		}
-		return st, nil
+		return st, ks, nil
 	case "clone_import":
 		lr := io.LimitReader(in, maxImport)
-		st, err := importTar(lr, l, a.Package, j.Req.Parts, a.owner())
+		st, ks, err := importTar(lr, l, a.Package, j.Req.Parts, a.owner())
 		_, _ = io.Copy(io.Discard, lr)
 		if err != nil {
-			return st, fail("invalid", "%v", err)
+			return st, nil, fail("invalid", "%v", err)
 		}
-		return st, nil
+		return st, ks, nil
 	case "clone":
-		return cloneData(l, l.forUser(j.Req.ToUser), a.Package, j.Req.Parts, j.Req.Cache, a.forUser(j.Req.ToUser).owner())
+		st, f := cloneData(l, l.forUser(j.Req.ToUser), a.Package, j.Req.Parts, j.Req.Cache, a.forUser(j.Req.ToUser).owner())
+		return st, nil, f
 	}
-	return nil, fail("unknown_method", "unknown op")
+	return nil, nil, fail("unknown_method", "unknown op")
 }
 
 func cloneData(src, dst layout, pkg string, parts []string, cache bool, to owner) (stats, *failure) {
 	pr, pw := io.Pipe()
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := exportTar(pw, src, pkg, parts, cache)
+		_, err := exportTar(pw, src, pkg, parts, cache, nil)
 		_ = pw.CloseWithError(err)
 		errCh <- err
 	}()
-	st, err := importTar(pr, dst, pkg, parts, to)
+	st, _, err := importTar(pr, dst, pkg, parts, to)
 	_ = pr.Close()
 	if expErr := <-errCh; expErr != nil {
 		return st, fail("internal", "%v", expErr)

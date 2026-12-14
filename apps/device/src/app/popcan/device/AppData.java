@@ -157,20 +157,175 @@ final class AppData {
         }
     }
 
+    static JSONObject list(Context c, JSONObject p) throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject().put("op", "list");
+        Server.Failure fail = null;
+        try {
+            int user = Apps.user(p);
+            String pkg = target(c, p, user);
+            String part = part(p);
+            String path = p.has("path") ? pathStr(p, "path") : "/";
+            a.put("package", pkg).put("part", part).put("path", path);
+            if (user != 0) a.put("user", user);
+            JSONObject req = new JSONObject().put("op", "list").put("package", pkg).put("part", part).put("path", path);
+            if (user != 0) req.put("user", user);
+            if (p.has("offset")) req.put("offset", Math.max(0L, p.optLong("offset", 0)));
+            if (p.has("limit")) req.put("limit", Math.max(1, p.optInt("limit", 500)));
+            JSONObject r = DataHelper.call(req, 15000);
+            JSONArray entries = r.optJSONArray("entries");
+            a.put("entries", entries != null ? entries.length() : 0);
+            r.put("package", pkg);
+            if (user != 0) r.put("user", user);
+            return r;
+        } catch (Server.Failure f) {
+            fail = f;
+            throw f;
+        } finally {
+            audit(a, t0, fail);
+        }
+    }
+
+    static JSONObject stat(Context c, JSONObject p) throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject().put("op", "stat");
+        Server.Failure fail = null;
+        try {
+            int user = Apps.user(p);
+            String pkg = target(c, p, user);
+            String part = part(p);
+            String path = pathStr(p, "path");
+            a.put("package", pkg).put("part", part).put("path", path);
+            if (user != 0) a.put("user", user);
+            JSONObject req = new JSONObject().put("op", "stat").put("package", pkg).put("part", part).put("path", path);
+            if (user != 0) req.put("user", user);
+            JSONObject r = DataHelper.call(req, 15000);
+            r.put("package", pkg);
+            if (user != 0) r.put("user", user);
+            return r;
+        } catch (Server.Failure f) {
+            fail = f;
+            throw f;
+        } finally {
+            audit(a, t0, fail);
+        }
+    }
+
+    static JSONObject mkdir(Context c, JSONObject p) throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject().put("op", "mkdir");
+        Server.Failure fail = null;
+        try {
+            int user = Apps.user(p);
+            String pkg = target(c, p, user);
+            String part = part(p);
+            String path = pathStr(p, "path");
+            a.put("package", pkg).put("part", part).put("path", path);
+            if (user != 0) a.put("user", user);
+            ensureExternalPart(pkg, user, part);
+            JSONObject req = new JSONObject().put("op", "mkdir").put("package", pkg).put("part", part).put("path", path);
+            if (user != 0) req.put("user", user);
+            JSONObject r = DataHelper.call(req, 15000);
+            r.put("package", pkg);
+            if (user != 0) r.put("user", user);
+            return r;
+        } catch (Server.Failure f) {
+            fail = f;
+            throw f;
+        } finally {
+            audit(a, t0, fail);
+        }
+    }
+
+    static JSONObject move(Context c, JSONObject p) throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject().put("op", "move");
+        Server.Failure fail = null;
+        try {
+            int user = Apps.user(p);
+            String pkg = target(c, p, user);
+            String part = part(p);
+            String from = pathStr(p, "from");
+            String to = pathStr(p, "to");
+            a.put("package", pkg).put("part", part).put("path", to);
+            if (user != 0) a.put("user", user);
+            ensureExternalPart(pkg, user, part);
+            JSONObject req = new JSONObject().put("op", "move").put("package", pkg).put("part", part).put("from", from).put("to", to).put("overwrite", p.optBoolean("overwrite", false));
+            if (user != 0) req.put("user", user);
+            JSONObject r = DataHelper.call(req, 30000);
+            r.put("package", pkg);
+            if (user != 0) r.put("user", user);
+            return r;
+        } catch (Server.Failure f) {
+            fail = f;
+            throw f;
+        } finally {
+            audit(a, t0, fail);
+        }
+    }
+
+    static JSONObject delete(Context c, JSONObject p) throws Exception {
+        long t0 = SystemClock.elapsedRealtime();
+        JSONObject a = new JSONObject().put("op", "delete");
+        Server.Failure fail = null;
+        try {
+            int user = Apps.user(p);
+            String pkg = target(c, p, user);
+            String part = part(p);
+            String path = pathStr(p, "path");
+            a.put("package", pkg).put("part", part).put("path", path);
+            if (user != 0) a.put("user", user);
+            JSONObject req = new JSONObject().put("op", "delete").put("package", pkg).put("part", part).put("path", path).put("recursive", p.optBoolean("recursive", false));
+            if (user != 0) req.put("user", user);
+            JSONObject r = DataHelper.call(req, 120000);
+            r.put("package", pkg);
+            if (user != 0) r.put("user", user);
+            return r;
+        } catch (Server.Failure f) {
+            fail = f;
+            throw f;
+        } finally {
+            audit(a, t0, fail);
+        }
+    }
+
+    private static String pathStr(JSONObject o, String key) throws Server.Failure {
+        Object v = o.opt(key);
+        if (!(v instanceof String)) throw new Server.Failure("bad_params", key + " must be a string");
+        String s = (String) v;
+        if (s.length() > 4096 || s.indexOf('\0') >= 0) throw new Server.Failure("bad_params", key + " is too long or holds NUL");
+        return s;
+    }
+
+    private static String part(JSONObject p) throws Server.Failure {
+        if (!p.has("part")) return "data";
+        Object v = p.opt("part");
+        if (!(v instanceof String)) throw new Server.Failure("bad_params", "part must be a string");
+        String part = (String) v;
+        if (part.isEmpty()) return "data";
+        if (!part.equals("data") && !part.equals("user_de") && !part.equals("external") && !part.equals("obb")) {
+            throw new Server.Failure("bad_params", "part must be data, user_de, external, or obb");
+        }
+        return part;
+    }
+
+    private static void ensureExternalPart(String pkg, int user, String part) throws Server.Failure {
+        String sub = part.equals("external") ? "Android/data/" : part.equals("obb") ? "Android/obb/" : null;
+        if (sub == null) return;
+        if (user != 0) throw new Server.Failure("bad_params", "external and obb parts are only supported for user 0");
+        File dir = new File(Environment.getExternalStorageDirectory(), sub + pkg);
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new Server.Failure("storage", "can't create " + sub + pkg);
+        try {
+            StorageManager sm = app.getSystemService(StorageManager.class);
+            sm.getClass().getMethod("fixupAppDir", File.class).invoke(sm, dir);
+        } catch (ReflectiveOperationException e) {
+            throw new Server.Failure("storage", "can't give " + sub + pkg + " to the app: " + e);
+        }
+    }
+
     private static void ensureExternal(String pkg, int user, JSONArray parts) throws Server.Failure {
         for (int i = 0; i < parts.length(); i++) {
-            String part = parts.optString(i);
-            String sub = part.equals("external") ? "Android/data/" : part.equals("obb") ? "Android/obb/" : null;
-            if (sub == null) continue;
-            if (user != 0) throw new Server.Failure("bad_params", "external and obb parts are only supported for user 0");
-            File dir = new File(Environment.getExternalStorageDirectory(), sub + pkg);
-            if (!dir.isDirectory() && !dir.mkdirs()) throw new Server.Failure("storage", "can't create " + sub + pkg);
-            try {
-                StorageManager sm = app.getSystemService(StorageManager.class);
-                sm.getClass().getMethod("fixupAppDir", File.class).invoke(sm, dir);
-            } catch (ReflectiveOperationException e) {
-                throw new Server.Failure("storage", "can't give " + sub + pkg + " to the app: " + e);
-            }
+            ensureExternalPart(pkg, user, parts.optString(i));
         }
     }
 
@@ -193,16 +348,78 @@ final class AppData {
             }
             String op = h.optString("op", "");
             a.put("op", op);
-            if (!op.equals("export") && !op.equals("import")) throw new Server.Failure("bad_params", "op must be export or import");
+            if (!op.equals("export") && !op.equals("import") && !op.equals("read") && !op.equals("write")) {
+                throw new Server.Failure("bad_params", "op must be export, import, read, or write");
+            }
             int user = Apps.user(h);
             String pkg = target(app, h, user);
             a.put("package", pkg);
             if (user != 0) a.put("user", user);
+            if (op.equals("read") || op.equals("write")) {
+                String part = part(h);
+                String path = pathStr(h, "path");
+                a.put("part", part).put("path", path);
+                JSONObject req = new JSONObject().put("op", op).put("package", pkg).put("part", part).put("path", path);
+                if (user != 0) req.put("user", user);
+                long size = 0;
+                if (op.equals("read")) {
+                    if (h.has("offset")) {
+                        if (!(h.opt("offset") instanceof Number)) throw new Server.Failure("bad_params", "offset must be a number");
+                        long off = h.getLong("offset");
+                        if (off < 0) throw new Server.Failure("bad_params", "offset must not be negative");
+                        req.put("offset", off);
+                    }
+                    if (h.has("size")) {
+                        if (!(h.opt("size") instanceof Number)) throw new Server.Failure("bad_params", "size must be a number");
+                        long sz = h.getLong("size");
+                        if (sz < 0) throw new Server.Failure("bad_params", "size must not be negative");
+                        req.put("size", sz);
+                    }
+                    try (DataHelper d = DataHelper.open(req, 120000)) {
+                        Ops.reply(out, d.reply);
+                        byte[] buf = new byte[1 << 16];
+                        for (int n; (n = d.in.read(buf)) > 0;) {
+                            out.write(buf, 0, n);
+                            bytes += n;
+                        }
+                        out.flush();
+                    }
+                } else {
+                    if (!(h.opt("size") instanceof Number)) throw new Server.Failure("bad_params", "size must be a number");
+                    size = h.getLong("size");
+                    if (size < 0) throw new Server.Failure("bad_params", "size must not be negative");
+                    req.put("size", size);
+                    if (h.has("offset")) {
+                        if (!(h.opt("offset") instanceof Number)) throw new Server.Failure("bad_params", "offset must be a number");
+                        long off = h.getLong("offset");
+                        if (off < 0) throw new Server.Failure("bad_params", "offset must not be negative");
+                        req.put("offset", off);
+                    }
+                    if (h.has("mkdirs")) req.put("mkdirs", h.optBoolean("mkdirs", true));
+                    ensureExternalPart(pkg, user, part);
+                    try (DataHelper d = DataHelper.open(req, 120000)) {
+                        Ops.reply(out, new JSONObject().put("ok", true));
+                        byte[] buf = new byte[1 << 16];
+                        long left = size;
+                        while (left > 0) {
+                            int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                            if (n < 0) throw new Server.Failure("bad_params", "closed " + left + " bytes short");
+                            d.out.write(buf, 0, n);
+                            left -= n;
+                            bytes += n;
+                        }
+                        d.out.flush();
+                        JSONObject r = d.next();
+                        Ops.reply(out, r.put("ok", true));
+                    }
+                }
+                return;
+            }
             JSONArray parts = h.optJSONArray("parts");
             JSONObject req = new JSONObject().put("op", op).put("package", pkg).put("cache", h.optBoolean("cache", false));
             if (user != 0) req.put("user", user);
             if (parts != null) req.put("parts", parts);
-            a.put("parts", parts != null ? parts : new JSONArray().put("data").put("user_de"));
+            a.put("parts", parts != null ? parts : new JSONArray().put("data").put("user_de").put("keystore"));
             long size = 0;
             if (op.equals("import")) {
                 if (!(h.opt("size") instanceof Number)) throw new Server.Failure("bad_params", "size must be a number");

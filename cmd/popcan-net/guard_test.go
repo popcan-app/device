@@ -140,8 +140,8 @@ func TestAppUIDs(t *testing.T) {
 		{0, false}, {1000, false}, {2000, false}, {9999, false}, {65532, false}, {65534, false},
 		{10000, true}, {19999, true}, {20000, true}, {29999, true}, {30000, false}, {89999, false},
 		{90000, true}, {99999, true}, {100000, false}, {101000, false},
-		{110057, true}, {1010057, true}, {1099001, true}, {9929999, true}, {9930000, false},
-		{10000000, true}, {2147483647, true}, {0xfffffffe, true},
+		{110057, true}, {1010057, true}, {1099001, true}, {25610057, true}, {99929999, true}, {99930000, false},
+		{100000000, true}, {2147483647, true}, {0xfffffffe, true},
 	}
 	for _, tt := range tests {
 		if got := isAppUID(tt.uid); got != tt.want {

@@ -21,6 +21,7 @@ final class Ops {
         Logs.start(app);
         AppData.start(app);
         Audio.start(app);
+        Profiles.start(app);
     }
 
     static void features(JSONArray f) {
@@ -47,6 +48,10 @@ final class Ops {
                 return p -> Profiles.ensure(app, p);
             case "profiles.remove":
                 return p -> Profiles.remove(app, p);
+            case "profiles.stop":
+                return p -> Profiles.stop(app, p);
+            case "profiles.policy":
+                return p -> Profiles.policy(app, p);
             case "profiles.install":
                 return p -> Profiles.install(app, p);
             case "display.keyframe":
@@ -73,6 +78,16 @@ final class Ops {
                 return p -> AppData.images(app, p);
             case "appdata.image":
                 return p -> AppData.image(app, p);
+            case "appdata.list":
+                return p -> AppData.list(app, p);
+            case "appdata.stat":
+                return p -> AppData.stat(app, p);
+            case "appdata.mkdir":
+                return p -> AppData.mkdir(app, p);
+            case "appdata.move":
+                return p -> AppData.move(app, p);
+            case "appdata.delete":
+                return p -> AppData.delete(app, p);
             case "device.animations":
                 return p -> DeviceControl.setAnimations(app, p);
             case "net.mitm.window":
