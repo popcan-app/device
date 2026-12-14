@@ -3,6 +3,8 @@ package app.popcan.device;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.net.LocalSocket;
 import android.net.Uri;
@@ -124,8 +126,14 @@ final class Web {
         }
     }
 
-    static boolean allWebViews() {
-        return "eng".equals(Build.TYPE) || "userdebug".equals(Build.TYPE);
+    static boolean allWebViews(Context c) {
+        if ("eng".equals(Build.TYPE) || "userdebug".equals(Build.TYPE)) return true;
+        try {
+            ApplicationInfo ai = c.getPackageManager().getApplicationInfo("com.android.webview", PackageManager.GET_META_DATA);
+            return ai.metaData != null && ai.metaData.getBoolean("app.popcan.webview.SHELL_DEVTOOLS", false);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static JSONObject pages(App app, JSONObject p) throws Exception {
@@ -154,30 +162,34 @@ final class Web {
                     .put("title", t.optString("title")).put("url", t.optString("url"));
             Integer display = null;
             String pkg;
+            if (t.has("displayId")) display = t.getInt("displayId");
             if (webview) {
                 int pid = t.optInt("pid");
                 pkg = processes.get(pid);
                 o.put("pid", pid);
-                Set<Integer> ds = displaysOf(tasks, pkg);
-                if (ds.size() == 1) display = ds.iterator().next();
-                else if (ds.size() > 1) o.put("displays", new JSONArray(ds));
+                if (display == null) {
+                    Set<Integer> ds = displaysOf(tasks, pkg);
+                    if (ds.size() == 1) display = ds.iterator().next();
+                    else if (ds.size() > 1) o.put("displays", new JSONArray(ds));
+                }
             } else {
                 pkg = Browser.CHROMIUM;
                 if (t.has("windowId")) {
                     long w = t.getLong("windowId");
                     o.put("windowId", w);
-                    display = windows.get(w);
+                    if (display == null) display = windows.get(w);
                 }
             }
             if (pkg != null) o.put("package", pkg);
             if (display != null) o.put("display", display);
+            if (!t.optString("slot").isEmpty()) o.put("slot", t.optString("slot"));
             if (t.has("attached")) o.put("attached", t.optBoolean("attached"));
             if (t.has("visible")) o.put("visible", t.optBoolean("visible"));
             if (one && (display == null || display != want)) continue;
             out.put(o);
         }
         return new JSONObject().put("pages", out).put("unreachable", r.optJSONArray("unreachable") != null ? r.getJSONArray("unreachable") : new JSONArray())
-                .put("webviews", allWebViews() ? "all" : "debuggable");
+                .put("webviews", allWebViews(app) ? "all" : "debuggable");
     }
 
     private static Set<Integer> displaysOf(List<ActivityManager.RunningTaskInfo> tasks, String pkg) {

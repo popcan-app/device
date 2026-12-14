@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -37,8 +38,9 @@ const (
 var errUntrusted = errors.New("the socket is not served by its browser")
 
 var (
-	socketName = regexp.MustCompile(`^(chrome_devtools_remote(_[0-9]{1,10})?|webview_devtools_remote_[0-9]{1,10})$`)
-	targetID   = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	socketName  = regexp.MustCompile(`^(chrome_devtools_remote(_[0-9]{1,10})?|webview_devtools_remote_[0-9]{1,10})$`)
+	targetID    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	slotPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 )
 
 type dialFunc func(ctx context.Context, socket string) (net.Conn, error)
@@ -61,6 +63,8 @@ type Target struct {
 	Screen      []int          `json:"screen,omitempty"`
 	WindowID    int64          `json:"windowId,omitempty"`
 	Window      []int          `json:"window,omitempty"`
+	DisplayID   *int           `json:"displayId,omitempty"`
+	Slot        string         `json:"slot,omitempty"`
 	Description map[string]any `json:"-"`
 }
 
@@ -194,6 +198,13 @@ func (d *devtools) list(ctx context.Context, socket string) ([]Target, error) {
 				t.Attached = boolField(desc, "attached", t.Attached)
 				t.Visible = boolField(desc, "visible", nil)
 				t.Empty = boolField(desc, "empty", nil)
+				if di, ok := desc["displayId"].(float64); ok && math.Trunc(di) == di && di >= 0 && di <= 1<<30 {
+					v := int(di)
+					t.DisplayID = &v
+				}
+				if sl, ok := desc["slot"].(string); ok && slotPattern.MatchString(sl) {
+					t.Slot = sl
+				}
 				if x, ok := desc["screenX"].(float64); ok {
 					y, _ := desc["screenY"].(float64)
 					w, _ := desc["width"].(float64)
@@ -210,6 +221,7 @@ func (d *devtools) list(ctx context.Context, socket string) ([]Target, error) {
 		for _, t := range infos {
 			if e, ok := byID[t.ID]; ok {
 				t.Visible, t.Empty, t.Screen, t.Description = e.Visible, e.Empty, e.Screen, e.Description
+				t.DisplayID, t.Slot = e.DisplayID, e.Slot
 			}
 			out = append(out, t)
 		}

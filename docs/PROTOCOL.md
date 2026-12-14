@@ -242,7 +242,7 @@ may change.
 | `display.remove` | `{id}` | removes a Popcan display; its Chromium window is closed and its activities are destroyed |
 | `display.launch` | `{display, package, activity?, newTask?=false, url?}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere. For `org.chromium.chrome` it opens the display's Chromium window (see `browser.open`) at `url` |
 | `display.launch` | `{display, uri, action?="android.intent.action.VIEW", type?, package?, newTask?=false}` | `{component, chooser}` (or `browser.open`'s result plus `component`): an intent with `action`, `uri` as its data (and MIME `type`) started on the display, as a link or a calendar entry is opened (`content://com.android.calendar/events/<id>`, `geo:`, `market:`, `mailto:`). A `http` or `https` VIEW without another `package` opens the display's Chromium window like `browser.open`; anything else starts the activity Android resolves, limited to `package` if given: `not_found` when none handles it, `chooser:true` when Android shows its chooser on that display. Feature `launchUri` |
-| `browser.open` | `{display?=0, url?="about:blank", newWindow?=false}` | `{display, taskId, created}`: the URL in that display's Chromium window, created if the display has none |
+| `browser.open` | `{display?=0, url?="about:blank", newWindow?=false, slot?}` | `{display, taskId, created, slot?}`: the URL in that display's Chromium window, created if the display has none |
 | `browser.close` | `{display?=0}` | closes that display's Chromium window |
 | `browser.list` | | `{windows:[{display, taskId, routed}]}`: every Chromium window; `routed` for the one Popcan opened for its display |
 | `tasks.list` | `{display?}` | `{tasks:[{taskId, display, package?, component?, top?}]}`: running tasks and the display each is on |
@@ -984,8 +984,10 @@ An app that names Chromium itself (`setPackage("org.chromium.chrome")`)
 skips the router: Android then reuses Chromium's plain window, the one a
 launcher icon opens, and moves it to the app's display. Each Chromium
 window counts against Chromium's own limit (20, or 5 under 6.5 GB of
-RAM); all windows share one profile (cookies, logins, history). Event
-`browser.opened {display, taskId, created, url, from?}` reports each
+RAM); `browser.open` may specify an isolated profile `slot` (`display_<id>`
+by default on custom `popcan-app/browser` builds), while unmodified builds share
+one profile (cookies, logins, history). Event
+`browser.opened {display, taskId, created, url, from?, slot?}` reports each
 routed link; `url` is the app's and untrusted. `browser.closed {display,
 taskId, reason}` reports a routed window that went away, within a second:
 `closed` after `browser.close` or `display.remove`, `gone` otherwise

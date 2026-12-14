@@ -569,3 +569,11 @@ Running multiple agents against the same application simultaneously on one conta
 Eliminates `mac80211_hwsim` host kernel module requirements, `wpa_supplicant`, `hostapd`, and the Alpine Linux `nft` userland.
 
 - **`PopcanNoEthernetConnectivity` RRO + `popcan-net -masquerade`.** Extending `PopcanNoEthernetConnectivity` with `config_ethernet_interfaces` (`uplink0;*;;1`) causes `EthernetTracker` to register `uplink0` with `NetworkCapabilities.TRANSPORT_WIFI`, while `popcan-wifi.sh` configures IPv4 NAT with `popcan-net -masquerade`. Tracing writes in `wifi.rc` are cleared, unused `wificond`/`incidentd` services are disabled, and unused system apps are pruned.
+
+## 88. Preparation for `popcan-app/browser` shell WebView DevTools, Zero-Render Idle, and per-slot profiles (2026-12-14)
+
+Prepares `device` for Popcan's own Chromium and Android System WebView builds (`github.com/popcan-app/browser`):
+
+- **Zero-Render Idle property signal.** `build/hwcomposer/hwcomposer.c` updates `debug.popcan.hwc.idle` (`"1"` when `streams == 0 && now >= boost_until_ns`, `"0"` on wake/stream) only on state transitions, letting Chromium/WebView switch to `animate_only` BeginFrames without stopping JS execution.
+- **Deterministic DevTools display mapping & per-slot isolation.** `cmd/popcan-web/cdp.go` parses `displayId` and `slot` from `/json/list` target descriptions, `Web.java` prefers explicit `displayId` before geometry heuristics (resolving 61), and `Browser.java` passes `app.popcan.browser.SLOT` (`display_<id>` by default or an explicit `[A-Za-z0-9_-]{1,32}` `slot` from `browser.open`).
+- **Shell-accessible WebView detection.** `Web.java` reports `webviews:"all"` on `ro.build.type=user` when `com.android.webview` carries `<meta-data android:name="app.popcan.webview.SHELL_DEVTOOLS" android:value="true" />`. `scripts/bump-browser.sh` automates pinning `popcan-app/browser` releases in `versions/16.yaml`, `build/chromium/fetch.sh`, `NOTICE`, and `AGENTS.md` once the first CI release publishes.

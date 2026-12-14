@@ -13,7 +13,7 @@ Abstract `@popcan.web`, one JSON object per line, the same framing as `@popcan.d
 | Method | Params | Result |
 |---|---|---|
 | `ping` | | `{}` |
-| `targets` | | `{targets:[{page, browser, pid?, id, type, title, url, attached?, visible?, empty?, screen?, windowId?, window?}], unreachable:[browser]}` |
+| `targets` | | `{targets:[{page, browser, pid?, id, type, title, url, attached?, visible?, empty?, screen?, windowId?, window?, displayId?, slot?}], unreachable:[browser]}` |
 | `snapshot` | `{page, format, maxBytes?, main?, max?}` | as `web.snapshot` |
 | `html` | `{page, maxBytes?}` | the serialized DOM (`DOM.getOuterHTML`), as `web.html {clean:false}` |
 | `dom`, `forms`, `navigate`, `cookies`, `cookies.clear`, `storage`, `storage.clear`, `eval` | as the `web.*` method of the same name | |

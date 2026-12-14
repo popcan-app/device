@@ -77,7 +77,7 @@ func (f *fakeBrowser) answer(path, method string, params json.RawMessage) (any, 
 func (f *fakeBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/json/list":
-		_, _ = w.Write([]byte(`[{"id":"AB12","type":"page","title":"Shop","url":"https://shop.example/a/b.html","description":"{\"attached\":true,\"visible\":true,\"screenX\":0,\"screenY\":100,\"width\":1080,\"height\":2000}"},{"id":"bad id","type":"page"}]`))
+		_, _ = w.Write([]byte(`[{"id":"AB12","type":"page","title":"Shop","url":"https://shop.example/a/b.html","description":"{\"attached\":true,\"visible\":true,\"screenX\":0,\"screenY\":100,\"width\":1080,\"height\":2000,\"displayId\":3,\"slot\":\"agent_a\"}"},{"id":"bad id","type":"page"}]`))
 		return
 	case "/json/version":
 		_, _ = w.Write([]byte(`{"webSocketDebuggerUrl":"ws://localhost:9222/devtools/browser"}`))
@@ -348,5 +348,29 @@ func TestEvalRefusedFromRoot(t *testing.T) {
 func TestEncodeKeepsHTML(t *testing.T) {
 	if got := string(encode(reply{OK: true, Result: "<b>&</b>"})); !strings.Contains(got, `"<b>&</b>"`) || !strings.HasSuffix(got, "}\n") {
 		t.Fatalf("encode: %q", got)
+	}
+}
+
+func TestTargetsParsesDisplayIDAndSlot(t *testing.T) {
+	o, _ := newOps(t)
+	out := o.handle(context.Background(), []byte(`{"id":1,"method":"targets"}`))
+	var rep struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Targets []Target `json:"targets"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(out, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if !rep.OK || len(rep.Result.Targets) == 0 {
+		t.Fatalf("unexpected targets reply: %s", out)
+	}
+	pg := rep.Result.Targets[0]
+	if pg.DisplayID == nil || *pg.DisplayID != 3 {
+		t.Fatalf("displayId = %v, want 3", pg.DisplayID)
+	}
+	if pg.Slot != "agent_a" {
+		t.Fatalf("slot = %q, want agent_a", pg.Slot)
 	}
 }

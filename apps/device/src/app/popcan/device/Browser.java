@@ -26,6 +26,7 @@ final class Browser {
     static final ComponentName DISPATCHER = new ComponentName(CHROMIUM, "com.google.android.apps.chrome.IntentDispatcher");
     private static final String PREFER_NEW = "com.android.chrome.prefer_new";
     private static final String APP_ID = "com.android.browser.application_id";
+    private static final String EXTRA_SLOT = "app.popcan.browser.SLOT";
 
     private static final Map<Integer, Integer> windows = new ConcurrentHashMap<>();
     private static final Map<String, Integer> lastDisplay = new ConcurrentHashMap<>();
@@ -106,11 +107,17 @@ final class Browser {
     }
 
     static JSONObject open(Context c, int display, Intent src, String from, boolean newWindow) throws Exception {
+        return open(c, display, src, from, newWindow, null);
+    }
+
+    static JSONObject open(Context c, int display, Intent src, String from, boolean newWindow, String slot) throws Exception {
+        String resolvedSlot = slot != null && !slot.isEmpty() ? slot : "display_" + display;
         Uri data = src.getData() != null ? src.getData() : Uri.parse("about:blank");
         Intent i = new Intent(Intent.ACTION_VIEW, data).setComponent(WINDOW);
         Bundle extras = src.getExtras();
         if (extras != null) i.putExtras(extras);
         i.putExtra(APP_ID, from != null ? from : c.getPackageName());
+        i.putExtra(EXTRA_SLOT, resolvedSlot);
         if (from != null) i.putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://" + from));
         i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         ActivityOptions o = ActivityOptions.makeBasic();
@@ -134,7 +141,7 @@ final class Browser {
             windows.put(display, task);
             watch(c);
         }
-        JSONObject r = new JSONObject().put("display", display).put("taskId", task).put("created", created);
+        JSONObject r = new JSONObject().put("display", display).put("taskId", task).put("created", created).put("slot", resolvedSlot);
         JSONObject ev = new JSONObject(r.toString()).put("url", data.toString());
         if (from != null) ev.put("from", from);
         Server.emit("browser.opened", ev);
@@ -196,7 +203,12 @@ final class Browser {
         int display = p.optInt("display", 0);
         if (!Displays.exists(c, display)) throw new Server.Failure("not_found", "no display " + display);
         String url = p.has("url") ? Limits.text(p, "url") : "about:blank";
-        return open(c, display, new Intent(Intent.ACTION_VIEW, Uri.parse(url)), null, p.optBoolean("newWindow"));
+        String slot = null;
+        if (p.has("slot") && !p.isNull("slot")) {
+            slot = p.getString("slot");
+            if (!slot.matches("[A-Za-z0-9_-]{1,32}")) throw new Server.Failure("bad_params", "slot: 1 to 32 ASCII letters, digits, - or _");
+        }
+        return open(c, display, new Intent(Intent.ACTION_VIEW, Uri.parse(url)), null, p.optBoolean("newWindow"), slot);
     }
 
     static JSONObject closeCall(Context c, JSONObject p) throws Exception {

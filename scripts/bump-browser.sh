@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=${1:-popcan-app/browser}
+tag=${2:-}
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+if [[ -z $tag ]]; then
+  tag=$(gh release view --repo "$repo" --json tagName -q .tagName)
+fi
+[[ -n $tag ]] || { echo "no release found in $repo" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+for arch in x86_64 arm64; do
+  gh release download "$tag" --repo "$repo" --pattern "SHA256SUMS-$arch.txt" --dir "$tmp"
+done
+
+sha_of() {
+  local f=$1 name=$2
+  awk -v n="$name" '$2 == n { print $1 }' "$f"
+}
+
+cr_amd64=$(sha_of "$tmp/SHA256SUMS-x86_64.txt" "chromium-$tag-x86_64.apk")
+wv_amd64=$(sha_of "$tmp/SHA256SUMS-x86_64.txt" "webview-$tag-x86_64.apk")
+cr_arm64=$(sha_of "$tmp/SHA256SUMS-arm64.txt" "chromium-$tag-arm64.apk")
+wv_arm64=$(sha_of "$tmp/SHA256SUMS-arm64.txt" "webview-$tag-arm64.apk")
+
+for h in "$cr_amd64" "$wv_amd64" "$cr_arm64" "$wv_arm64"; do
+  [[ $h =~ ^[0-9a-f]{64}$ ]] || { echo "invalid sha256 in release $tag: '$h'" >&2; exit 1; }
+done
+
+gh release download "$tag" --repo "$repo" --pattern "chromium-$tag-arm64.apk" --dir "$tmp"
+cert=$(apksigner verify --print-certs "$tmp/chromium-$tag-arm64.apk" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -1)
+[[ $cert =~ ^[0-9a-f]{64}$ ]] || { echo "failed to read signer cert sha256" >&2; exit 1; }
+
+python3 - "$root" "$repo" "$tag" "$cr_amd64" "$cr_arm64" "$wv_amd64" "$wv_arm64" "$cert" <<'PY'
+import re, sys
+from pathlib import Path
+
+root, repo, tag, ca, cr, wa, wr, cert = sys.argv[1:9]
+root = Path(root)
+
+v = (root / "versions/16.yaml").read_text()
+v = re.sub(r"(?m)^# Chromium and its WebView from .*\n", f"# Chromium and its WebView from github.com/{repo}.\n", v)
+v = re.sub(
+    r"(?s)chromium:\n  version: .*?\n  sha256:\n    amd64: [0-9a-f]+\n    arm64: [0-9a-f]+\n  webview-sha256:\n    amd64: [0-9a-f]+\n    arm64: [0-9a-f]+\n",
+    f"chromium:\n  version: {tag}\n  sha256:\n    amd64: {ca}\n    arm64: {cr}\n  webview-sha256:\n    amd64: {wa}\n    arm64: {wr}\n",
+    v,
+)
+(root / "versions/16.yaml").write_text(v)
+
+f = (root / "build/chromium/fetch.sh").read_text()
+f = re.sub(r"REPO=\$\{CHROMIUM_REPO:-[^}]+\}", f"REPO=${{CHROMIUM_REPO:-{repo}}}", f)
+f = re.sub(r"cert=\$\{CHROMIUM_CERT:-[^}]+\}", f"cert=${{CHROMIUM_CERT:-{cert}}}", f)
+(root / "build/chromium/fetch.sh").write_text(f)
+
+n = (root / "NOTICE").read_text()
+n = re.sub(r"- Chromium and its WebView, built by [^\n]+\n  \(https://github\.com/[^)]+\)", f"- Chromium and its WebView, built by {repo}\n  (https://github.com/{repo})", n)
+(root / "NOTICE").write_text(n)
+
+a = (root / "AGENTS.md").read_text()
+a = re.sub(r"[A-Za-z0-9_.-]+/chromium-builds", repo, a)
+(root / "AGENTS.md").write_text(a)
+PY
+
+echo "bumped $repo to $tag (cert $cert)"

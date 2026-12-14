@@ -132,6 +132,7 @@ type BrowserOpen struct {
 	Display   int    `json:"display"`
 	URL       string `json:"url,omitempty"`
 	NewWindow bool   `json:"newWindow,omitempty"`
+	Slot      string `json:"slot,omitempty"`
 }
 
 type BrowserOpened struct {
@@ -140,6 +141,7 @@ type BrowserOpened struct {
 	Created bool   `json:"created"`
 	URL     string `json:"url,omitempty"`
 	From    string `json:"from,omitempty"`
+	Slot    string `json:"slot,omitempty"`
 }
 
 type BrowserClosed struct {

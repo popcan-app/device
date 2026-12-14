@@ -4,17 +4,18 @@
 # libraries: chromium-<v>-<arch>.apk and webview-<v>-<arch>.apk.
 set -eu
 V=$CHROMIUM_VERSION
+REPO=${CHROMIUM_REPO:-holtdroid/chromium-builds}
 case "$TARGETARCH" in
   amd64) arch=x86_64 abi=x86_64 cs=$CHROMIUM_SHA256_AMD64 ws=$WEBVIEW_SHA256_AMD64 ;;
   arm64) arch=arm64 abi=arm64-v8a cs=$CHROMIUM_SHA256_ARM64 ws=$WEBVIEW_SHA256_ARM64 ;;
   *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;;
 esac
-cert=32a2fc74d731105859e5a85df16d95f102d85b22099b8064c5d8915c61dad1e0
+cert=${CHROMIUM_CERT:-32a2fc74d731105859e5a85df16d95f102d85b22099b8064c5d8915c61dad1e0}
 mkdir -p /out
 for spec in "chromium org.chromium.chrome $cs" "webview com.android.webview $ws"; do
   set -- $spec
   f=/out/$1.apk
-  curl -fsSLo "$f" "https://github.com/holtdroid/chromium-builds/releases/download/$V/$1-$V-$arch.apk"
+  curl -fsSLo "$f" "https://github.com/$REPO/releases/download/$V/$1-$V-$arch.apk"
   echo "$3  $f" | sha256sum -c -
   [ "$(aapt2 dump packagename "$f")" = "$2" ]
   apksigner verify --print-certs "$f" | grep -q "SHA-256 digest: $cert"

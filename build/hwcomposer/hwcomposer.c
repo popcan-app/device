@@ -87,6 +87,7 @@ struct device {
     int vsync_on;
     int stop;
     int listen_fd;
+    int idle_prop;
 };
 
 static const struct hw_module_t* base_module;
@@ -148,6 +149,14 @@ static int allowed_peer(int fd) {
     return app != (uid_t)-1 && cred.uid == app;
 }
 
+static void update_idle_prop(struct device* d, int64_t now) {
+    int idle = d->streams == 0 && now >= d->boost_until_ns;
+    if (d->idle_prop != idle) {
+        d->idle_prop = idle;
+        __system_property_set("debug.popcan.hwc.idle", idle ? "1" : "0");
+    }
+}
+
 static void* vsync_main(void* arg) {
     struct device* d = arg;
     int64_t next_ns = mono_ns();
@@ -159,6 +168,7 @@ static void* vsync_main(void* arg) {
             continue;
         }
         int64_t now = mono_ns();
+        update_idle_prop(d, now);
         int64_t period = popcan_vsync_period(d->base_ns, d->streams, now, d->boost_until_ns);
         if (next_ns > now + period) next_ns = now + period;
         if (now < next_ns) {
@@ -188,10 +198,13 @@ static void handle_client(struct device* d, int fd) {
         if (s < 0) s = 0;
         if (s > 64) s = 64;
         d->streams = s;
+        update_idle_prop(d, mono_ns());
         pthread_cond_broadcast(&d->cond);
     } else if (strncmp(buf, "boost", 5) == 0) {
-        int64_t until = mono_ns() + POPCAN_BOOST_HOLD_NS;
+        int64_t now = mono_ns();
+        int64_t until = now + POPCAN_BOOST_HOLD_NS;
         if (until > d->boost_until_ns) d->boost_until_ns = until;
+        update_idle_prop(d, now);
         pthread_cond_broadcast(&d->cond);
     }
     pthread_mutex_unlock(&d->mu);
@@ -332,6 +345,7 @@ static int mod_open(const struct hw_module_t* module, const char* id, struct hw_
     d->dev.getDisplayAttributes = hwc_get_attrs;
     d->base_ns = read_base_period();
     d->listen_fd = -1;
+    d->idle_prop = -1;
     pthread_mutex_init(&d->mu, NULL);
     pthread_condattr_t cattr;
     pthread_condattr_init(&cattr);

@@ -24,6 +24,7 @@ type WebPage struct {
 	Display  *int   `json:"display,omitempty"`
 	Displays []int  `json:"displays,omitempty"`
 	WindowID int64  `json:"windowId,omitempty"`
+	Slot     string `json:"slot,omitempty"`
 	Attached *bool  `json:"attached,omitempty"`
 	Visible  *bool  `json:"visible,omitempty"`
 }
