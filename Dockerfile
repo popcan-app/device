@@ -30,16 +30,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
       openjdk-21-jdk-headless && rm -rf /var/lib/apt/lists/*
 WORKDIR /w
 RUN set -eux; \
-    curl -fsSLo ndk.zip "https://dl.google.com/android/repository/android-ndk-$NDK-linux.zip"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo ndk.zip "https://dl.google.com/android/repository/android-ndk-$NDK-linux.zip"; \
     echo "$NDK_SHA256  ndk.zip" | sha256sum -c -; \
     unzip -q ndk.zip; mv "android-ndk-$NDK" ndk; rm ndk.zip; \
-    curl -fsSLo bt.zip "https://dl.google.com/android/repository/$BUILD_TOOLS_ZIP"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo bt.zip "https://dl.google.com/android/repository/$BUILD_TOOLS_ZIP"; \
     echo "$BUILD_TOOLS_SHA256  bt.zip" | sha256sum -c -; \
     unzip -q bt.zip; mv android-15 build-tools; rm bt.zip; \
-    curl -fsSLo platform.zip "https://dl.google.com/android/repository/$PLATFORM_ZIP"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo platform.zip "https://dl.google.com/android/repository/$PLATFORM_ZIP"; \
     echo "$PLATFORM_SHA256  platform.zip" | sha256sum -c -; \
     unzip -q platform.zip 'android-36/android.jar'; mv android-36 platform; rm platform.zip; \
-    curl -fsSLo aapt2.jar "https://dl.google.com/android/maven2/com/android/tools/build/aapt2/$AAPT2_VERSION/aapt2-$AAPT2_VERSION-linux.jar"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo aapt2.jar "https://dl.google.com/android/maven2/com/android/tools/build/aapt2/$AAPT2_VERSION/aapt2-$AAPT2_VERSION-linux.jar"; \
     echo "$AAPT2_SHA256  aapt2.jar" | sha256sum -c -; \
     unzip -q aapt2.jar aapt2 -d /usr/local/bin; rm aapt2.jar; chmod 755 /usr/local/bin/aapt2; \
     printf '#!/bin/sh\nexec java -jar /w/build-tools/lib/apksigner.jar "$@"\n' > /usr/local/bin/apksigner; \
@@ -83,7 +83,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /w
 COPY --from=sdk /w/ndk /w/ndk
 RUN set -eux; \
-    curl -fsSLo mesa.tar.xz "https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo mesa.tar.xz "https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz"; \
     echo "$MESA_SHA256  mesa.tar.xz" | sha256sum -c -; \
     mkdir mesa; tar -xJf mesa.tar.xz -C mesa --strip-components=1; rm mesa.tar.xz
 RUN set -eux; \
@@ -140,7 +140,7 @@ ARG STB_COMMIT=003501f6d7a8668ce8b6d875e34dd97ad0d5d5b5
 ARG STB_SHA256=cbd5f0ad7a9cf4468affb36354a1d2338034f2c12473cf1a8e32053cb6914a05
 RUN set -eux; \
     mkdir -p src; \
-    curl -fsSLo src/stb_image_write.h "https://raw.githubusercontent.com/nothings/stb/$STB_COMMIT/stb_image_write.h"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo src/stb_image_write.h "https://raw.githubusercontent.com/nothings/stb/$STB_COMMIT/stb_image_write.h"; \
     echo "$STB_SHA256  src/stb_image_write.h" | sha256sum -c -
 COPY build/camera/hal.cpp /w/src/
 COPY build/camera/include/ /w/src/include/
@@ -236,7 +236,7 @@ COPY --from=redroid /system/framework/framework-res.apk /in/
 RUN set -eux; \
     mkdir /key; \
     for f in platform.pk8 platform.x509.pem; do \
-      curl -fsSL "https://android.googlesource.com/platform/build/+/refs/tags/$AOSP_BUILD_TAG/target/product/security/$f?format=TEXT" | base64 -d > "/key/$f"; \
+      curl --retry 5 --retry-delay 5 --retry-all-errors -fsSL "https://android.googlesource.com/platform/build/+/refs/tags/$AOSP_BUILD_TAG/target/product/security/$f?format=TEXT" | base64 -d > "/key/$f"; \
     done; \
     printf '%s  /key/platform.pk8\n%s  /key/platform.x509.pem\n' "$PLATFORM_PK8_SHA256" "$PLATFORM_CERT_SHA256" | sha256sum -c -; \
     apksigner verify --print-certs /in/framework-res.apk | grep -q "Signer #1 certificate SHA-256 digest: $PLATFORM_CERT_DIGEST"
@@ -271,8 +271,8 @@ COPY --from=redroid /system/apex/com.android.bt* /in/bt/
 COPY build/services/ /w/services/
 RUN set -eux; \
     mkdir -p /w/services/lib; \
-    curl -fsSLo /w/services/lib/smali-dexlib2.jar "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-dexlib2/$DEXLIB2_VERSION/smali-dexlib2-$DEXLIB2_VERSION.jar"; \
-    curl -fsSLo /w/services/lib/guava.jar "https://repo1.maven.org/maven2/com/google/guava/guava/$GUAVA_VERSION/guava-$GUAVA_VERSION.jar"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo /w/services/lib/smali-dexlib2.jar "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-dexlib2/$DEXLIB2_VERSION/smali-dexlib2-$DEXLIB2_VERSION.jar"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo /w/services/lib/guava.jar "https://repo1.maven.org/maven2/com/google/guava/guava/$GUAVA_VERSION/guava-$GUAVA_VERSION.jar"; \
     printf '%s  /w/services/lib/smali-dexlib2.jar\n%s  /w/services/lib/guava.jar\n' "$DEXLIB2_SHA256" "$GUAVA_SHA256" | sha256sum -c -; \
     sh /w/services/build.sh
 
@@ -290,10 +290,10 @@ COPY build/contacts/ /w/contacts/
 RUN set -eux; \
     mkdir -p /key /w/contacts/lib; \
     for f in shared.pk8 shared.x509.pem; do \
-      curl -fsSL "https://android.googlesource.com/platform/build/+/refs/tags/$AOSP_BUILD_TAG/target/product/security/$f?format=TEXT" | base64 -d > "/key/$f"; \
+      curl --retry 5 --retry-delay 5 --retry-all-errors -fsSL "https://android.googlesource.com/platform/build/+/refs/tags/$AOSP_BUILD_TAG/target/product/security/$f?format=TEXT" | base64 -d > "/key/$f"; \
     done; \
-    curl -fsSLo /w/contacts/lib/smali-dexlib2.jar "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-dexlib2/$DEXLIB2_VERSION/smali-dexlib2-$DEXLIB2_VERSION.jar"; \
-    curl -fsSLo /w/contacts/lib/guava.jar "https://repo1.maven.org/maven2/com/google/guava/guava/$GUAVA_VERSION/guava-$GUAVA_VERSION.jar"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo /w/contacts/lib/smali-dexlib2.jar "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-dexlib2/$DEXLIB2_VERSION/smali-dexlib2-$DEXLIB2_VERSION.jar"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo /w/contacts/lib/guava.jar "https://repo1.maven.org/maven2/com/google/guava/guava/$GUAVA_VERSION/guava-$GUAVA_VERSION.jar"; \
     printf '%s  /key/shared.pk8\n%s  /key/shared.x509.pem\n%s  /w/contacts/lib/smali-dexlib2.jar\n%s  /w/contacts/lib/guava.jar\n' \
       "$SHARED_PK8_SHA256" "$SHARED_CERT_SHA256" "$DEXLIB2_SHA256" "$GUAVA_SHA256" | sha256sum -c -; \
     SHARED_CERT_DIGEST="$SHARED_CERT_DIGEST" sh /w/contacts/build.sh
@@ -347,7 +347,7 @@ RUN set -eux; \
         arm64) zip="$SYSTEM_IMAGE_ZIP_ARM64"; sha="$SYSTEM_IMAGE_SHA256_ARM64"; dir=arm64-v8a ;; \
         *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
       esac; \
-      curl -fsSLo sys.zip "https://dl.google.com/android/repository/sys-img/google_apis/$zip"; \
+      curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo sys.zip "https://dl.google.com/android/repository/sys-img/google_apis/$zip"; \
       echo "$sha  sys.zip" | sha256sum -c -; \
       unzip -q sys.zip "$dir/system.img"; \
       rm sys.zip; \
