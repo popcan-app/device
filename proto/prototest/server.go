@@ -41,32 +41,34 @@ type WebPage struct {
 }
 
 type State struct {
-	Hello         proto.Hello
-	Displays      []proto.Display
-	Windows       []proto.Window
-	Apps          []proto.App
-	Packages      []proto.InstalledPackage
-	Notifications []proto.Notification
-	Net           proto.NetState
-	Pages         []WebPage
-	Files         map[string][]byte
-	Logs          []proto.LogEntry
-	Clip          proto.Clip
-	Visibility    []proto.ContactsVisibilityRule
-	Device        proto.DeviceState
-	Screen        []byte
-	AudioPCM      []byte
-	AudioPackets  [][]byte
-	ReadyWait     time.Duration
-	Permissions   []proto.AppPermissions
-	Access        []proto.AppAccess
-	Sizes         []proto.AppSize
-	APKs          map[string][]APK
-	Core          []string
-	Storage       proto.DeviceStorage
-	ImeSuppressed bool
-	Policy        *proto.PermissionPolicy
-	Profiles      []proto.Profile
+	Hello          proto.Hello
+	Displays       []proto.Display
+	Windows        []proto.Window
+	Apps           []proto.App
+	Packages       []proto.InstalledPackage
+	Notifications  []proto.Notification
+	Net            proto.NetState
+	Pages          []WebPage
+	Files          map[string][]byte
+	Logs           []proto.LogEntry
+	Clip           proto.Clip
+	Visibility     []proto.ContactsVisibilityRule
+	Device         proto.DeviceState
+	Screen         []byte
+	AudioPCM       []byte
+	AudioPackets   [][]byte
+	ReadyWait      time.Duration
+	Permissions    []proto.AppPermissions
+	Access         []proto.AppAccess
+	Sizes          []proto.AppSize
+	APKs           map[string][]APK
+	Core           []string
+	Storage        proto.DeviceStorage
+	ImeSuppressed  bool
+	Policy         *proto.PermissionPolicy
+	Profiles       []proto.Profile
+	Services       proto.ServicesState
+	GoogleAccounts []proto.GoogleAccount
 }
 
 type Call struct {
@@ -191,6 +193,7 @@ func New(st State) *Server {
 	}
 	s.builtin()
 	s.manage()
+	s.services()
 	return s
 }
 
@@ -256,12 +259,12 @@ func (s *Server) SetReady() {
 }
 
 func waitsForReady(method string) bool {
-	for _, p := range []string{"apps.", "packages.", "contacts.", "calendar.", "profiles."} {
+	for _, p := range []string{"apps.", "packages.", "contacts.", "calendar.", "profiles.", "accounts."} {
 		if strings.HasPrefix(method, p) {
 			return true
 		}
 	}
-	return method == "display.launch"
+	return method == "display.launch" || method == "services.configure"
 }
 
 func (s *Server) awaitReady() error {

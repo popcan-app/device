@@ -429,6 +429,7 @@ final class Profiles {
 
     private static void startUser(UserManager um, int userId) throws Exception {
         setMcsStandby(userId, false);
+        Services.applyUser(userId);
         UserHandle handle = of(userId);
         if (isRunning(um, handle) && isUnlocked(um, handle)) {
             Signatures.reconcileUser(userId);

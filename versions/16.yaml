@@ -22,6 +22,27 @@ chromium:
     amd64: d34066d8d0b4ae116cc105088c7098d0d3e8df1664931b47a4fa00f109f0fb25
     arm64: e9b29742a0d497260df972521ea0769eb195b6b6c8f242ac3284793d2b6408fc
 
+# microG's GmsCore and FakeStore, rebuilt and signed by github.com/popcan-app/services.
+services:
+  version: 0.3.18.252432
+  commit: 8da310982a6dd592384fb934edbd642ff8bf2db3
+  cert-sha256: f0e672af4dda73004c2493a2e5b45642935fad005731cf491049abf542e62910
+  gms-sha256:
+    amd64: 2b07a555fe4e5a4b3da75d4abdcfa09f58a215dda43a77e8bd5dd1f54ae0b038
+    arm64: c93d860a4f5b920113c54ab238f44fade017c81e3ae1c12c22c156934c8bd71c
+  vending-sha256:
+    amd64: eb6e445d9696748341d15700e3b0279404ba6607bf349cc06cdf9c52a29a95ec
+    arm64: 326e317e1a37d7b2c5089cc38b6eebfaa05caaabe98787eec0f813b3b514c728
+
+# Popcan Store from github.com/popcan-app/store: GPL-3.0-only, the released APK
+# (one for both architectures) and the source archive released with it.
+store:
+  version: 0.1.0
+  commit: 9e6167d7d4326746b367f1a5993695c79dba5303
+  cert-sha256: 7e7446d330ca6fd985be628e1ab376bcfe76692e0c3896d0bc5d9d273463092d
+  sha256: ac9207bd23933baf471034c712f482c0bc2db267d4f5c91ad58f00396f9e0515
+  source-sha256: 911a140650aa1a1b04db3ee622d3715b0304eeaef09de0d043086a1f997ba74f
+
 # Vulkan drivers built from source with GPU=mesa (amd64 only).
 mesa:
   version: 26.2.5

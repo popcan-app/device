@@ -26,6 +26,7 @@ final class Ops {
 
     static void features(JSONArray f) {
         f.put("screen").put("files").put("logs").put("appdata").put("appImages").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze");
+        Services.features(f);
     }
 
     static Server.Handler handler(App app, String method) {
@@ -42,6 +43,16 @@ final class Ops {
                 return p -> Apps.running(app, p);
             case "apps.freeze":
                 return p -> Apps.freeze(app, p);
+            case "services.configure":
+                return Services::configure;
+            case "services.state":
+                return Services::state;
+            case "accounts.google.list":
+                return p -> GoogleAccounts.list(app);
+            case "accounts.google.add":
+                return p -> GoogleAccounts.add(app, p);
+            case "accounts.google.remove":
+                return p -> GoogleAccounts.remove(app, p);
             case "profiles.list":
                 return p -> Profiles.list(app);
             case "profiles.ensure":

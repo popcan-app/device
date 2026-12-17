@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,18 @@ func TestRejects(t *testing.T) {
 		"bad version": func(s string) string {
 			return strings.Replace(s, "version: "+parsed.Chromium.Version, "version: 159 0", 1)
 		},
+		"short services certificate": func(s string) string {
+			return strings.Replace(s, parsed.Services.Cert, parsed.Services.Cert[:40], 1)
+		},
+		"missing vending checksum": func(s string) string {
+			return strings.Replace(s, "    arm64: "+parsed.Services.VendingSHA256.ARM64, "", 1)
+		},
+		"missing store certificate": func(s string) string {
+			return strings.Replace(s, "  cert-sha256: "+parsed.Store.Cert, "", 1)
+		},
+		"branch instead of a store commit": func(s string) string {
+			return strings.Replace(s, parsed.Store.Commit, "main", 1)
+		},
 		"two documents": func(s string) string { return s + "\n---\nredroid: {}\n" },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -80,5 +93,51 @@ func TestDockerfileBaseMatches(t *testing.T) {
 	}
 	if !strings.Contains(string(df), "\nARG REDROID_IMAGE="+p.Redroid.Image+"\n") {
 		t.Fatal("the Dockerfile's REDROID_IMAGE default differs from redroid.image in versions/16.yaml")
+	}
+}
+
+func TestNoticeNamesBundledReleases(t *testing.T) {
+	data, err := os.ReadFile("../../versions/16.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"../../NOTICE", "../../docs/SOURCE.md"} {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{p.Services.Version, p.Services.Commit, p.Store.Version, p.Store.Commit, "GPL-3.0"} {
+			if !strings.Contains(string(text), want) {
+				t.Errorf("%s does not name %s", file, want)
+			}
+		}
+	}
+}
+
+func TestEveryArgumentReachesTheDockerfile(t *testing.T) {
+	data, err := os.ReadFile("../../versions/16.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, err := p.args()
+	if err != nil {
+		t.Fatal(err)
+	}
+	df, err := os.ReadFile("../../Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range args {
+		if !regexp.MustCompile(`(?m)^ARG ` + a[0] + `(=|$)`).Match(df) {
+			t.Errorf("the Dockerfile has no ARG %s", a[0])
+		}
 	}
 }

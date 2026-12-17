@@ -30,6 +30,8 @@ var Methods = []string{
 	"ca.list", "ca.add", "ca.remove",
 	"packages.install", "packages.info", "packages.list", "packages.uninstall", "packages.uploads", "packages.discard", "packages.system.list", "packages.system.remove",
 	"signatures.state", "signatures.set", "signatures.grant", "signatures.revoke",
+	"services.state", "services.configure",
+	"accounts.google.list", "accounts.google.add", "accounts.google.remove",
 	"clipboard.get", "clipboard.set", "clipboard.clear",
 	"files.list", "files.stat", "files.mkdir", "files.move", "files.delete",
 	"logs.read",
@@ -83,6 +85,7 @@ const (
 	EventPackagesInstalled     = "packages.installed"
 	EventPackagesFailed        = "packages.failed"
 	EventSignaturesChanged     = "signatures.changed"
+	EventServicesChanged       = "services.changed"
 	EventWebEvaluated          = "web.evaluated"
 	EventWebEvalPolicy         = "web.evalPolicy"
 	EventContactsChanged       = "contacts.changed"
@@ -306,6 +309,7 @@ var eventTypes = map[string]func() any{
 	EventPackagesInstalled:     func() any { return new(PackagesInstalled) },
 	EventPackagesFailed:        func() any { return new(PackagesFailed) },
 	EventSignaturesChanged:     func() any { return new(SignatureState) },
+	EventServicesChanged:       func() any { return new(ServicesState) },
 	EventWebEvaluated:          func() any { return new(WebEvaluated) },
 	EventWebEvalPolicy:         func() any { return new(EvalState) },
 	EventContactsChanged:       func() any { return new(Dirty) },

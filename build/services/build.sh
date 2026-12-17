@@ -19,8 +19,9 @@ else
 fi
 javac -nowarn --release 11 -encoding UTF-8 -cp "$JAR" -d stubs-classes $(find stubs -name '*.java')
 javac -nowarn --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR" -d helper-classes $(find src -name '*.java')
-javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR:helper-classes" -d test-classes PopcanMockLogicTest.java
+javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR:helper-classes" -d test-classes PopcanMockLogicTest.java PopcanServicesTest.java
 java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.PopcanMockLogicTest
+java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.pm.PopcanServicesTest
 rm -rf test-classes
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 28 --lib "$JAR" --classpath stubs-classes \
   --output helper-dex $(find helper-classes -name '*.class')
@@ -64,16 +65,23 @@ one 'invoke-static {v1, v2}, Lcom/android/server/PopcanBluetooth;.tryStart:(Lcom
 one 'invoke-virtual {v1, v2, v3}, Lcom/android/server/SystemServiceManager;.startServiceFromJarBase:(Ljava/lang/String;Ljava/lang/String;)Lcom/android/server/SystemService;'
 one 'invoke-virtual {v1}, Lcom/android/server/TelephonyRegistry;.systemRunningBase:()V'
 one 'invoke-static {v1}, Lcom/android/server/PopcanTelephony;.onTelephonyRegistryRunning:(Lcom/android/server/TelephonyRegistry;)V'
+one 'invoke-static {v0, v1, v2, v3}, Lcom/android/server/pm/ScanPackageUtils;.applyPolicyBase:(Lcom/android/internal/pm/parsing/pkg/ParsedPackage;ILcom/android/server/pm/pkg/AndroidPackage;Z)V'
+one 'invoke-static {v0}, Lcom/android/server/pm/PopcanServices;.scanned:(Lcom/android/internal/pm/parsing/pkg/ParsedPackage;)V'
+one 'invoke-virtual {v0}, Lcom/android/server/pm/PackageManagerService;.systemReadyBase:()V'
+one 'invoke-static {}, Lcom/android/server/pm/PopcanServices;.ready:()V'
+one 'invoke-static {v2}, Lcom/android/server/pm/PopcanServices;.ignores:(Ljava/util/List;)Z'
+one 'invoke-virtual {v1, v2, v3, v4}, Lcom/android/server/pm/PackageManagerService;.setEnabledSettingsBase:(Ljava/util/List;ILjava/lang/String;)V'
 grep -A 12 "name          : 'getTouchOcclusionMode'" dump.txt | grep -q '|0000: const/4 v0, #int 2'
 grep -q "com.android.server.pm.ComputerEngine.generatePackageInfoBase:(Lcom/android/server/pm/pkg/PackageStateInternal;JI)Landroid/content/pm/PackageInfo;" dump.txt
 grep -q 'com.android.server.wm.Dimmer$DimState.makeDimLayerBase:()Landroid/view/SurfaceControl;' dump.txt
 helpers="patched/classes$((n + 1)).dex"
 for cls in \
-  SignatureOverride PopcanTouches PopcanDisplays PopcanProfiles PopcanClipboard PopcanLocation \
+  SignatureOverride PopcanServices PopcanTouches PopcanDisplays PopcanProfiles PopcanClipboard PopcanLocation \
   ../PopcanBluetooth ../PopcanTelephony ../PopcanBluetoothManagerStub ../PopcanBluetoothAdapterStub \
   ../PopcanBluetoothScanStub ../PopcanBluetoothGattStub ../PopcanTelephonyStub ../PopcanSubStub ../PopcanPhoneSubInfoStub; do
   case "$cls" in
     SignatureOverride) desc="Lcom/android/server/pm/SignatureOverride;" ;;
+    PopcanServices) desc="Lcom/android/server/pm/PopcanServices;" ;;
     PopcanTouches) desc="Lcom/android/server/wm/PopcanTouches;" ;;
     PopcanDisplays) desc="Lcom/android/server/display/PopcanDisplays;" ;;
     PopcanProfiles) desc="Lcom/android/server/pm/PopcanProfiles;" ;;

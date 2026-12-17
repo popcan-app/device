@@ -242,7 +242,7 @@ final class SystemPackages {
             for (int i = 0; i < list.length(); i++) {
                 JSONObject e = list.getJSONObject(i);
                 String id = e.getString("id"), st = e.getString("state");
-                if (st.equals("pending-remove") && !new File(root, id).exists()) {
+                if ((st.equals("pending-remove") || Services.managed(e.getString("package"))) && !new File(root, id).exists()) {
                     meta.remove(id);
                     changed = true;
                     continue;

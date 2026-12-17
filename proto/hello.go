@@ -69,6 +69,8 @@ const (
 	FeatureLinkSelection      = "linkSelection"
 	FeatureProfiles           = "profiles"
 	FeatureAppFreeze          = "appFreeze"
+	FeatureServices           = "services"
+	FeatureGoogleAccounts     = "googleAccounts"
 )
 
 var Features = []string{
@@ -91,6 +93,7 @@ var Features = []string{
 	FeatureLinkSelection,
 	FeatureProfiles,
 	FeatureAppFreeze,
+	FeatureServices, FeatureGoogleAccounts,
 }
 
 type Image struct {

@@ -3,7 +3,8 @@
 # fixtures (and the image when IMAGE is empty) into IT_WORK. run: boots the device the way
 # scripts/boot.sh does on an internal management network plus an uplink, starts a peer on the
 # management network (and, as a far host behind the uplink, on the uplink), runs the suite from a sidecar sharing the device's network namespace,
-# restarts the device for the restart phase, and removes every container, network and volume
+# counting what every app uid sends from the first second of a boot (phase count),
+# restarts the device for the restart and again phases, and removes every container, network and volume
 # it made (IT_KEEP=1 keeps them). IT_PREBUILT=1 reuses the probe and fixtures already in
 # IT_WORK/assets; IT_BOOT_TIMEOUT (a Go duration, 3m by default) bounds the wait for the device.
 set -euo pipefail
@@ -69,13 +70,17 @@ run() {
 
   IMAGE=$image NAME=$name-device MGMT_NETWORK=$name-mgmt UPLINK_NETWORK=$name-uplink ADB_KEY= ADB_PORT= \
     bash scripts/boot.sh >/dev/null
+  suite count >/dev/null
   run_args=()
   [ -z "${IT_RUN:-}" ] || run_args=(-test.run "$IT_RUN")
   status=0
   suite "" "${run_args[@]}" || status=$?
   if [ -z "${IT_RUN:-}" ]; then
     docker restart "$name-device" >/dev/null
+    suite count >/dev/null
     suite restart -test.run '^TestRestart|^TestHello$' || status=$?
+    docker restart "$name-device" >/dev/null
+    suite again -test.run '^TestAgain|^TestHello$' || status=$?
   fi
   return $status
 }

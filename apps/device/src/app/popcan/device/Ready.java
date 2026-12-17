@@ -24,7 +24,8 @@ final class Ready {
 
     static boolean gated(String method) {
         return method.startsWith("apps.") || method.startsWith("packages.") || method.startsWith("contacts.")
-                || method.startsWith("calendar.") || method.startsWith("profiles.") || method.equals("display.launch");
+                || method.startsWith("calendar.") || method.startsWith("profiles.") || method.startsWith("accounts.")
+                || method.equals("services.configure") || method.equals("display.launch");
     }
 
     static void start(App app) {

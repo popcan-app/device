@@ -26,7 +26,6 @@ import org.json.JSONObject;
 final class Signatures {
     static final String PERMISSION = "android.permission.FAKE_PACKAGE_SIGNATURE";
     static final String META = "fake-signature";
-    private static final String JAR = "/system/framework/popcan/services.jar";
 
     private static Context ctx;
 
@@ -56,6 +55,7 @@ final class Signatures {
         List<PackageInfo> all = pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS | PackageManager.GET_META_DATA));
         all.sort((a, b) -> a.packageName.compareTo(b.packageName));
         for (PackageInfo pi : all) {
+            if (Services.managed(pi.packageName)) continue;
             boolean requested = requested(pi), declared = declared(pi);
             if (!requested && !declared && !chosen.contains(pi.packageName)) continue;
             seen.add(pi.packageName);
@@ -67,7 +67,7 @@ final class Signatures {
             if (!seen.contains(pkg)) list.put(new JSONObject().put("package", pkg).put("chosen", true).put("installed", false));
         }
         boolean enabled = flag().exists(), active = active();
-        return new JSONObject().put("available", new File(JAR).isFile()).put("enabled", enabled).put("active", active)
+        return new JSONObject().put("available", Services.jar()).put("enabled", enabled).put("active", active)
                 .put("restartRequired", enabled != active).put("packages", list);
     }
 
@@ -83,7 +83,7 @@ final class Signatures {
             reconcileAll();
             return changed();
         }
-        if (!new File(JAR).isFile()) throw new Server.Failure("unsupported", "this image has no signature override");
+        if (!Services.jar()) throw new Server.Failure("unsupported", "this image has no signature override");
         TreeSet<String> add = new TreeSet<>();
         JSONArray pkgs = p.optJSONArray("packages");
         for (int i = 0; pkgs != null && i < pkgs.length(); i++) {
@@ -117,6 +117,7 @@ final class Signatures {
         TreeSet<String> chosen = chosen();
         boolean had = chosen.remove(pkg);
         boolean granted = ctx.getPackageManager().checkPermission(PERMISSION, pkg) == PackageManager.PERMISSION_GRANTED;
+        if (Services.managed(pkg)) throw managed(pkg);
         if (!had && !granted) throw new Server.Failure("not_found", pkg + " has no signature override");
         save(chosen);
         revoke(pkg);
@@ -142,7 +143,7 @@ final class Signatures {
             if (pkgs == null) return;
             for (Object item : pkgs) {
                 PackageInfo pi = (PackageInfo) item;
-                if (pi == null || pi.packageName.equals(ctx.getPackageName()) || !requested(pi)) continue;
+                if (pi == null || pi.packageName.equals(ctx.getPackageName()) || Services.managed(pi.packageName) || !requested(pi)) continue;
                 boolean want = enabled && chosen.contains(pi.packageName) && declared(pi);
                 String method = want ? "grantRuntimePermission" : "revokeRuntimePermission";
                 try {
@@ -171,7 +172,7 @@ final class Signatures {
     }
 
     private static boolean reconcile(String pkg, PackageInfo pi, boolean enabled, TreeSet<String> chosen) {
-        if (pi == null || pkg.equals(ctx.getPackageName()) || !requested(pi)) return false;
+        if (pi == null || pkg.equals(ctx.getPackageName()) || Services.managed(pkg) || !requested(pi)) return false;
         boolean granted = ctx.getPackageManager().checkPermission(PERMISSION, pkg) == PackageManager.PERMISSION_GRANTED;
         boolean want = enabled && chosen.contains(pkg) && declared(pi);
         if (want == granted) return false;
@@ -186,9 +187,14 @@ final class Signatures {
         return s;
     }
 
+    private static Server.Failure managed(String pkg) {
+        return new Server.Failure("rejected", pkg + " is switched by services.configure");
+    }
+
     private static void check(String pkg) throws Server.Failure {
         if (pkg.isEmpty() || pkg.length() > 255) throw new Server.Failure("bad_params", "packages must be package names");
         if (pkg.equals(ctx.getPackageName())) throw new Server.Failure("bad_params", "not for the system app");
+        if (Services.managed(pkg)) throw managed(pkg);
         PackageInfo pi = info(pkg);
         if (pi == null) throw new Server.Failure("not_found", pkg + " is not installed");
         if (!requested(pi)) throw new Server.Failure("bad_params", pkg + " doesn't request " + PERMISSION);
@@ -257,7 +263,7 @@ final class Signatures {
         if (!f.exists()) return s;
         try {
             JSONArray a = new JSONArray(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
-            for (int i = 0; i < a.length(); i++) s.add(a.getString(i));
+            for (int i = 0; i < a.length(); i++) if (!Services.managed(a.getString(i))) s.add(a.getString(i));
         } catch (Exception e) {
             Log.w(App.TAG, "signatures: " + e);
         }

@@ -48,6 +48,9 @@ public final class Patch {
     static final String SYSTEM_SERVICE = "Lcom/android/server/SystemService;";
     static final String SYSTEM_SERVICE_MANAGER = "Lcom/android/server/SystemServiceManager;";
     static final String TELEPHONY_REGISTRY = "Lcom/android/server/TelephonyRegistry;";
+    static final String PMS = "Lcom/android/server/pm/PackageManagerService;";
+    static final String POPCAN_SERVICES = "Lcom/android/server/pm/PopcanServices;";
+    static final String PARSED = "Lcom/android/internal/pm/parsing/pkg/ParsedPackage;";
     static final int ALLOW = 2;
 
     record Target(String type, String name, List<String> params, String ret, Function<Method, List<Method>> edit) {
@@ -61,6 +64,11 @@ public final class Patch {
     static final List<Target> TARGETS = List.of(
             new Target("Lcom/android/server/pm/ComputerEngine;", "generatePackageInfo",
                     List.of("Lcom/android/server/pm/pkg/PackageStateInternal;", "J", "I"), PACKAGE_INFO, Patch::signatures),
+            new Target("Lcom/android/server/pm/ScanPackageUtils;", "applyPolicy",
+                    List.of(PARSED, "I", "Lcom/android/server/pm/pkg/AndroidPackage;", "Z"), "V", Patch::servicesScanned),
+            new Target(PMS, "systemReady", List.of(), "V", Patch::servicesReady),
+            new Target(PMS, "setEnabledSettings",
+                    List.of("Ljava/util/List;", "I", "Ljava/lang/String;"), "V", Patch::servicesEnabled),
             new Target("Lcom/android/server/wm/WindowState;", "getTouchOcclusionMode", List.of(), "I", Patch::allow),
             new Target("Lcom/android/server/wm/Dimmer$DimState;", "makeDimLayer", List.of(), SURFACE, Patch::trustedDim),
             new Target("Lcom/android/server/display/VirtualDisplayAdapter$VirtualDisplayDevice;", "getDisplayDeviceInfoLocked",
@@ -471,6 +479,36 @@ public final class Patch {
         return List.of(renamed(m), body(m, 2,
                 new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 1, 1, 0, 0, 0, 0, base),
                 new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 1, 0, 0, 0, 0, hook),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID)));
+    }
+
+    static List<Method> servicesScanned(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", params(m), "V");
+        ImmutableMethodReference hook = new ImmutableMethodReference(POPCAN_SERVICES, "scanned", List.of(PARSED), "V");
+        return List.of(renamed(m), body(m, 4,
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 4, 0, 1, 2, 3, 0, base),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0, hook),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID)));
+    }
+
+    static List<Method> servicesReady(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", List.of(), "V");
+        ImmutableMethodReference hook = new ImmutableMethodReference(POPCAN_SERVICES, "ready", List.of(), "V");
+        return List.of(renamed(m), body(m, 1,
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 1, 0, 0, 0, 0, 0, base),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0, hook),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID)));
+    }
+
+    static List<Method> servicesEnabled(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", params(m), "V");
+        ImmutableMethodReference hook = new ImmutableMethodReference(POPCAN_SERVICES, "ignores", List.of("Ljava/util/List;"), "Z");
+        return List.of(renamed(m), body(m, 5,
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 2, 0, 0, 0, 0, hook),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                new ImmutableInstruction21t(Opcode.IF_EQZ, 0, 3),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID),
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 4, 1, 2, 3, 4, 0, base),
                 new ImmutableInstruction10x(Opcode.RETURN_VOID)));
     }
 

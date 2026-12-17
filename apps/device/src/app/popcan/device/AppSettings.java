@@ -247,6 +247,7 @@ final class AppSettings {
         Object v = p.opt("enabled");
         if (!(v instanceof Boolean)) throw new Server.Failure("bad_params", "enabled must be true or false");
         boolean on = (Boolean) v;
+        if (Services.managed(pkg)) throw new Server.Failure("rejected", pkg + " is switched by services.configure");
         PackageManager pm = c.getPackageManager();
         if (!on) {
             String why = core(c, pkg);

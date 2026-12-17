@@ -311,6 +311,14 @@ func TestSimAndProfileAndAppFilesJSON(t *testing.T) {
 			`{"mode":"synthetic"}`,
 		},
 		{
+			ServicesConfigure{MicroG: new(bool)},
+			`{"microg":false}`,
+		},
+		{
+			GoogleAccountAdd{},
+			`{"display":0}`,
+		},
+		{
 			ProfileStop{User: u},
 			`{"user":10}`,
 		},

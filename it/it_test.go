@@ -35,6 +35,13 @@ func TestMain(m *testing.M) {
 		peer(addr)
 		return
 	}
+	if os.Getenv("IT_PHASE") == "count" {
+		if err := countSent(); err != nil {
+			fmt.Fprintln(os.Stderr, "it: count:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	assets = os.Getenv("IT_ASSETS")
 	if assets == "" {
 		fmt.Println("it: run through make it (IT_ASSETS unset)")

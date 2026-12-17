@@ -23,9 +23,10 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/gralloc`: `gralloc.popcan.so`, the guest-mode gralloc module that adds YUV 4:2:0 and BLOB buffers on top of the base's `gralloc.redroid` (DECISIONS 63)
 - `build/camera`, `build/kernel-compat`, `build/caps`, `build/netd`, `build/servicemanager`: patches inherited from the redroid-derived base the repository started from
 - `build/contacts`: the ContactsProvider rewrite that filters what each app reads (`PopcanVisibility`, DECISIONS 59)
-- `build/rro`, `build/sysconfig`, `build/permissions`: static overlays, package allowlists, privileged permissions
+- `build/rro`, `build/sysconfig`, `build/permissions`: static overlays, package allowlists, privileged permissions (`build/permissions/check.py` fails the build when an allowlist and a manifest differ)
 - `build/prune/prune.sh`: the system apps removed before `FROM scratch`
 - `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards
+- `build/play`: microG and Popcan Store downloads with theirs (checksum, package, signer, ABI)
 - `vendor/`: init scripts and shell services copied into `/vendor`
 - `it/`: the integration suite (`//go:build it`), driven by `scripts/it.sh` (on the machine running `make`) and `scripts/it-host.sh` (on the Docker host)
 - `scripts/go-licenses.sh`, `scripts/check-licenses.sh`: the licence texts the build puts under `/system/etc/popcan/licenses/`; `THIRD-PARTY-GO` lists the Go modules in the image
@@ -48,6 +49,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - Source available under the PolyForm Shield License 1.0.0, never "open source" (LIC-2, DECISIONS 68). A file adapted from elsewhere, and every component added to the image, keeps its licence and is listed in `NOTICE` in the same change (LIC-5, IMG-6).
 - Patch upstream files in a build stage with `sed`, guarded by a `grep` that fails the build when upstream changes, instead of committing copies.
 - Every name that is ours is Popcan's: properties, boot arguments, rc services, HALs, sockets and libraries. Code, comments and docs never name the projects this image grew out of; Chromium and its WebView come from popcan-app/browser (DECISIONS 92).
+- microG (Apache-2.0) and Popcan Store (GPL-3.0-only) enter the image only as released binaries pinned in `versions/16.yaml`; never copy GPL code here. Nothing may turn them on but `services.configure` (DECISIONS 93).
 - The control socket is a trust boundary: only root, shell and system peers are accepted, and editor fields and anything an app puts in a prompt are untrusted display text (SEC-2).
 - Changing what the image needs from the host or the container spec means changing Popcan's Docker provider (popcan-app/popcan) and `scripts/boot.sh` in the same piece of work.
 - An image change is verified by booting it with `scripts/boot.sh` in the Lima VM and running the checks in `README.md#verified`; afterwards `docker system prune -af --volumes` and `fstrim` the VM.

@@ -12,7 +12,7 @@ check: lint test formula
 
 lint:
 	test -z "$$(gofmt -l cmd proto it)"
-	python3 -m py_compile build/lpunpack.py
+	python3 -m py_compile build/lpunpack.py build/permissions/check.py
 	@for f in $$(find . -name '*.sh' -not -path './.git/*'); do bash -n "$$f" || exit 1; done
 	bash scripts/translations.sh check
 

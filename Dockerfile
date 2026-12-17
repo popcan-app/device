@@ -244,10 +244,11 @@ COPY apps/device/ /w/app/
 COPY apps/build.sh /w/
 RUN set -eux; mkdir /w/test-classes; \
     javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/src/app/popcan/device/Pointers.java /w/app/src/app/popcan/device/Pcm.java /w/app/src/app/popcan/device/Levels.java /w/app/src/app/popcan/device/NetChoice.java /w/app/src/app/popcan/device/FrameSize.java /w/app/src/app/popcan/device/Grants.java \
-      /w/app/src/app/popcan/device/Occlusion.java \
+      /w/app/src/app/popcan/device/Occlusion.java /w/app/src/app/popcan/device/ServicesWord.java \
       /w/app/test/app/popcan/device/SplitsTest.java /w/app/test/app/popcan/device/PointersTest.java /w/app/test/app/popcan/device/PcmTest.java \
       /w/app/test/app/popcan/device/LevelsTest.java /w/app/test/app/popcan/device/NetChoiceTest.java /w/app/test/app/popcan/device/FrameSizeTest.java \
-      /w/app/test/app/popcan/device/GrantsTest.java /w/app/test/app/popcan/device/OcclusionTest.java; \
+      /w/app/test/app/popcan/device/GrantsTest.java /w/app/test/app/popcan/device/OcclusionTest.java \
+      /w/app/test/app/popcan/device/ServicesWordTest.java; \
     java -cp /w/test-classes app.popcan.device.SplitsTest; \
     java -cp /w/test-classes app.popcan.device.PointersTest; \
     java -cp /w/test-classes app.popcan.device.PcmTest; \
@@ -256,6 +257,7 @@ RUN set -eux; mkdir /w/test-classes; \
     java -cp /w/test-classes app.popcan.device.FrameSizeTest; \
     java -cp /w/test-classes app.popcan.device.GrantsTest; \
     java -cp /w/test-classes app.popcan.device.OcclusionTest; \
+    java -cp /w/test-classes app.popcan.device.ServicesWordTest; \
     rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \
     [ "$(aapt2 dump packagename /out/device.apk)" = app.popcan.device ]; \
@@ -307,6 +309,47 @@ ARG WEBVIEW_SHA256_AMD64
 ARG WEBVIEW_SHA256_ARM64
 COPY build/chromium/fetch.sh /
 RUN sh /fetch.sh
+
+FROM sdk AS microg
+ARG TARGETARCH
+ARG SERVICES_VERSION
+ARG SERVICES_CERT_SHA256
+ARG GMS_SHA256_AMD64
+ARG GMS_SHA256_ARM64
+ARG VENDING_SHA256_AMD64
+ARG VENDING_SHA256_ARM64
+COPY build/play/fetch.sh build/play/microg.sh /
+RUN sh /microg.sh
+
+FROM sdk AS store
+ARG STORE_VERSION
+ARG STORE_CERT_SHA256
+ARG STORE_SHA256
+COPY build/play/fetch.sh /
+RUN sh /fetch.sh "https://github.com/popcan-app/store/releases/download/v$STORE_VERSION/popcan-store-$STORE_VERSION.apk" \
+      "$STORE_SHA256" app.popcan.store "$STORE_CERT_SHA256" none /out/PopcanStore.apk
+
+FROM sdk AS privapp
+COPY --from=redroid /system/framework/framework-res.apk /in/
+COPY --from=apps-build /out/device.apk /in/
+COPY --from=microg /out/ /in/
+COPY --from=store /out/ /in/
+COPY build/permissions/ /permissions/
+RUN set -eux; \
+    aapt2 dump xmltree --file AndroidManifest.xml /in/framework-res.apk > /w/framework.txt; \
+    for a in device GmsCore FakeStore PopcanStore; do aapt2 dump permissions "/in/$a.apk" > "/w/$a.txt"; done; \
+    python3 -I /permissions/check.py /w/framework.txt /permissions/privapp-permissions-popcan.xml app.popcan.device /w/device.txt; \
+    python3 -I /permissions/check.py /w/framework.txt /permissions/privapp-permissions-popcan-services.xml \
+      com.google.android.gms /w/GmsCore.txt com.android.vending /w/FakeStore.txt app.popcan.store /w/PopcanStore.txt; \
+    mkdir /out; cp /permissions/privapp-permissions-*.xml /out/
+
+FROM sdk AS store-source
+ARG STORE_VERSION
+ARG STORE_SOURCE_SHA256
+RUN set -eux; \
+    mkdir /out; f="/out/popcan-store-$STORE_VERSION-source.tar.gz"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo "$f" "https://github.com/popcan-app/store/releases/download/v$STORE_VERSION/${f##*/}"; \
+    echo "$STORE_SOURCE_SHA256  $f" | sha256sum -c -
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS bluetooth-off-build
 COPY --from=redroid /vendor/etc/permissions/handheld_core_hardware.xml /in/
@@ -481,9 +524,12 @@ COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan
 COPY --from=chromium --chown=0:0 --chmod=644 /out/webview.apk /system/product/app/webview/webview.apk
 COPY --from=chromium --chown=0:0 --chmod=644 /out/chromium.apk /system/product/app/Chromium/Chromium.apk
 COPY --from=apps-build --chown=0:0 --chmod=644 /out/device.apk /system/priv-app/PopcanDevice/PopcanDevice.apk
+COPY --from=microg --chown=0:0 --chmod=644 /out/GmsCore.apk /system/priv-app/GmsCore/GmsCore.apk
+COPY --from=microg --chown=0:0 --chmod=644 /out/FakeStore.apk /system/priv-app/FakeStore/FakeStore.apk
+COPY --from=store --chown=0:0 --chmod=644 /out/PopcanStore.apk /system/priv-app/PopcanStore/PopcanStore.apk
 COPY --from=services-build --chown=0:0 --chmod=644 /out/services.jar /system/framework/services.jar
 COPY --from=contacts-build --chown=0:0 --chmod=644 /out/ContactsProvider.apk /system/priv-app/ContactsProvider/ContactsProvider.apk
-COPY --chown=0:0 --chmod=644 build/permissions/privapp-permissions-popcan.xml /system/etc/permissions/
+COPY --from=privapp --chown=0:0 --chmod=644 /out/ /system/etc/permissions/
 COPY --chown=0:0 --chmod=644 build/permissions/default-permissions-popcan.xml /system/etc/default-permissions/
 COPY --chown=0:0 --chmod=644 build/sysconfig/popcan-device.xml build/sysconfig/popcan-hidden-components.xml /system/etc/sysconfig/
 COPY --from=biometrics-build --chown=0:2000 --chmod=755 /out/bin/hw/ /vendor/bin/hw/
@@ -600,6 +646,7 @@ FROM scratch AS source
 COPY NOTICE LICENSE /
 COPY LICENSES/ /LICENSES/
 COPY docs/SOURCE.md /README.md
+COPY --from=store-source /out/ /
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS version
 ARG POPCAN_VERSION=dev

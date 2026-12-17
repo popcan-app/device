@@ -31,8 +31,9 @@ public final class SignatureOverride {
     private SignatureOverride() {}
 
     public static PackageInfo apply(PackageInfo pi, PackageState ps, int userId) {
-        if (!ON || pi == null || ps == null || (pi.signatures == null && pi.signingInfo == null)) return pi;
+        if (pi == null || ps == null || (pi.signatures == null && pi.signingInfo == null)) return pi;
         try {
+            if (!PopcanServices.signs(ps, ON, userId)) return pi;
             AndroidPackage pkg = ps.getAndroidPackage();
             if (pkg == null) return pi;
             Bundle meta = pkg.getMetaData();

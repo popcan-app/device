@@ -17,6 +17,7 @@ for apex in /chroot/system/apex/*.apex; do
 done
 
 ln -sfn /chroot/system /system
+ln -sfn /chroot/system/system_ext /system_ext
 ln -sfn /chroot/apex /apex
 
 export ANDROID_ROOT=/system
@@ -130,6 +131,7 @@ compile() {
     --compiler-filter="$filter"
   /apex/com.android.art/bin/oatdump --header-only --oat-file="/system/${rel}.odex" > /tmp/verify.txt 2>/dev/null
   grep -qx "concurrent-copying = true" /tmp/verify.txt
+  if grep -qE '^classpath = .*\{.*PCL\[\]' /tmp/verify.txt; then echo "dexopt: $rel: a shared library is missing from $clc" >&2; exit 1; fi
   grep -qxE "bootclasspath-checksums = i;[0-9]+/[0-9a-f]+:i;[0-9]+/[0-9a-f]+" /tmp/verify.txt
   rm -f /tmp/verify.txt
   cp "/system/${rel}.odex" "/system/${rel}.vdex" "$out_dir/"
@@ -142,6 +144,11 @@ compile /system/priv-app/CalendarProvider/CalendarProvider.apk "priv-app/Calenda
 compile /system/product/app/webview/webview.apk "product/app/webview/oat/$isa/webview" 'PCL[]' verify
 compile /system/product/app/Chromium/Chromium.apk "product/app/Chromium/oat/$isa/Chromium" 'PCL[]' verify
 
+window='PCL[/system_ext/framework/androidx.window.extensions.jar]#PCL[/system_ext/framework/androidx.window.sidecar.jar]'
+compile /system/priv-app/GmsCore/GmsCore.apk "priv-app/GmsCore/oat/$isa/GmsCore" "PCL[]{PCL[/system/framework/android.test.base.jar]#PCL[/system/framework/com.android.location.provider.jar]#PCL[/system/framework/org.apache.http.legacy.jar]#$window}" verify
+compile /system/priv-app/FakeStore/FakeStore.apk "priv-app/FakeStore/oat/$isa/FakeStore" "PCL[]{PCL[/system/framework/android.test.base.jar]#$window}" verify
+compile /system/priv-app/PopcanStore/PopcanStore.apk "priv-app/PopcanStore/oat/$isa/PopcanStore" 'PCL[]' speed
+
 find /out -type d -exec chmod 755 {} +
 find /out -type f -exec chmod 644 {} +
-rm -rf /system /apex /chroot
+rm -rf /system /system_ext /apex /chroot

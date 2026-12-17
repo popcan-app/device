@@ -46,6 +46,16 @@ func TestParseSystemState(t *testing.T) {
 	}
 }
 
+func TestBundledPackagesAreNeverMounted(t *testing.T) {
+	for pkg, want := range map[string]bool{"com.google.android.gms": false, "com.android.vending": false, "app.popcan.store": false, "com.example.app": true} {
+		for _, state := range []string{"pending-install", "active", "pending-remove"} {
+			if got := (sysPackage{Package: pkg, State: state}).mounted(); got != (want && state != "pending-remove") {
+				t.Errorf("%s %s: mounted %v", pkg, state, got)
+			}
+		}
+	}
+}
+
 func TestPackageUID(t *testing.T) {
 	list := []byte("com.android.shell 2000 0 /data/user_de/0/com.android.shell platform:privapp:targetSdkVersion=36 3003 0 36 1 @null\n" +
 		"app.popcan.device 10024 0 /data/user_de/0/app.popcan.device platform:privapp:targetSdkVersion=36 3003 0 1 1 @null\n" +

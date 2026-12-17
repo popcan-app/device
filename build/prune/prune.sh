@@ -29,9 +29,12 @@ rm -rf system/product/app/webview/oat system/product/app/webview/lib \
   system/priv-app/ContactsProvider/oat system/priv-app/CalendarProvider/oat \
   system/framework/oat/*/services.* system/framework/*/boot* system/framework/boot*.vdex
 find system -path '*/oat/*/*.odex' -delete
-chmod 755 system/priv-app/PopcanDevice system/product/app/Chromium system/etc/popcan system/etc/popcan/LICENSES system/etc/default-permissions
+chmod 755 system/priv-app/PopcanDevice system/priv-app/GmsCore system/priv-app/FakeStore system/priv-app/PopcanStore system/product/app/Chromium system/etc/popcan system/etc/popcan/LICENSES system/etc/default-permissions
 bad=$(find system vendor -type d ! -perm -0001 ! -path system/xbin ! -path vendor/lost+found)
 [ -z "$bad" ] || { echo "prune: directories others can't enter: $bad" >&2; exit 1; }
 test -f system/product/app/webview/webview.apk
 test -f system/product/app/Chromium/Chromium.apk
 test -f system/priv-app/PopcanDevice/PopcanDevice.apk
+test -f system/priv-app/GmsCore/GmsCore.apk
+test -f system/priv-app/FakeStore/FakeStore.apk
+test -f system/priv-app/PopcanStore/PopcanStore.apk

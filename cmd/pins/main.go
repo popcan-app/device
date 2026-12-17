@@ -29,6 +29,20 @@ type pins struct {
 		SHA256        perArch `yaml:"sha256"`
 		WebViewSHA256 perArch `yaml:"webview-sha256"`
 	} `yaml:"chromium"`
+	Services struct {
+		Version       string  `yaml:"version"`
+		Commit        string  `yaml:"commit"`
+		Cert          string  `yaml:"cert-sha256"`
+		GMSSHA256     perArch `yaml:"gms-sha256"`
+		VendingSHA256 perArch `yaml:"vending-sha256"`
+	} `yaml:"services"`
+	Store struct {
+		Version      string `yaml:"version"`
+		Commit       string `yaml:"commit"`
+		Cert         string `yaml:"cert-sha256"`
+		SHA256       string `yaml:"sha256"`
+		SourceSHA256 string `yaml:"source-sha256"`
+	} `yaml:"store"`
 	Mesa struct {
 		Version string `yaml:"version"`
 		SHA256  string `yaml:"sha256"`
@@ -37,6 +51,7 @@ type pins struct {
 
 var (
 	sha256Re  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	commitRe  = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	versionRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]*$`)
 	imageRe   = regexp.MustCompile(`^[a-z0-9.-]+(/[a-z0-9._-]+)+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$`)
 )
@@ -67,6 +82,16 @@ func (p *pins) args() ([][2]string, error) {
 		{"CHROMIUM_SHA256_ARM64", p.Chromium.SHA256.ARM64},
 		{"WEBVIEW_SHA256_AMD64", p.Chromium.WebViewSHA256.AMD64},
 		{"WEBVIEW_SHA256_ARM64", p.Chromium.WebViewSHA256.ARM64},
+		{"SERVICES_VERSION", p.Services.Version},
+		{"SERVICES_CERT_SHA256", p.Services.Cert},
+		{"GMS_SHA256_AMD64", p.Services.GMSSHA256.AMD64},
+		{"GMS_SHA256_ARM64", p.Services.GMSSHA256.ARM64},
+		{"VENDING_SHA256_AMD64", p.Services.VendingSHA256.AMD64},
+		{"VENDING_SHA256_ARM64", p.Services.VendingSHA256.ARM64},
+		{"STORE_VERSION", p.Store.Version},
+		{"STORE_CERT_SHA256", p.Store.Cert},
+		{"STORE_SHA256", p.Store.SHA256},
+		{"STORE_SOURCE_SHA256", p.Store.SourceSHA256},
 		{"MESA_VERSION", p.Mesa.Version},
 		{"MESA_SHA256", p.Mesa.SHA256},
 	}
@@ -83,6 +108,18 @@ func (p *pins) args() ([][2]string, error) {
 		{"chromium.sha256.arm64", p.Chromium.SHA256.ARM64, sha256Re},
 		{"chromium.webview-sha256.amd64", p.Chromium.WebViewSHA256.AMD64, sha256Re},
 		{"chromium.webview-sha256.arm64", p.Chromium.WebViewSHA256.ARM64, sha256Re},
+		{"services.version", p.Services.Version, versionRe},
+		{"services.commit", p.Services.Commit, commitRe},
+		{"services.cert-sha256", p.Services.Cert, sha256Re},
+		{"services.gms-sha256.amd64", p.Services.GMSSHA256.AMD64, sha256Re},
+		{"services.gms-sha256.arm64", p.Services.GMSSHA256.ARM64, sha256Re},
+		{"services.vending-sha256.amd64", p.Services.VendingSHA256.AMD64, sha256Re},
+		{"services.vending-sha256.arm64", p.Services.VendingSHA256.ARM64, sha256Re},
+		{"store.version", p.Store.Version, versionRe},
+		{"store.commit", p.Store.Commit, commitRe},
+		{"store.cert-sha256", p.Store.Cert, sha256Re},
+		{"store.sha256", p.Store.SHA256, sha256Re},
+		{"store.source-sha256", p.Store.SourceSHA256, sha256Re},
 		{"mesa.version", p.Mesa.Version, versionRe},
 		{"mesa.sha256", p.Mesa.SHA256, sha256Re},
 	}

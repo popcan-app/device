@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,7 +50,12 @@ type sysState struct {
 	Packages []sysPackage `json:"packages"`
 }
 
-func (p sysPackage) mounted() bool { return p.State == "pending-install" || p.State == "active" }
+// bundledApps are part of the image; a copy staged on an older image is removed.
+var bundledApps = []string{"com.google.android.gms", "com.android.vending", "app.popcan.store"}
+
+func (p sysPackage) mounted() bool {
+	return (p.State == "pending-install" || p.State == "active") && !slices.Contains(bundledApps, p.Package)
+}
 
 // systemPackagesMode reads POPCAN_SYSTEM_PACKAGES: on (the default) or off.
 func systemPackagesMode(env []string) (bool, error) {

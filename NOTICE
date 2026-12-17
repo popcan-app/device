@@ -6,7 +6,9 @@ Popcan's own code in this repository (build scripts, init, system app, HALs,
 tools and the Go module with its proto packages) is licensed under the PolyForm
 Shield License 1.0.0 (LICENSE). Everything listed below is not: each part keeps
 its own licence, in this repository and in the image. The Apache License 2.0 is
-in LICENSES/Apache-2.0.txt.
+in LICENSES/Apache-2.0.txt, the GNU General Public License 3.0 in
+LICENSES/GPL-3.0.txt, the GNU Lesser General Public Licenses in
+LICENSES/LGPL-2.1.txt and LICENSES/LGPL-3.0.txt.
 
 A copy of this file, of LICENSE and of the texts in LICENSES/ is in the image
 under /system/etc/popcan/. The build gathers the licence texts of the Go
@@ -44,6 +46,23 @@ In the image built from it:
   (https://github.com/popcan-app/browser) from Chromium sources with
   Popcan's patches: BSD-3-Clause, with the licences of bundled third-party code
   shown at chrome://credits and in the WebView's about page.
+- Popcan Store 0.1.0 (app.popcan.store), GPL-3.0-only, built by
+  popcan-app/store (https://github.com/popcan-app/store) from commit
+  9e6167d7d4326746b367f1a5993695c79dba5303. The image carries the released APK
+  unchanged, as a separate program beside the others; none of its code is in
+  this repository. Its own notices are in the APK under assets/licences/, its
+  complete source is described in docs/SOURCE.md.
+- microG GmsCore (com.google.android.gms) and its companion
+  (com.android.vending) 0.3.18.252432, by the microG Project Team
+  (https://github.com/microg/GmsCore, commit
+  f686900c68aa84d1605b52304f6615f3593c6f50), Apache-2.0, with the patches of
+  popcan-app/services (https://github.com/popcan-app/services, commit
+  8da310982a6dd592384fb934edbd642ff8bf2db3), Apache-2.0. The image carries the
+  released APKs unchanged. GmsCore contains libraries under other licences,
+  among them VTM (org.microg:vtm, https://github.com/microg/vtm), LGPL-3.0;
+  the JTS Topology Suite (com.vividsolutions:jts), LGPL-2.1 or later; OpenCV,
+  Conscrypt, OkHttp, Wire, Volley, ZXing and Jackson, Apache-2.0; Cronet and
+  Protocol Buffers, BSD-3-Clause.
 - With NDK_TRANSLATION=on (amd64, off by default), libndk_translation and
   berberis from the Android emulator's Google APIs system image, distributed
   under the Android Software Development Kit License Agreement.
@@ -63,6 +82,8 @@ In the image built from it:
 
 Source code archive:
 
-The Popcan device image contains no GPL or LGPL binaries beyond the base
-Android components already covered by redroid / AOSP. The `-source` image
-target carries this NOTICE, LICENSE, LICENSES/ and docs/SOURCE.md.
+Beyond the base Android components covered by redroid / AOSP, the image
+contains one GPL program, Popcan Store (GPL-3.0-only), and LGPL libraries
+inside GmsCore. The `-source` image carries the store's source archive with
+this NOTICE, LICENSE, LICENSES/ and docs/SOURCE.md, which says where the source
+of each is.

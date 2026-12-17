@@ -340,3 +340,61 @@ func FuzzExportPackage(f *testing.F) {
 		t.Fatal("more files than the header allows")
 	})
 }
+
+func TestServicesAndGoogleAccounts(t *testing.T) {
+	st := prototest.Default()
+	st.GoogleAccounts = []proto.GoogleAccount{{Email: "someone@example.com"}}
+	_, c := dial(t, st)
+	x := ctx(t)
+	yes, no := true, false
+	if s, err := c.ServicesState(x); err != nil || s.MicroG || s.Store || s.Push != "off" {
+		t.Fatalf("services.state of a fresh device %+v %v", s, err)
+	}
+	if _, err := c.ServicesConfigure(x, proto.ServicesConfigure{}); !proto.IsCode(err, proto.CodeBadParams) {
+		t.Fatalf("empty services.configure: %v", err)
+	}
+	for _, f := range []func() error{
+		func() error { _, err := c.AccountsGoogleList(x); return err },
+		func() error { _, err := c.AccountsGoogleAdd(x, proto.GoogleAccountAdd{}); return err },
+		func() error {
+			_, err := c.AccountsGoogleRemove(x, proto.GoogleAccount{Email: "someone@example.com"})
+			return err
+		},
+	} {
+		if err := f(); !proto.IsCode(err, proto.CodeRejected) {
+			t.Fatalf("accounts.google.* while microG is off: %v", err)
+		}
+	}
+	sub := c.Subscribe(8, proto.EventServicesChanged)
+	defer sub.Close()
+	for range 2 {
+		if s, err := c.ServicesConfigure(x, proto.ServicesConfigure{MicroG: &yes}); err != nil || !s.MicroG || s.Store || s.Push != "real" {
+			t.Fatalf("microg on %+v %v", s, err)
+		}
+	}
+	if s, err := c.ServicesConfigure(x, proto.ServicesConfigure{Store: &yes}); err != nil || !s.MicroG || !s.Store {
+		t.Fatalf("store on %+v %v", s, err)
+	}
+	if n := len(sub.C); n > 2 {
+		t.Fatalf("%d services.changed events for 2 changes", n)
+	}
+	if a, err := c.AccountsGoogleAdd(x, proto.GoogleAccountAdd{Display: 3}); err != nil || a.Display != 3 || a.Component == "" {
+		t.Fatalf("accounts.google.add %+v %v", a, err)
+	}
+	if _, err := c.AccountsGoogleRemove(x, proto.GoogleAccount{Email: "other@example.com"}); !proto.IsCode(err, proto.CodeNotFound) {
+		t.Fatalf("remove an unknown account: %v", err)
+	}
+	if l, err := c.AccountsGoogleRemove(x, proto.GoogleAccount{Email: "Someone@example.com"}); err != nil || len(l.Accounts) != 0 {
+		t.Fatalf("accounts.google.remove %+v %v", l, err)
+	}
+	if s, err := c.ServicesConfigure(x, proto.ServicesConfigure{MicroG: &no}); err != nil || s.MicroG || !s.Store || s.Push != "off" {
+		t.Fatalf("microg off %+v %v", s, err)
+	}
+
+	old := prototest.Default()
+	old.Hello.Features = slices.DeleteFunc(old.Hello.Features, func(f string) bool { return f == proto.FeatureServices || f == proto.FeatureGoogleAccounts })
+	_, c = dial(t, old)
+	if _, err := c.ServicesConfigure(x, proto.ServicesConfigure{MicroG: &yes}); !proto.IsCode(err, proto.CodeUnsupported) {
+		t.Fatalf("an image without the services: %v", err)
+	}
+}

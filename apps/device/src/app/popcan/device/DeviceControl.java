@@ -84,6 +84,21 @@ final class DeviceControl {
     }
 
     private static final String SETTING_GCM_MODE = "popcan_gcm_mode";
+    private static final String SETTING_GCM_CHOICE = "popcan_gcm_choice";
+
+    private static String gcmChoice(Context c) {
+        String choice = Settings.Global.getString(c.getContentResolver(), SETTING_GCM_CHOICE);
+        return choice == null ? gcmMode(c) : choice;
+    }
+
+    static void applyGcm(Context c, boolean microg) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        String choice = gcmChoice(c), mode = microg ? choice : "off";
+        if (Settings.Global.getString(cr, SETTING_GCM_CHOICE) == null) Settings.Global.putString(cr, SETTING_GCM_CHOICE, choice);
+        if (mode.equals(Settings.Global.getString(cr, SETTING_GCM_MODE))) return;
+        Settings.Global.putString(cr, SETTING_GCM_MODE, mode);
+        Profiles.onGcmModeChanged(c, mode);
+    }
 
     static String gcmMode(Context c) {
         String mode = Settings.Global.getString(c.getContentResolver(), SETTING_GCM_MODE);
@@ -92,7 +107,7 @@ final class DeviceControl {
     }
 
     static JSONObject gcmState(Context c) throws Exception {
-        return new JSONObject().put("mode", gcmMode(c));
+        return new JSONObject().put("mode", gcmChoice(c));
     }
 
     static JSONObject setGcm(Context c, JSONObject p) throws Exception {
@@ -104,8 +119,10 @@ final class DeviceControl {
         if (!"real".equals(mode) && !"synthetic".equals(mode) && !"off".equals(mode)) {
             throw new Server.Failure("bad_params", "mode must be real, synthetic, or off");
         }
-        Settings.Global.putString(c.getContentResolver(), SETTING_GCM_MODE, mode);
-        Profiles.onGcmModeChanged(c, mode);
+        synchronized (Profiles.class) {
+            Settings.Global.putString(c.getContentResolver(), SETTING_GCM_CHOICE, mode);
+            applyGcm(c, !Services.available() || Services.microg());
+        }
         return gcmState(c);
     }
 
