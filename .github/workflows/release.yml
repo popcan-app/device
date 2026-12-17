@@ -208,10 +208,54 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  boot:
+    name: boot amd64
+    needs: build
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: free disk
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
+          sudo docker image prune -af >/dev/null
+          df -h /
+      - name: binder
+        run: |
+          sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
+          grep -w binder /proc/devices
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digest
+          name: digest-amd64
+      - env:
+          IT_HOST: local
+          IT_BOOT_TIMEOUT: 10m
+        run: |
+          IMAGE="$IMAGE@sha256:$(ls "$RUNNER_TEMP/digest")" mise exec -- make it
+      - if: failure()
+        run: |
+          df -h /
+          free -m
+          sudo dmesg | tail -50
+
   release:
     name: tag, sign and attest
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: build
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [build, boot]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
