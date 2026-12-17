@@ -1,5 +1,6 @@
 package app.popcan.device;
 
+import android.app.ActivityManager;
 import android.graphics.Bitmap;
 import android.hardware.HardwareBuffer;
 import android.hardware.display.DisplayManager;
@@ -7,6 +8,7 @@ import android.util.Base64;
 import android.view.Display;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
+import java.util.List;
 import org.json.JSONObject;
 
 final class Screenshots {
@@ -61,6 +63,7 @@ final class Screenshots {
             }
             throw new Server.Failure("not_found", "no display " + id);
         }
+        if (rendersWeb()) Hwc.wake();
         Hwc.boost();
         try {
             initCapture();
@@ -87,6 +90,14 @@ final class Screenshots {
         }
         if (id == Display.DEFAULT_DISPLAY) return Ui.screenshot();
         throw new Server.Failure("not_ready", "no frame yet");
+    }
+
+    private static boolean rendersWeb() {
+        App a = App.instance;
+        if (a == null) return false;
+        List<ActivityManager.RunningAppProcessInfo> l = a.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (l != null) for (ActivityManager.RunningAppProcessInfo i : l) if (i.processName.contains(":sandboxed_process")) return true;
+        return false;
     }
 
     static Bitmap scale(Bitmap b, int max) {

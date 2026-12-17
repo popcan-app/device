@@ -6,12 +6,15 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
+import android.os.SystemProperties;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 final class Hwc {
     private static final String SOCKET = "popcan.hwc";
     private static final long MIN_BOOST_GAP_MS = 80;
+    private static final long BOOST_AGAIN_MS = 150;
+    private static final long FRESH_MS = 700;
     private static volatile Handler handler;
     private static volatile long lastBoost;
 
@@ -36,6 +39,16 @@ final class Hwc {
         if (now - lastBoost < MIN_BOOST_GAP_MS) return;
         lastBoost = now;
         handler().post(() -> send("boost\n"));
+    }
+
+    static void wake() {
+        if (!"1".equals(SystemProperties.get("debug.popcan.hwc.idle", ""))) return;
+        long end = SystemClock.uptimeMillis() + FRESH_MS;
+        do {
+            lastBoost = SystemClock.uptimeMillis();
+            send("boost\n");
+            SystemClock.sleep(BOOST_AGAIN_MS);
+        } while (SystemClock.uptimeMillis() < end);
     }
 
     static void streams(int count) {
