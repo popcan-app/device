@@ -4,7 +4,7 @@ Read [docs/RULES.md](docs/RULES.md) first: the rules of every popcan-app reposit
 
 This repository builds Popcan's Android 16 image, `ghcr.io/popcan-app/device:16`, for `linux/amd64` and `linux/arm64`: redroid's 64-bit-only base with the Popcan system app (home, recents, keyboard, control socket), fake fingerprint and face HALs, Chromium as browser and WebView, a simulated Wi-Fi, a consumer-set device identity and the system apps Popcan doesn't use removed. It never changes the host: no kernel modules loaded, no sysctls written outside the container's own network namespace. Popcan's server runs it with its Docker provider and reaches the device API only from a sidecar container that shares Android's network namespace.
 
-Status: the arm64 image builds and boots unprivileged in a Lima VM, and every check in [README.md](README.md#verified) passes there; amd64 is built only in CI. The control protocol is [docs/PROTOCOL.md](docs/PROTOCOL.md), version 1; its versioning rules are in [docs/PROTOCOL.md](docs/PROTOCOL.md#versioning). Run `make check` before considering a change done.
+Status: the arm64 image builds and boots unprivileged in a Lima VM, and every check in [README.md](README.md#verified) passes there; CI boots the amd64 image and runs the integration suite on it before a release (DECISIONS 98). The control protocol is [docs/PROTOCOL.md](docs/PROTOCOL.md), version 1; its versioning rules are in [docs/PROTOCOL.md](docs/PROTOCOL.md#versioning). Run `make check` before considering a change done.
 
 ## Layout
 
