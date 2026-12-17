@@ -224,7 +224,7 @@ final class Apps {
             if (user == 0) {
                 ActivityManager.class.getMethod("forceStopPackage", String.class).invoke(c.getSystemService(ActivityManager.class), pkg);
             } else {
-                ActivityManager.class.getMethod("forceStopPackageAsUser", String.class, int.class)
+                ActivityManager.class.getMethod("forceStopPackageAsUserEvenWhenStopping", String.class, int.class)
                         .invoke(c.getSystemService(ActivityManager.class), pkg, user);
             }
         } catch (ReflectiveOperationException e) {

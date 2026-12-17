@@ -429,6 +429,15 @@ final class Profiles {
         return ids;
     }
 
+    static List<Integer> withRemoved(Context c) throws Exception {
+        List<Integer> ids = new ArrayList<>();
+        for (Object u : (List<?>) UserManager.class.getMethod("getUsers", boolean.class, boolean.class, boolean.class)
+                .invoke(c.getSystemService(UserManager.class), false, false, true)) {
+            ids.add(userId(u));
+        }
+        return ids;
+    }
+
     static List<Integer> cloneUsers(Context c) {
         List<Integer> ids = new ArrayList<>();
         try {
