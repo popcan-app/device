@@ -38,6 +38,7 @@ final class Profiles {
     private static Handler handler;
     private static Thread mcsThread;
     private static final long MCS_RECONNECT_MS = 2000;
+    private static final Object MCS = new Object();
     private static int maxClones = DEFAULT_MAX_CLONES;
     private static int idleTimeoutSec = DEFAULT_IDLE_TIMEOUT_SEC;
     private static final Map<Integer, Long> lastUsedMs = new ConcurrentHashMap<>();
@@ -103,11 +104,29 @@ final class Profiles {
         }
         h.post(() -> {
             try {
-                if (watch && !"real".equals(DeviceControl.gcmMode(c))) return;
-                DataHelper.call(new JSONObject().put("op", "mcs_standby").put("user", userId).put("watch", watch), 5000);
+                synchronized (MCS) {
+                    if (watch && !"real".equals(DeviceControl.gcmMode(c))) return;
+                    mcsStandby(userId, watch);
+                }
             } catch (Exception ignored) {
             }
         });
+    }
+
+    private static void mcsStandby(int userId, boolean watch) throws Exception {
+        DataHelper.call(new JSONObject().put("op", "mcs_standby").put("user", userId).put("watch", watch), 5000);
+    }
+
+    static void dropMcsStandby(Context c) throws Exception {
+        for (int user : cloneUsers(c)) {
+            synchronized (MCS) {
+                try {
+                    mcsStandby(user, false);
+                } catch (Server.Failure f) {
+                    if (!"helper_unavailable".equals(f.code)) throw f;
+                }
+            }
+        }
     }
 
     static synchronized void onGcmModeChanged(Context c, String mode) throws Exception {

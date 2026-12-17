@@ -19,6 +19,8 @@ public final class PopcanServices {
     static final Set<String> MICROG = Set.of("com.google.android.gms", "com.android.vending");
     static final String STORE = "app.popcan.store";
     static final String RUNNING = "sys.popcan.services_jar";
+    static final String BOOTED = "ro.popcan.services.";
+    static final String LAST = "sys.popcan.services.";
     private static final String TAG = "PopcanServices";
 
     private PopcanServices() {}
@@ -27,8 +29,12 @@ public final class PopcanServices {
         return pkg != null && (MICROG.contains(pkg) || STORE.equals(pkg));
     }
 
-    static boolean word(String pkg, boolean microg, boolean store) {
-        return MICROG.contains(pkg) ? microg : STORE.equals(pkg) && store;
+    static String booted(String pkg) {
+        return BOOTED + (MICROG.contains(pkg) ? "microg" : "store");
+    }
+
+    static boolean word(String booted, String last) {
+        return "1".equals(last.isEmpty() ? booted : last);
     }
 
     static boolean blocked(String pkg, boolean component, boolean owner) {
@@ -51,16 +57,14 @@ public final class PopcanServices {
     }
 
     public static void ready() {
-        boolean microg = SystemProperties.getBoolean("ro.popcan.services.microg", false);
-        boolean store = SystemProperties.getBoolean("ro.popcan.services.store", false);
         PackageManagerInternal pm = LocalServices.getService(PackageManagerInternal.class);
-        for (String pkg : MICROG) settle(pm, pkg, word(pkg, microg, store));
-        settle(pm, STORE, word(STORE, microg, store));
+        for (String pkg : MICROG) settle(pm, pkg);
+        settle(pm, STORE);
         SystemProperties.set(RUNNING, "1");
     }
 
-    private static void settle(PackageManagerInternal pm, String pkg, boolean word) {
-        if (word) return;
+    private static void settle(PackageManagerInternal pm, String pkg) {
+        if (word(SystemProperties.get(booted(pkg), ""), SystemProperties.get(LAST + pkg, ""))) return;
         PackageState ps = pm.getPackageStateInternal(pkg);
         if (ps == null) return;
         SparseArray<? extends PackageUserState> users = ps.getUserStates();
@@ -79,9 +83,12 @@ public final class PopcanServices {
         for (PackageManager.ComponentEnabledSetting s : settings) {
             if (s.getComponentName() != null) continue;
             String pkg = packageName(s);
-            if (!managed(pkg) || !blocked(pkg, false, owner())) continue;
-            Log.w(TAG, pkg + " is switched by services.configure only");
-            return true;
+            if (!managed(pkg)) continue;
+            if (blocked(pkg, false, owner())) {
+                Log.w(TAG, pkg + " is switched by services.configure only");
+                return true;
+            }
+            SystemProperties.set(LAST + pkg, s.getEnabledState() == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ? "1" : "0");
         }
         return false;
     }

@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -106,6 +107,7 @@ final class Services {
                 } catch (Exception again) {
                     Log.w(App.TAG, "services: " + again);
                 }
+                if (!safe.equals(before)) Server.emit("services.changed", state(p));
                 throw e instanceof Server.Failure ? e : new Server.Failure("internal", "services: " + e);
             }
             JSONObject s = state(p);
@@ -134,20 +136,22 @@ final class Services {
 
     private static void apply(ServicesWord w) throws Exception {
         DeviceControl.applyGcm(ctx, w.microg);
-        List<Integer> users = Profiles.userIds(ctx);
+        List<String> off = new ArrayList<>();
+        if (!w.microg) off.addAll(MICROG);
+        if (!w.store) off.add(STORE);
+        disable(off, Profiles.userIds(ctx));
         if (w.microg) {
             applyUser(0);
             for (int u : Profiles.cloneUsers(ctx)) applyUser(u);
         } else {
-            for (String pkg : MICROG) disable(pkg, users);
             for (String pkg : MICROG) battery(pkg, false);
+            Profiles.dropMcsStandby(ctx);
         }
         if (w.store) {
             prepare(STORE, 0);
             enable(STORE, 0);
-        } else {
-            disable(STORE, users);
         }
+        stop(off);
     }
 
     private static void prepare(String pkg, int user) throws Exception {
@@ -171,23 +175,33 @@ final class Services {
         if (!enabled(pkg, user)) throw new Server.Failure("rejected", pkg + " stays off for user " + user);
     }
 
-    private static void disable(String pkg, List<Integer> users) throws Exception {
-        boolean stop = false;
-        for (int user : users) {
-            if (info(pkg, user) == null) continue;
-            if (MICROG.contains(pkg)) permission("revokeRuntimePermission", pkg, Signatures.PERMISSION, user);
-            if (!enabled(pkg, user)) continue;
-            pm(user).setApplicationEnabledSetting(pkg, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0);
-            if (enabled(pkg, user)) throw new Server.Failure("rejected", pkg + " stays on for user " + user);
-            Apps.forceStop(ctx, pkg, user);
-            stop = true;
+    private static void disable(List<String> pkgs, List<Integer> users) throws Exception {
+        for (String pkg : pkgs) {
+            for (int user : users) {
+                if (info(pkg, user) == null) continue;
+                if (MICROG.contains(pkg)) permission("revokeRuntimePermission", pkg, Signatures.PERMISSION, user);
+                if (!enabled(pkg, user)) continue;
+                pm(user).setApplicationEnabledSetting(pkg, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0);
+                if (enabled(pkg, user)) throw new Server.Failure("rejected", pkg + " stays on for user " + user);
+                Apps.forceStop(ctx, pkg, user);
+            }
         }
-        if (!stop) return;
-        JSONObject query = new JSONObject().put("package", pkg);
+    }
+
+    // A removed profile leaves the user list at once, but its processes run until Android has stopped it.
+    private static void stop(List<String> pkgs) throws Exception {
         long deadline = SystemClock.uptimeMillis() + STOP_TIMEOUT_MS;
-        while (Apps.running(ctx, query).getJSONArray("processes").length() > 0) {
-            if (SystemClock.uptimeMillis() > deadline) throw new Server.Failure("timeout", pkg + " is off but still has a process");
-            for (int user : users) Apps.forceStop(ctx, pkg, user);
+        while (true) {
+            String left = null;
+            for (String pkg : pkgs) {
+                JSONArray running = Apps.running(ctx, new JSONObject().put("package", pkg)).getJSONArray("processes");
+                for (int i = 0; i < running.length(); i++) {
+                    left = pkg;
+                    Apps.forceStop(ctx, pkg, running.getJSONObject(i).optInt("user"));
+                }
+            }
+            if (left == null) return;
+            if (SystemClock.uptimeMillis() > deadline) throw new Server.Failure("timeout", left + " is off but still has a process");
             SystemClock.sleep(100);
         }
     }

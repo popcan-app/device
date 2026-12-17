@@ -277,6 +277,38 @@ func TestServicesSwitch(t *testing.T) {
 	}
 }
 
+func TestServicesOffWhileAProfileGoes(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 5*time.Minute)
+	yes, no := true, false
+	if _, err := dev.DeviceGcm(ctx, proto.GCMSet{Mode: "synthetic"}); err != nil {
+		t.Fatalf("device.gcm: %v", err)
+	}
+	t.Cleanup(func() { configure(t, &no, &no) })
+	configure(t, &yes, nil)
+	var users []int
+	for _, name := range []string{"it-gone-1", "it-gone-2", "it-gone-3", "it-gone-4"} {
+		prof, err := dev.ProfilesEnsure(ctx, proto.ProfileEnsure{Name: name})
+		if err != nil {
+			t.Fatalf("profiles.ensure: %v", err)
+		}
+		users = append(users, prof.User)
+		for !slices.ContainsFunc(processes(t, gmsPkg), func(p proto.Process) bool { return p.UID/perUser == prof.User }) {
+			if ctx.Err() != nil {
+				t.Fatal("microG never started in the profile")
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	for _, user := range users {
+		if _, err := dev.ProfilesRemove(ctx, proto.ProfileRef{User: user}); err != nil {
+			t.Fatalf("profiles.remove: %v", err)
+		}
+	}
+	configure(t, &no, nil)
+	isOff(t, bundled...)
+}
+
 func TestRestartServicesStayOff(t *testing.T) {
 	phase(t, "restart")
 	if s, err := dev.ServicesState(ctxFor(t, time.Minute)); err != nil || s.MicroG || s.Store || s.Push != "off" {

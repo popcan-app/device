@@ -7,14 +7,16 @@ public final class PopcanServicesTest {
     public static void main(String[] args) {
         for (String pkg : new String[] {GMS, VENDING, STORE}) {
             check(PopcanServices.managed(pkg), pkg + " is managed");
-            check(!PopcanServices.word(pkg, false, false), pkg + " is off without a word");
             check(PopcanServices.blocked(pkg, false, false), "others can't switch " + pkg);
             check(!PopcanServices.blocked(pkg, false, true), "the system app switches " + pkg);
             check(!PopcanServices.blocked(pkg, true, false), pkg + " keeps switching its own components");
         }
         check(!PopcanServices.managed(OTHER) && !PopcanServices.managed(null) && !PopcanServices.blocked(OTHER, false, false), "other apps stay free");
-        check(PopcanServices.word(GMS, true, false) && PopcanServices.word(VENDING, true, false) && !PopcanServices.word(STORE, true, false), "microg's word");
-        check(!PopcanServices.word(GMS, false, true) && !PopcanServices.word(VENDING, false, true) && PopcanServices.word(STORE, false, true), "the store's word");
+        check(!PopcanServices.word("", "") && !PopcanServices.word("0", ""), "off without a word");
+        check(PopcanServices.word("1", ""), "the word of this boot");
+        check(!PopcanServices.word("1", "0"), "system_server restarted after the owner switched it off");
+        check(PopcanServices.word("", "1"), "system_server restarted after the owner switched it on");
+        check(PopcanServices.booted(GMS).equals(PopcanServices.booted(VENDING)) && !PopcanServices.booted(GMS).equals(PopcanServices.booted(STORE)), "microg and the store have a word each");
         for (String pkg : new String[] {GMS, VENDING}) {
             check(PopcanServices.signs(pkg, false, true, ENABLED), pkg + " signs while on");
             for (int state : new int[] {DEFAULT, DISABLED, DISABLED_USER}) {

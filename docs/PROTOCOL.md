@@ -408,7 +408,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `packages.progress` | `{id, stage:"inspecting"\|"writing"\|"committing"\|"obb", bytes?, total?}`: at most two a second while writing |
 | `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}`; for `target:"system"` also `{target, systemId, rebootRequired}` |
 | `signatures.changed` | `SignatureState`, after any change, including a chosen package installed again and re-granted |
-| `services.changed` | `ServicesState`, after `services.configure` changed it |
+| `services.changed` | `ServicesState`, after `services.configure` changed it, also when the call failed halfway |
 | `packages.failed` | `{id, package?, code, message, installed?}`: `installed` is true when only the OBB files failed |
 | `web.evaluated` | `{page, caller, length, sha256, at, url?, origin?, ok, exception?, error?}`: one per `web.eval` call, see [Web content](#web-content) |
 | `web.evalPolicy` | `EvalState`: `web.eval` turned on or off |
@@ -1442,9 +1442,9 @@ The image carries three apps in `/system/priv-app`: microG's GmsCore (`com.googl
 
 `services.configure {microg:true}` makes, as one step: GmsCore and the stand-in enabled for the main user and every clone profile, the signature override for these two, at once and without a restart (whatever `signatures.set` says, and for no other app), their battery use `unrestricted`, the push mode of `device.gcm`, and microG's location permission unless somebody changed it on the phone. A clone profile made or started later gets the same before it runs. `{store:true}` enables Popcan Store for the main user only; installs into a clone go through `profiles.install`.
 
-`false` disables the packages for every user, revokes the override, stops their processes (the reply comes after the last one is gone, `timeout` if one stays, with the packages off), drops the push connections kept for sleeping clones, sets the push mode they see to `off` and their battery use back to `optimized`. Their data and the Google accounts stay for the next time.
+`false` disables the packages for every user, revokes the override, stops their processes, also those of a profile that is being removed (the reply comes after the last one is gone, `timeout` if one stays, with the packages off), drops the push connections kept for sleeping clones, sets the push mode they see to `off` and their battery use back to `optimized`. Their data and the Google accounts stay for the next time.
 
-- **Atomic.** If one part fails, what the call was turning on is off again and the call fails; what it was turning off stays off.
+- **Atomic.** If one part fails, what the call was turning on is off again and the call fails; what it was turning off stays off. `services.changed` comes then too if something did change.
 - **Idempotent.** The same call again repairs what drifted and changes nothing else; `services.changed` comes only with a change.
 - **Kept.** The word is written to disk before anything starts, survives a restart and an image upgrade, and is checked at every start. Nobody else can switch the three packages: `apps.enabled.set` answers `rejected`, and Android ignores Settings, other apps and the shell.
 
