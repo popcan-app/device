@@ -140,6 +140,18 @@ func (s *Server) store() {
 	})
 }
 
+func (s *Server) storeOff(c *Call) {
+	for i := range s.st.Store.Installs {
+		x := &s.st.Store.Installs[i]
+		if x.Stage != proto.StageQueued {
+			continue
+		}
+		x.Stage, x.Code = proto.StageFailed, proto.CodeRejected
+		failed := proto.StoreFailed{ID: x.ID, Package: x.Package, VersionCode: x.VersionCode, Code: x.Code}
+		c.After(func() { s.Emit(proto.EventStoreFailed, failed) })
+	}
+}
+
 func (s *Server) storeSelect(c *Call) (any, error) {
 	var p proto.StoreAuthSelect
 	if err := c.Decode(&p); err != nil {
@@ -286,7 +298,9 @@ func (s *Server) storePut(p proto.StoreInstall, at int) proto.StoreInstalled {
 		at = len(s.st.Packages)
 		s.st.Packages = append(s.st.Packages, proto.InstalledPackage{Package: p.Package, Splits: []string{}, Enabled: true, Signers: slices.Clone(a.CertSHA256[:1]), Users: p.Users})
 	} else {
-		done.Previous = s.st.Packages[at].VersionCode
+		if old := s.st.Packages[at].VersionCode; old != p.VersionCode {
+			done.Previous = old
+		}
 	}
 	x := &s.st.Packages[at]
 	x.VersionCode, x.VersionName, x.Installer = a.VersionCode, a.VersionName, "com.android.vending"

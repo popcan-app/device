@@ -159,6 +159,9 @@ func TestStoreInstall(t *testing.T) {
 	if d, ok := install(proto.StoreInstall{Package: notesPkg, VersionCode: 13}).(*proto.StoreInstalled); !ok || d.Previous != 12 || !slices.Equal(d.Users, []int{10}) {
 		t.Fatalf("an update in place %+v", d)
 	}
+	if d, ok := install(proto.StoreInstall{Package: notesPkg, VersionCode: 13, Users: []int{0}}).(*proto.StoreInstalled); !ok || d.Previous != 0 || !slices.Equal(d.Users, []int{0, 10}) {
+		t.Fatalf("the same version for one more user %+v", d)
+	}
 	if r, err := c.PackagesUninstall(x, proto.Uninstall{Package: notesPkg, User: 10}); err != nil || r.User != 10 {
 		t.Fatalf("uninstall from the profile %+v %v", r, err)
 	}
@@ -180,6 +183,31 @@ func TestStoreInstall(t *testing.T) {
 		t.Fatalf("cancelled twice: %v", err)
 	}
 	if l, err := c.StoreInstalls(x); err != nil || l.Installs[len(l.Installs)-1].Code != proto.CodeCancelled {
+		t.Fatalf("installs %+v %v", l, err)
+	}
+}
+
+func TestStoreSwitchedOffWhileInstalling(t *testing.T) {
+	st := storeState()
+	st.Store.Hold = true
+	_, c := dial(t, st)
+	x := ctx(t)
+	sub := c.Subscribe(64, "store.*")
+	defer sub.Close()
+	if _, err := c.StoreInstall(x, proto.StoreInstall{ID: "a", Package: notesPkg, VersionCode: 12, Users: []int{0}}); err != nil {
+		t.Fatal(err)
+	}
+	off, on := false, true
+	if _, err := c.ServicesConfigure(x, proto.ServicesConfigure{Store: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if f, ok := storeOutcome(t, sub).(*proto.StoreFailed); !ok || f.ID != "a" || f.Code != proto.CodeRejected {
+		t.Fatalf("switched off %+v", f)
+	}
+	if _, err := c.ServicesConfigure(x, proto.ServicesConfigure{Store: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := c.StoreInstalls(x); err != nil || len(l.Installs) != 1 || l.Installs[0].Code != proto.CodeRejected {
 		t.Fatalf("installs %+v %v", l, err)
 	}
 }

@@ -66,6 +66,9 @@ func (s *Server) services() {
 		}
 		if p.Store != nil {
 			s.st.Services.Store = *p.Store
+			if !*p.Store {
+				s.storeOff(c)
+			}
 		}
 		now := s.servicesState()
 		if now.MicroG != before.MicroG || now.Store != before.Store {
