@@ -39,11 +39,11 @@ final class Export {
         }
     }
 
-    private static PackageInfo info(Context c, String pkg) throws Server.Failure {
+    private static PackageInfo info(Context c, String pkg, int user) throws Exception {
         try {
-            return c.getPackageManager().getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(FLAGS));
+            return Profiles.pm(c, user).getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(FLAGS));
         } catch (PackageManager.NameNotFoundException e) {
-            throw new Server.Failure("not_found", pkg + " is not installed");
+            throw new Server.Failure("not_found", pkg + " is not installed" + (user != 0 ? " in user " + user : ""));
         }
     }
 
@@ -79,8 +79,8 @@ final class Export {
         return o.put("files", files).put("bytes", total);
     }
 
-    static JSONObject describe(Context c, String pkg) throws Exception {
-        PackageInfo pi = info(c, pkg);
+    static JSONObject describe(Context c, JSONObject p) throws Exception {
+        PackageInfo pi = info(c, Limits.id(p, "package"), Profiles.named(c, p));
         List<Entry> entries = entries(pi);
         long[] sizes = new long[entries.size()];
         for (int i = 0; i < sizes.length; i++) sizes[i] = new java.io.File(entries.get(i).path).length();
@@ -119,7 +119,7 @@ final class Export {
             PackageInfo pi;
             List<Entry> entries;
             try {
-                pi = info(c, Limits.id(h, "package"));
+                pi = info(c, Limits.id(h, "package"), Profiles.named(c, h));
                 entries = entries(pi);
             } catch (Server.Failure f) {
                 Ops.reply(out, Ops.refusal(f.code, f.getMessage()));

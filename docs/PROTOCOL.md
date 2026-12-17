@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -144,6 +144,9 @@ Features and what they bring, beyond the methods named after them:
 | `googleAccounts` | `accounts.google.*` ([Google accounts](#google-accounts)) |
 | `store` | `store.*` and the events `store.progress`, `store.installed` and `store.failed`: apps from Google Play through Popcan Store ([Popcan Store](#popcan-store)) |
 | `packageUsers` | `allUsers` in `packages.list`, `users` in its items, `user` in `packages.uninstall`: apps that only a clone profile has ([Checks and install](#checks-and-install)) |
+| `storePage` | `store.reviews`, the page keys of `StoreApp` (`downloads`, `downloadCount`, `ads`, `inAppPurchases`, `ageRating`, `stars`, `contact`, `privacyPolicy`, `permissions`, `dataSafety`): the installed Popcan Store is 0.2.0 or later ([Looking up](#looking-up)) |
+| `appUsers` | `user` in `apps.list`, `apps.icon`, `apps.colors`, `apps.permissions`, `apps.permissions.set`, `apps.access`, `apps.access.set`, `apps.sizes`, `apps.enabled.set`, `packages.export` and the export header; `users` in `PermissionPolicy`, `user` in `permissions.reconciled`, `disabledUsers` in `packages.list`, `user` in `display.launch` with `uri`; `not_found` instead of `internal` from `apps.permissions` for an app that isn't installed ([Profiles](#profiles)) |
+| `appFrozen` | `frozen` in `apps.running` ([App control](#app-control)) |
 | `profiles` | `profiles.*` and optional `user` on `apps.*`, `display.launch`, `tasks.list`, `clipboard.*`, `location.*`, `net.*`, `appdata.*` for Android clone profiles ([App control](#app-control)) |
 | `animations` | `device.animations`, `animations` in `DeviceState` |
 | `mitmWindows` | `net.mitm.window`, `decrypt` and `mitmUntil` in `net.apps.set`, the decryption fields of `NetState` and `net.owner` ([Decryption windows](#decryption-windows)) |
@@ -211,9 +214,9 @@ may change.
 | `biometric.remove` | `{modality?, user?=0}` | removes every template of the user |
 | `biometric.respond` | `{result:"match"\|"no_match", modality?}` | `{modality, answered}`: answers the waiting authentication |
 | `recents.show` | | opens the recents screen |
-| `apps.list` | `{includeHidden?=false}` | `{apps:[{package, activity, label, system, hidden?}]}`: launchable activities, without Settings and Contacts unless `includeHidden` |
-| `apps.icon` | `{package}` | `{package, png}`: the launcher icon, 192 px, base64 |
-| `apps.colors` | `{package}` | `{package, primary?, accent?, background?}`: colours the app declares, `#rrggbb` ([App colours](#app-colours)) |
+| `apps.list` | `{includeHidden?=false, user?=0}` | `{apps:[{package, activity, label, system, hidden?, running?}], user?}`: launchable activities of the user's enabled apps, without Settings and Contacts unless `includeHidden` |
+| `apps.icon` | `{package, user?=0}` | `{package, png, user?}`: the launcher icon, 192 px, base64 |
+| `apps.colors` | `{package, user?=0}` | `{package, primary?, accent?, background?, user?}`: colours the app declares, `#rrggbb` ([App colours](#app-colours)) |
 | `contacts.push` | `{contacts:[Contact]}` | `{upserted, deleted, items:[{id, localId}\|{id, deleted}]}` |
 | `contacts.pull` | `{limit?=100}` | `{changes:[Change], more}` |
 | `contacts.ack` | `{items:[{localId, localVersion, id?, version?}]}` | `{acked, stale:[localId]}` |
@@ -245,7 +248,7 @@ may change.
 | `display.list` | | `{displays:[Display]}`: every display, Popcan's and Android's (0 is the main screen), except the mirrors of screen streams |
 | `display.remove` | `{id}` | removes a Popcan display; its Chromium window is closed and its activities are destroyed |
 | `display.launch` | `{display, package, activity?, newTask?=false, url?}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere. For `org.chromium.chrome` it opens the display's Chromium window (see `browser.open`) at `url` |
-| `display.launch` | `{display, uri, action?="android.intent.action.VIEW", type?, package?, newTask?=false}` | `{component, chooser}` (or `browser.open`'s result plus `component`): an intent with `action`, `uri` as its data (and MIME `type`) started on the display, as a link or a calendar entry is opened (`content://com.android.calendar/events/<id>`, `geo:`, `market:`, `mailto:`). A `http` or `https` VIEW without another `package` opens the display's Chromium window like `browser.open`; anything else starts the activity Android resolves, limited to `package` if given: `not_found` when none handles it, `chooser:true` when Android shows its chooser on that display. Feature `launchUri` |
+| `display.launch` | `{display, uri, action?="android.intent.action.VIEW", type?, package?, newTask?=false, user?=0}` | `{component, chooser, user?}` (or `browser.open`'s result plus `component`): an intent with `action`, `uri` as its data (and MIME `type`) started on the display, as a link or a calendar entry is opened (`content://com.android.calendar/events/<id>`, `geo:`, `market:`, `mailto:`). A `http` or `https` VIEW without another `package` opens the display's Chromium window like `browser.open`, always the main user's; anything else starts the activity Android resolves for `user`, limited to `package` if given: `not_found` when none of that user's apps handles it, `chooser:true` when Android shows its chooser on that display. Feature `launchUri`; `user` with `appUsers` ([Profiles](#profiles)) |
 | `browser.open` | `{display?=0, url?="about:blank", newWindow?=false, slot?}` | `{display, taskId, created, slot?}`: the URL in that display's Chromium window, created if the display has none |
 | `browser.close` | `{display?=0}` | closes that display's Chromium window |
 | `browser.list` | | `{windows:[{display, taskId, routed}]}`: every Chromium window; `routed` for the one Popcan opened for its display |
@@ -297,7 +300,7 @@ may change.
 | `net.uids` | | `{uids:[{uid, packages, sharedUserId?}]}`: every app uid |
 | `packages.install` | `{upload \| uploads:[id], splits?="device"\|"all", replace?=true, grant?=true, downgrade?=false, target?="user"}` | `{id, queued}`: queues the install and returns; the outcome comes as `packages.installed` or `packages.failed` with this `id` (the first upload's) |
 | `packages.info` | `{upload \| uploads:[id], splits?}` | `PackageInfo`: what `install` would do, without installing |
-| `packages.list` | `{thirdParty?=true, allUsers?=false}` | `{packages:[{package, versionName?, versionCode, splits, installer?, system, enabled, firstInstall, lastUpdate, signers, signerLineage?, users?}]}`, sorted by package, disabled apps included: the main user's apps, or with `allUsers` those of every clone profile too, each with the `users` that have it |
+| `packages.list` | `{thirdParty?=true, allUsers?=false}` | `{packages:[{package, versionName?, versionCode, splits, installer?, system, enabled, firstInstall, lastUpdate, signers, signerLineage?, users?, disabledUsers?}]}`, sorted by package, disabled apps included: the main user's apps, or with `allUsers` those of every clone profile too, each with the `users` that have it and, with `appUsers`, the `disabledUsers` among them; `enabled` is the main user's |
 | `packages.uninstall` | `{package, keepData?=false, user?=0}` | `{package, keptData, user?}` |
 | `packages.uploads` | | `{uploads:[{id, name?, size, complete, busy, expiresAt?}]}` |
 | `packages.discard` | `{upload}` | `{upload}`: deletes a finished upload now |
@@ -313,6 +316,7 @@ may change.
 | `store.auth.select` | `{mode:"none"\|"anonymous"\|"microg"\|"manual", account?, signIn?=false, display?=0}` | `{status:StoreAuth, action?:"consent"\|"sign_in", display?}`: chooses how the store talks to Google Play; an `action` is on `display`, waiting for the owner |
 | `store.search` | `{query, page?}` | `{apps:[StoreApp], next?}` |
 | `store.details` | `{packages:[package]}` | `{apps:[StoreApp], missing:[package]}`, 1 to 50 packages |
+| `store.reviews` | `{package, sort?="helpful"\|"newest", page?}` | `{package, reviews:[StoreReview], next?}`: up to 20 reviews from Play; feature `storePage` ([Looking up](#looking-up)) |
 | `store.updates` | `{packages?:[package]}` | `{updates:[StoreUpdate], missing:[package], checked, truncated}`: installed apps that Play has a newer version of |
 | `store.install` | `{id?, package, versionCode, users?:[user], expectedSigners?:[sha256], grant?=true}` | `{id, queued}`: queues an install or update; the outcome comes as `store.installed` or `store.failed` with this `id` |
 | `store.cancel` | `{id}` | `{id}`: stops an install; `store.failed` with `cancelled` follows |
@@ -329,7 +333,7 @@ may change.
 | `apps.stop` | `{package, user?=0}` | `{package, user?}`: force-stops the app (all its processes, alarms and jobs, as `am force-stop`) |
 | `apps.clearData` | `{package, user?=0}` | `{package, user?}`: deletes its data, as Settings' "Clear storage" (the app is stopped) |
 | `apps.clearCache` | `{package, user?=0}` | `{package, user?}`: deletes its cache directories only |
-| `apps.running` | `{package?, user?}` | `{processes:[{process, pid, uid, packages, importance}]}`: every running app process, sorted by pid |
+| `apps.running` | `{package?, user?}` | `{processes:[{process, pid, uid, packages, importance, user?, frozen?}]}`: every running app process, sorted by pid; `frozen:true` (feature `appFrozen`) while Android's freezer holds it |
 | `apps.freeze` | `{package, user?=0, frozen?=true}` | `{package, user?, frozen, pids}`: freezes or unfreezes an app's running processes (`appFreeze`) |
 | `profiles.list` | | `{profiles:[{user, type, name, running}]}`: lists Android user 0 and clone profiles (`profiles`) |
 | `profiles.ensure` | `{user? \| name?, fresh?=false}` | `{user, type, name, running, created}`: ensures a running clone profile (`profiles`) |
@@ -362,15 +366,15 @@ may change.
 | `ca.list` | | `{certificates:[CaCert]}`: user 0's added CAs; see [Runtime CAs](#runtime-cas) |
 | `ca.add` | `{pem}` | `CaCert`: adds one CA certificate to the user store, approved, without a reboot |
 | `ca.remove` | `{sha256}` | `CaCert`: removes a CA `ca.add` (or a user) added |
-| `apps.permissions` | `{package}` | `AppPermissions`: the app's runtime permissions by group, as Settings shows them; see [App settings](#app-settings) |
-| `apps.permissions.set` | `{package, group, level}` | `AppPermissions` after the change; `level:"default"` drops the owner's choice ([Permission policy](#permission-policy)) |
-| `apps.enabled.set` | `{package, enabled}` | `{package, enabled}`: disables the app for user 0 (Settings' "Disable", `pm disable-user`) or enables it again |
-| `apps.sizes` | `{packages?:[package]}` | `{sizes:[{package, app, data, cache}]}`: bytes on internal storage, every installed package (at most 1000) when `packages` is omitted |
-| `apps.access` | `{package}` | `AppAccess`: battery use, background data, overlay, unknown sources, links, exact alarms, hibernation, full-screen intents, all files |
-| `apps.access.set` | `{package, battery?, backgroundData?, overlay?, installUnknown?, openLinks?, exactAlarm?, hibernation?, fullScreen?, allFiles?, links?}` | `AppAccess` after the change; absent fields stay as they are |
+| `apps.permissions` | `{package, user?=0}` | `AppPermissions`: the app's runtime permissions by group, as Settings shows them; see [App settings](#app-settings) |
+| `apps.permissions.set` | `{package, group, level, user?=0}` | `AppPermissions` after the change; `level:"default"` drops the owner's choice ([Permission policy](#permission-policy)) |
+| `apps.enabled.set` | `{package, enabled, user?=0}` | `{package, enabled, user?}`: disables the app for the user (Settings' "Disable", `pm disable-user`) or enables it again |
+| `apps.sizes` | `{packages?:[package], user?=0}` | `{sizes:[{package, app, data, cache}], user?}`: bytes on internal storage, every installed package (at most 1000) when `packages` is omitted |
+| `apps.access` | `{package, user?=0}` | `AppAccess`: battery use, background data, overlay, unknown sources, links, exact alarms, hibernation, full-screen intents, all files |
+| `apps.access.set` | `{package, user?=0, battery?, backgroundData?, overlay?, installUnknown?, openLinks?, exactAlarm?, hibernation?, fullScreen?, allFiles?, links?}` | `AppAccess` after the change; absent fields stay as they are |
 | `permissions.policy.get` | | `PermissionPolicy`: what the device grants apps by itself, with `lastPass` once a pass over every app finished ([Permission policy](#permission-policy)) |
 | `permissions.policy.set` | `PermissionPolicy` | `PermissionPolicy` as stored; every app is reconciled with it in the background |
-| `packages.export` | `{package}` | `PackageExport`: what an [export](#export) of the installed app would send |
+| `packages.export` | `{package, user?=0}` | `PackageExport`: what an [export](#export) of the installed app would send |
 | `ime.suppress` | `{on}` | `{suppressed}`: keeps the keyboard hidden while typing through `ime.*` and `input.key` still works, kept across restarts |
 | `device.storage` | | `{dataBytes, dataTotal, dataFree}`: the data partition, in bytes |
 
@@ -427,7 +431,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `web.evalPolicy` | `EvalState`: `web.eval` turned on or off |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 | `device.ready` | `{}`: the device finished booting; calls held for it are answered now ([Readiness](#readiness)) |
-| `permissions.reconciled` | `{package, granted:[permission], special:[name], applied:[{group, level}], skipped:[{permission, reason}]}` (`applied` also lists access choices, `group` naming the access and `level` its value): the permission policy changed something for an app or failed to ([Permission policy](#permission-policy)) |
+| `permissions.reconciled` | `{package, user?, granted:[permission], special:[name], applied:[{group, level}], skipped:[{permission, reason}]}` (`applied` also lists access choices, `group` naming the access and `level` its value): the permission policy changed something for an app or failed to ([Permission policy](#permission-policy)) |
 | `appdata.audit` | `{op:"databases"\|"query"\|"images"\|"image"\|"list"\|"stat"\|"mkdir"\|"move"\|"delete"\|"read"\|"write"\|"export"\|"import", package?, user?, part?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, path?, peerUid?}`: after every app data operation, successful or not |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
@@ -1344,7 +1348,7 @@ An upload with the id of a finished, idle one replaces it. A finished upload is 
 
 An installed app's APKs come out of the same socket (feature `packageExport`), so they can be installed again here or on another device:
 
-1. The client sends `{"op":"export","package":"com.example.app"}`. An upload's header has no `op` (or `"op":"upload"`).
+1. The client sends `{"op":"export","package":"com.example.app"}`, with `"user":10` (feature `appUsers`) for a clone profile's copy. An upload's header has no `op` (or `"op":"upload"`).
 2. The server answers `{"ok":true}` plus `PackageExport`, or an error and closes: `bad_params`, `not_found` (not installed), `busy` (4 exports run already), `internal` (an APK can't be opened).
 3. The server sends the files' bytes back to back in the order of `files`, exactly `size` bytes each.
 4. The server sends `{"ok":true,"sha256":[…]}`, the SHA-256 of each file in the same order, and closes. A client that reads nothing for 60 s loses the connection.
@@ -1417,7 +1421,7 @@ OBB files are written after the install to `/sdcard/Android/obb/<package>/`, whi
 
 `packages.uninstall` removes the app for the user (`keepData` keeps its data and cache, as `pm uninstall -k`) and fails with `not_found` when it isn't installed. Called again without `keepData` on an app uninstalled with it, it deletes the kept data. Any app can be removed, whoever installed it. For a system app Android decides what that means (removing its updates, or hiding it for the user).
 
-With clone profiles (feature `packageUsers`) an app can be there for some users only. `packages.list` without `allUsers` and `packages.uninstall` without `user` mean the main user, so an app that only a profile has is missing from the one and `not_found` for the other: list with `allUsers`, uninstall with that `user`. Uninstalling for a profile leaves the app to the others; **uninstalling for the main user removes it from every clone profile too**, which is Android's rule for clones. Versions and signers belong to the phone, not to a user: `packages.info` and the checks above look at the installed version whoever has it, except `replace:false`, which asks about the main user. `apps.icon`, `apps.colors`, `apps.permissions`, `apps.access`, `apps.sizes`, `packages.export` and the owner's choices in the permission policy are for the main user's apps only and don't find an app that only a profile has; take its icon and name from `store.details`.
+With clone profiles (feature `packageUsers`) an app can be there for some users only. `packages.list` without `allUsers` and `packages.uninstall` without `user` mean the main user, so an app that only a profile has is missing from the one and `not_found` for the other: list with `allUsers`, uninstall with that `user`. Uninstalling for a profile leaves the app to the others; **uninstalling for the main user removes it from every clone profile too**, which is Android's rule for clones. Versions and signers belong to the phone, not to a user: `packages.info` and the checks above look at the installed version whoever has it, except `replace:false`, which asks about the main user. Without `user`, `apps.icon`, `apps.colors`, `apps.permissions`, `apps.access`, `apps.sizes` and `packages.export` mean the main user too; with feature `appUsers` they take the profile's `user` and find an app that only a profile has ([Profiles](#profiles)). A device without `appUsers` can't: take that app's icon and name from `store.details` there.
 
 ### System packages
 
@@ -1525,8 +1529,40 @@ A later lookup that fails with `sign_in_required` or `consent_required` means th
 | `libraries` | [{package, versionCode}] | details only: static libraries the app needs, at most 16 |
 | `description`, `changes` | string | details of one package only: at most 8000 and 2000 characters |
 | `screenshots` | [string] | details of one package only: at most 16 addresses |
+| `downloads`, `downloadCount` | string, number | feature `storePage`: how often the app was installed, rounded down: Play's short text without a plus sign (`1M`), at most 32 characters, and the number |
+| `ads` | bool | feature `storePage`, details of one package only: whether Play marks the app as containing ads |
+| `inAppPurchases` | string | feature `storePage`, details of one package only: the price range, display text, at most 120 characters |
+| `ageRating` | {title?, reason?, description?} | feature `storePage`, details of one package only: `title` (`PEGI 3`) at most 120 characters, `reason` (the rating board's warnings) and `description` (what users can do) at most 500 each |
+| `stars` | [number] | feature `storePage`, details of one package only: exactly five counts, the ratings that gave one star to five |
+| `contact` | {email?, website?, address?, phone?} | feature `storePage`, details of one package only: `email` at most 254 characters, `website` a link, `address` at most 500 characters in lines, `phone` at most 40 |
+| `privacyPolicy` | string | feature `storePage`, details of one package only: a link |
+| `permissions` | [string] | feature `storePage`, details of one package only: at most 200 permission names the app declares (`android.permission.CAMERA`) |
+| `dataSafety` | object | feature `storePage`, details of one package only: what the developer declared to Google, unchecked; see below |
 
 So ask for an app's page with one package, and for a list with many.
+
+**A page key is absent when Play says nothing about it**, and so is a key inside `ageRating`, `contact` and `dataSafety`; an app without `inAppPurchases` has none Play knows of. A device without `storePage` (its Popcan Store is 0.1.0) never sends them, whatever Play knows. A link (`website`, `privacyPolicy`, `accountDeletion`, `dataDeletion`) is an `http` or `https` address of at most 1024 printable ASCII characters without quotes, angle brackets or backslashes; any other value is left out. A link can lead to any host: show it before opening one.
+
+`dataSafety`:
+
+```json
+{"shared":{"title":"No data shared with third parties","items":[]},
+ "collected":{"title":"Data collected","description":"Data this app may collect",
+  "items":[{"category":"Location","name":"Approximate location","purpose":"App functionality","optional":true}]},
+ "security":[{"title":"Data is encrypted in transit"}],
+ "accountDeletion":"https://example.com/delete-account","dataDeletion":"https://example.com/delete-data"}
+```
+
+`shared` and `collected` hold up to 64 `items` each; `items` and `optional` are always there. A section with a title and no items means the developer declared nothing of the kind; an absent section means Play has no answer. `security` has up to 16 entries. Titles, categories and names have at most 120 characters, purposes 300, descriptions 500. The descriptions may contain Google's HTML, like `description` and `changes`.
+
+`store.reviews` (feature `storePage`) reads one page of an app's reviews from Play, in every mode but `none` and without the account: `sort` is `helpful` (Play's order, the default) or `newest`, `page` the `next` of the previous call for the same package and `sort` (opaque, at most 4096 characters). Up to 20 reviews come per page; `next` is absent on the last. An app without reviews, and one Play doesn't know, give an empty list. `StoreReview`:
+
+```json
+{"stars":4,"author":"Example reader","time":1700000000000,"text":"Useful every day","version":"1.2","helpful":12,
+ "reply":{"text":"Thank you","time":1700000100000}}
+```
+
+Only `stars`, 1 to 5, is always there. `author` (the public display name) and `version` (the app version the author had) have at most 120 characters, `text` and `reply.text` (the developer's answer) at most 2000 and may hold line breaks; `time` is Unix milliseconds; `helpful` counts the people who found the review helpful; `reply` is there only with a text. Everything in a review is untrusted display text from strangers. A device whose store is older answers `store.reviews` with `unsupported`; a malformed answer of the store (a review without valid `stars`, more than 20 reviews, a `next` that isn't a string) is `internal`, the whole page refused.
 
 `store.updates` compares what is installed with what Play offers. Without `packages` it checks every app that isn't part of the image, of every user; with it (at most 500) only those, and names nobody has installed are left out silently. `checked` counts the packages asked about, `missing` are those Play doesn't know, and `truncated` is true when more than 500 were installed and only the first 500 by name were checked. `StoreUpdate`:
 
@@ -1538,7 +1574,7 @@ So ask for an app's page with one package, and for a list with many.
 
 `signerMatch` is false when the installed copy isn't signed with a certificate Play names, as with an app from another source: `store.install` will normally fail with `signature`, and then only uninstalling the app first helps. It can still succeed when the developer changed the key and the new APK proves it, so try the update before you offer to uninstall.
 
-At most 3 lookups (`search`, `details`, `updates` and the selects that ask Google) run at once, one more is `busy`.
+At most 3 lookups (`search`, `details`, `reviews`, `updates` and the selects that ask Google) run at once, one more is `busy`.
 
 ### Installing
 
@@ -1734,8 +1770,14 @@ Backups, clones and live file transfers run over their own socket (the peer rule
 
 ## App control
 
-`apps.launch` starts an app's launcher activity (or `activity`) on a display, the main screen by default, exactly as `display.launch`. `apps.stop` force-stops it. `apps.freeze` freezes or thaws an app's processes with Android's sticky freezer so idle background agents hold zero CPU without closing the task. `apps.clearData` wipes its data and `apps.clearCache` only its caches, as Settings would; both act on installed apps and refuse the system app. `apps.list` items carry `running`; `apps.running` lists processes with their packages and `importance` (Android's `RunningAppProcessInfo` values: 100 foreground, 125 foreground service, 200 visible, 300 service, 400 cached). `profiles.*` creates and manages Android `PROFILE_CLONE` users (`user > 0`) sharing the primary user's APK binary while keeping app storage, clipboard, and per-UID location overrides isolated per user ID. Installing, updating (an install over the installed app) and uninstalling are [Packages](#packages).
+`apps.launch` starts an app's launcher activity (or `activity`) on a display, the main screen by default, exactly as `display.launch`. `apps.stop` force-stops it. `apps.freeze` freezes or thaws an app's processes with Android's sticky freezer so idle background agents hold zero CPU without closing the task. `apps.clearData` wipes its data and `apps.clearCache` only its caches, as Settings would; both act on installed apps and refuse the system app. `apps.list` items carry `running`; `apps.running` lists processes with their packages and `importance` (Android's `RunningAppProcessInfo` values: 100 foreground, 125 foreground service, 200 visible, 300 service, 400 cached), with `user` for a profile's process and `frozen:true` (feature `appFrozen`) while the process's freezer cgroup holds it frozen, whether `apps.freeze` or Android's cached-app freezer froze it; a process Android froze thaws by itself when it is needed again, one frozen with `apps.freeze` only with `frozen:false`. `profiles.*` creates and manages Android `PROFILE_CLONE` users (`user > 0`) sharing the primary user's APK binary while keeping app storage, clipboard, and per-UID location overrides isolated per user ID. Installing, updating (an install over the installed app) and uninstalling are [Packages](#packages).
 
+
+### Profiles
+
+With feature `appUsers` the calls an app's page needs take `user` (0, the main user, by default) and act on that user's copy only: `apps.list`, `apps.icon`, `apps.colors`, `apps.permissions`, `apps.permissions.set`, `apps.access`, `apps.access.set`, `apps.sizes`, `apps.enabled.set`, `packages.export` and the export header, besides `apps.launch`, `apps.stop`, `apps.clearData`, `apps.clearCache`, `apps.freeze` and `apps.running`, which took it before. Their replies carry `user` when it isn't 0, so a client that sends none sees no change. A `user` that isn't a clone profile is `not_found`, and so is an app the user doesn't have, whoever else has it: an app that only a profile has is found with that `user`, and is `not_found` without it. `packages.list {allUsers:true}` names the `users` of each app and those of them that disabled it (`disabledUsers`); `enabled` is the main user's.
+
+A profile's copy has its own permissions, its own special accesses, its own data, cache and enabled state; its code, versions, signers, icon and colours are the main user's APK's. Settings act on a stopped profile without starting it. Two things Android keeps for the app as a whole: whether it may open web links (`openLinks`, `links`) is per user, but `domains`, `verifiedDomains` and `takenDomains` are the package's; and the power allowlist (`battery:"unrestricted"`) is per package, for every user at once, so in a profile `battery` can only switch between `optimized` and `restricted` and a change to or from `unrestricted` is `rejected` there; set it on the main user's copy. `display.launch` with `uri` and `user` resolves among that user's apps only: a link nothing in the profile handles is `not_found` rather than opening the main user's app across the profile boundary, except that an `http` or `https` VIEW without `package` opens the display's Chromium window, which belongs to the main user.
 
 ## App colours
 
@@ -1743,7 +1785,7 @@ Backups, clones and live file transfers run over their own socket (the peer rule
 
 ## App settings
 
-What Settings' app info screen shows and changes, for user 0. Every call that changes an app refuses the system app itself (`rejected`) and acts on installed apps only (`not_found`).
+What Settings' app info screen shows and changes, for the main user or, with `user` and feature `appUsers`, a clone profile's copy ([Profiles](#profiles)). Every call that changes an app refuses the system app itself (`rejected`) and acts on installed apps only (`not_found`).
 
 ### Permissions
 
@@ -1781,15 +1823,15 @@ Call log permissions count as `phone`. Only permissions whose protection is `dan
 
 `levels` lists what the group can be set to: `use`, `ask`, `deny` for `camera` and `mic`; for `location` also `allow` when the app requests background location; `allow`, `ask`, `deny` for the rest. `fixed` marks a group that a device policy or the system holds; it can't be changed. `origin` (feature `permissionPolicy`) tells who decided: `owner` when the owner chose a level with `apps.permissions.set`, `popcan` when the [permission policy](#permission-policy) granted it, `app` when it is granted some other way (a dialog in the app, Android's own settings); absent for a group nobody granted. `refused` (feature `permissionPolicy`) marks a group where Android refused a grant the policy tried, or an owner's choice the device couldn't apply, for the installed version of the app.
 
-`apps.permissions.set` sets one group as Settings does: `allow` and `use` grant the group's requested permissions (background location only for `allow`), allowlisting restricted ones; permissions Android won't grant to this app (storage permissions for apps targeting Android 13 or later) are skipped. `ask` revokes them and, for `camera`, `mic` and `location`, asks every time (one-time grants). `deny` revokes them and fixes the denial. Revoking a granted permission kills the app's processes, as Android always does. With feature `permissionPolicy` the level is also remembered as the owner's choice for that app and group: it is applied again after an update or a reinstall, and the policy never grants that group by itself. `level:"default"` drops the choice, clears the user flags Android keeps on the group's permissions and lets the policy grant the group again. Errors: `bad_params` (unknown group or level, or a level not in `levels`), `not_found` (the app doesn't request the group), `rejected` (a `fixed` group, or the group didn't reach the level).
+`apps.permissions.set` sets one group as Settings does: `allow` and `use` grant the group's requested permissions (background location only for `allow`), allowlisting restricted ones; permissions Android won't grant to this app (storage permissions for apps targeting Android 13 or later) are skipped. `ask` revokes them and, for `camera`, `mic` and `location`, asks every time (one-time grants). `deny` revokes them and fixes the denial. Revoking a granted permission kills the app's processes, as Android always does. With feature `permissionPolicy` the level is also remembered as the owner's choice for that app and group: it is applied again after an update or a reinstall, and the policy never grants that group by itself. `level:"default"` drops the choice, clears the user flags Android keeps on the group's permissions and lets the policy grant the group again. Errors: `bad_params` (unknown group or level, or a level not in `levels`), `not_found` (the app isn't installed for the user or doesn't request the group; `apps.permissions` of an app that isn't installed answered `internal` before `appUsers`), `rejected` (a `fixed` group, or the group didn't reach the level).
 
 ### Enabled
 
-`apps.enabled.set {enabled:false}` disables the app for user 0 (`COMPONENT_ENABLED_STATE_DISABLED_USER`): it stops, leaves `apps.list` and can't be started, but stays installed with its data and stays in `packages.list` with `enabled:false`. `enabled:true` gives it back its default state, as Settings' "Enable" (or enables it outright when its manifest disables it). Disabling is refused (`rejected`) for the system app, `android`, SystemUI, the permission controller, the package installer, the WebView provider, Chromium, the network stack, telecom, the fused location provider, `com.android.providers.*`, persistent apps and apps with a system uid (below 10000, such as Settings and Phone); enabling never is (feature `appEnabled`).
+`apps.enabled.set {enabled:false}` disables the app for the user (`COMPONENT_ENABLED_STATE_DISABLED_USER`): it stops, leaves `apps.list` and can't be started, but stays installed with its data and stays in `packages.list` with `enabled:false`. `enabled:true` gives it back its default state, as Settings' "Enable" (or enables it outright when its manifest disables it). Disabling is refused (`rejected`) for the system app, `android`, SystemUI, the permission controller, the package installer, the WebView provider, Chromium, the network stack, telecom, the fused location provider, `com.android.providers.*`, persistent apps and apps with a system uid (below 10000, such as Settings and Phone); enabling never is (feature `appEnabled`).
 
 ### Sizes
 
-`apps.sizes` (feature `appSizes`) reads `StorageStatsManager` for user 0 on internal storage: `app` is the code (APKs, native libraries, compiled code; for an app on the system image only an update installed over it counts), `data` the app's data without caches, `cache` its cache directories. Packages that aren't installed are left out; without `packages` (at most 500) it lists every installed package, at most 1000, sorted by package name. Android may compute sizes by walking the files, so a long list takes seconds.
+`apps.sizes` (feature `appSizes`) reads `StorageStatsManager` for the user on internal storage: `app` is the code (APKs, native libraries, compiled code; for an app on the system image only an update installed over it counts), `data` the app's data without caches, `cache` its cache directories. Packages that aren't installed are left out; without `packages` (at most 500) it lists every installed package, at most 1000, sorted by package name. Android may compute sizes by walking the files, so a long list takes seconds.
 
 ### Access
 
@@ -1807,9 +1849,9 @@ Call log permissions count as `phone`. Only permissions whose protection is `dan
 - `overlay`: the `SYSTEM_ALERT_WINDOW` app op ("Display over other apps"); `installUnknown`: the `REQUEST_INSTALL_PACKAGES` app op ("Install unknown apps"). `overlayRequested` and `installUnknownRequested` tell whether the app requests those permissions at all.
 - `openLinks`: whether the app may open the web links it declares (Settings' "Open supported links"); `verifiedDomains`: the hosts Android verified for it (App Links), sorted.
 - With feature `permissionPolicy`: `exactAlarm`, whether the app may schedule exact alarms (the `SCHEDULE_EXACT_ALARM` app op, or `USE_EXACT_ALARM`; Android 14 denies it by default to apps targeting 13 or later); `hibernation`, whether Android may take the app's permissions away and hibernate it when unused (false when the `AUTO_REVOKE_PERMISSIONS_IF_UNUSED` app op is ignored); `fullScreen`, the `USE_FULL_SCREEN_INTENT` app op; `allFiles`, the `MANAGE_EXTERNAL_STORAGE` app op ("All files access"). `exactAlarmRequested`, `fullScreenRequested` and `allFilesRequested` tell whether the app requests those permissions.
-- With feature `linkSelection`: `domains`, every web host the app declares in an `http`/`https` intent filter, sorted; `selectedDomains`, the ones selected for it in Settings' "Supported web addresses" (`DOMAIN_STATE_SELECTED`, user 0); `takenDomains`, the ones another app verified, which no selection can give this app (`getOwnersForDomain`); `links`, true when `openLinks` is on and each of `domains` is verified, selected or taken, so every link the app can get opens in it (false for an app that declares none).
+- With feature `linkSelection`: `domains`, every web host the app declares in an `http`/`https` intent filter, sorted; `selectedDomains`, the ones selected for it in Settings' "Supported web addresses" (`DOMAIN_STATE_SELECTED`, for the user); `takenDomains`, the ones another app verified, which no selection can give this app (`getOwnersForDomain`); `links`, true when `openLinks` is on and each of `domains` is verified, selected or taken, so every link the app can get opens in it (false for an app that declares none).
 
-`apps.access.set` changes the fields it is given: `battery` `unrestricted` puts the app on the power allowlist and allows background work, `optimized` takes it off and allows background work, `restricted` takes it off and stops background work; `overlay` and `installUnknown` set their app op to allowed or errored, as Settings does, and are refused (`rejected`) for an app that doesn't request the permission; `exactAlarm`, `fullScreen` and `allFiles` work the same way, and `hibernation:false` ignores the app op (`true` allows it). An app the system keeps on its own power allowlist can't leave `unrestricted` (`rejected`, the other fields are applied). `links:true` turns `openLinks` on and selects each declared host that isn't verified, as Settings' "Supported web addresses" does (`setDomainVerificationUserSelection` for user 0, which takes the host from another app that had selected it); it is refused (`rejected`) for an app that declares no web hosts, and a host another app verified is left out (it is in `takenDomains`; a host that another app verifies while the call runs ends it `rejected` after the rest is applied). `links:false` clears the app's selected hosts and leaves `openLinks` as it is. Android keeps selections over updates for the hosts the new version still declares; they are not part of the permission policy.
+`apps.access.set` changes the fields it is given: `battery` `unrestricted` puts the app on the power allowlist and allows background work, `optimized` takes it off and allows background work, `restricted` takes it off and stops background work; `overlay` and `installUnknown` set their app op to allowed or errored, as Settings does, and are refused (`rejected`) for an app that doesn't request the permission; `exactAlarm`, `fullScreen` and `allFiles` work the same way, and `hibernation:false` ignores the app op (`true` allows it). An app the system keeps on its own power allowlist can't leave `unrestricted` (`rejected`, the other fields are applied). `links:true` turns `openLinks` on and selects each declared host that isn't verified, as Settings' "Supported web addresses" does (`setDomainVerificationUserSelection` for the user, which takes the host from another app that had selected it); it is refused (`rejected`) for an app that declares no web hosts, and a host another app verified is left out (it is in `takenDomains`; a host that another app verifies while the call runs ends it `rejected` after the rest is applied). `links:false` clears the app's selected hosts and leaves `openLinks` as it is. Android keeps selections over updates for the hosts the new version still declares; they are not part of the permission policy.
 
 ### Permission policy
 
@@ -1826,6 +1868,7 @@ With feature `permissionPolicy` the system app grants apps their permissions by 
 - `exclude`: groups never granted by default.
 - `apps`: the owner's choices, package to group to level; `apps.permissions.set` adds to it. A `permissions.policy.set` without `apps` (or with `null`) keeps the stored choices; with `apps`, the choices are replaced (`{}` drops them all), and a dropped choice is handled as `level:"default"`. A `null` `special` or `exclude` counts as omitted.
 - `access`: the owner's special-access choices, package to `exactAlarm`, `hibernation`, `fullScreen`, `allFiles` (true or false, as in `apps.access.set`) and `battery` (`unrestricted`, `optimized`, `restricted`); `apps.access.set` adds the fields it is given. Kept and replaced like `apps`. A dropped choice leaves the app op as it is.
+- `users` (feature `appUsers`): the owner's choices for clone profiles, user (a decimal string, 1 to 999) to `{apps, access}`, each like the main user's `apps` and `access`; `apps.permissions.set` and `apps.access.set` with a `user` add to it. Absent until the first choice for a profile or the first `permissions.policy.set` with `users`, and from then on always there (`{}` with no choices). Kept and replaced like `apps`: without `users` (or with `null`) the stored profiles' choices stay, with it they are replaced as a whole; a user with no choices is left out.
 - `lastPass` (only in `permissions.policy.get`): `{version, at, changed}` of the last pass over every app since the system app started: the policy version it used, when it ended (Unix milliseconds), and the packages it changed (those it sent `permissions.reconciled` for). Absent until the first pass ends.
 
 Until the first `permissions.policy.set` the policy is not configured (`mode:"none"`): passes apply only the owner's choices, and installs with `grant` grant the permissions `all` would grant in the session but no special access. So a device whose server turned grants off, or whose owner installed apps with `grant:false`, gets nothing extra before the server pushes its policy. When the system app first starts with this feature (or after its data was wiped) it also holds every installed app that misses a permission `all` would grant, as if installed with `grant:false`; apps that already hold all of theirs are not held. The system app reconciles an app when it is installed or updated (any installer), for every app when it starts and after `permissions.policy.set`, and synchronously right after its own installs, before `packages.installed`. For each app (user apps and user system packages; never the system app):
@@ -1835,6 +1878,8 @@ Until the first `permissions.policy.set` the policy is not configured (`mode:"no
 3. The special accesses above, each only while its app op is at Android's default and the owner has no access choice for it, the power allowlist once per app. Full-screen intents are turned off once per app that requests them (they would cover display 0) unless the owner chose `fullScreen`.
 
 Nothing is ever revoked by the policy itself: only an owner's `ask` or `deny` revokes. Permissions outside the groups above (development, signature and app-op permissions, `SYSTEM_ALERT_WINDOW`, `MANAGE_EXTERNAL_STORAGE`, `REQUEST_INSTALL_PACKAGES`, roles, accessibility, notification listeners, device admin, VPN) are never granted. A grant Android refuses is reported once per app version as `skipped` with reason `rejected` and not retried until the app is updated.
+
+In clone profiles, `mode`, `special` and `exclude` apply as for the main user, except that the power allowlist and turning full-screen intents off are the main user's only. The owner's choices are per user: a choice for a profile never touches the main user's copy or another profile's, and one for the main user never reaches a profile, once `users` is there. Until then (a server without `appUsers` and nothing chosen for a profile yet) the main user's choices keep their old meaning in profiles: the policy doesn't grant those groups to a profile's copy by itself, and nothing else. A profile's choices are applied when it starts, after `permissions.policy.set`, when the app is installed or updated for it, and right after a `store.install` or `packages.install` for it; they are kept over an uninstall and a reinstall, and dropped with the profile: Android gives a new profile the number of a removed one, and it must not inherit its choices. `permissions.reconciled` for a profile carries its `user`, and is sent for profiles only once `users` is there.
 
 Installs with `grant:false` (and system packages staged with it) are left alone by steps 2 and 3 until they are installed again with `grant:true`; an install that fails leaves the app held or not as it was. A second pass with nothing to change does nothing and sends no event. `permissions.reconciled` is sent when a pass granted, applied or failed something.
 

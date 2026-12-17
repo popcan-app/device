@@ -17,6 +17,8 @@ public final class StoreReplyTest {
         envelope();
         status();
         apps();
+        page();
+        reviews();
         downloads();
         names();
     }
@@ -86,6 +88,60 @@ public final class StoreReplyTest {
         }
         String big = StoreReply.map(((List<?>) StoreReply.search(object("{\"apps\":[{\"package\":\"" + PKG + "\",\"name\":\"" + "\ud83d\ude00".repeat(100) + "\"}]}")).get("apps")).get(0)).get("name").toString();
         check(big.length() == 120 && Character.isLowSurrogate(big.charAt(119)), "a name is cut between characters");
+    }
+
+    static final String PAGE = "\"downloads\":\"1M\",\"downloadCount\":1000000,\"ads\":false,\"inAppPurchases\":\"$0.99 per item\",\"ageRating\":{\"title\":\"PEGI 3\",\"reason\":\"Mild violence\"},"
+            + "\"stars\":[1,2,3,4,5],\"contact\":{\"email\":\"help@example.com\",\"website\":\"http://example.com/\",\"address\":\"Street 1\\nTown\",\"phone\":\"+1 555 0100\"},"
+            + "\"privacyPolicy\":\"https://example.com/privacy\",\"permissions\":[\"android.permission.CAMERA\"],\"dataSafety\":{\"shared\":{\"title\":\"No data shared\",\"items\":[]},"
+            + "\"collected\":{\"title\":\"Data collected\",\"description\":\"a\\nb\",\"items\":[{\"category\":\"Location\",\"name\":\"Approximate location\",\"purpose\":\"Analytics\",\"optional\":true}]},"
+            + "\"security\":[{\"title\":\"Encrypted in transit\"}],\"accountDeletion\":\"https://example.com/delete\"}";
+    static final String REVIEWS = "{\"reviews\":[{\"author\":\"Example reader\",\"stars\":4,\"time\":1700000000000,\"text\":\"Useful\\nevery day\",\"version\":\"1.2\",\"helpful\":12,"
+            + "\"reply\":{\"text\":\"Thank you\",\"time\":1700000100000}},{\"stars\":1}],\"next\":\"n\"}";
+
+    private static Map<String, Object> one(String keys) throws Exception {
+        return StoreReply.map(((List<?>) StoreReply.details(object("{\"apps\":[{\"package\":\"" + PKG + "\"," + keys + "}]}"), List.of(PKG)).get("apps")).get(0));
+    }
+
+    private static void page() throws Exception {
+        Map<String, Object> a = one(PAGE);
+        check(a.toString().endsWith("downloads=1M, downloadCount=1000000, certSha256=[], libraries=[], ads=false, inAppPurchases=$0.99 per item, ageRating={title=PEGI 3, reason=Mild violence}, stars=[1, 2, 3, 4, 5], "
+                + "contact={email=help@example.com, website=http://example.com/, address=Street 1\nTown, phone=+1 555 0100}, privacyPolicy=https://example.com/privacy, permissions=[android.permission.CAMERA], "
+                + "dataSafety={shared={title=No data shared, items=[]}, collected={title=Data collected, description=a\nb, items=[{category=Location, name=Approximate location, purpose=Analytics, optional=true}]}, "
+                + "security=[{title=Encrypted in transit}], accountDeletion=https://example.com/delete}}"), "a page " + a);
+        Map<String, Object> bare = one("\"name\":\"Notes\",\"ads\":null,\"stars\":null,\"contact\":null,\"dataSafety\":null,\"ageRating\":{},\"downloads\":\"\"");
+        for (String key : new String[] {"downloads", "downloadCount", "ads", "inAppPurchases", "ageRating", "stars", "contact", "privacyPolicy", "permissions", "dataSafety"}) {
+            check(!bare.containsKey(key), key + " made up");
+        }
+        Map<String, Object> found = StoreReply.map(((List<?>) StoreReply.search(object("{\"apps\":[{\"package\":\"" + PKG + "\"," + PAGE + "}]}")).get("apps")).get(0));
+        check(found.get("downloads").equals("1M") && found.get("downloadCount").equals(1000000L) && !found.containsKey("ads") && !found.containsKey("stars"), "search " + found);
+        Map<String, Object> odd = one("\"downloads\":\"" + "9".repeat(40) + "\",\"contact\":{\"email\":7,\"address\":\"" + "a\\n".repeat(400) + "\",\"script\":\"x\"},\"dataSafety\":{\"shared\":{\"title\":\"" + "t".repeat(200) + "\"},\"more\":1}");
+        check(odd.get("downloads").toString().length() == 32 && StoreReply.map(odd.get("contact")).keySet().equals(java.util.Set.of("address"))
+                && StoreReply.map(odd.get("contact")).get("address").toString().length() == 500, "cut " + odd);
+        check(odd.get("dataSafety").toString().equals("{shared={title=" + "t".repeat(120) + ", items=[]}}"), "a section " + odd);
+        for (String bad : new String[] {"\"downloadCount\":-1", "\"downloadCount\":\"1\"", "\"ads\":1", "\"stars\":[1,2,3,4]", "\"stars\":[1,2,3,4,5,6]", "\"stars\":[1,2,3,4,-5]", "\"contact\":[]", "\"ageRating\":\"PEGI 3\"",
+                "\"permissions\":[" + "\"a\",".repeat(200) + "\"a\"]", "\"dataSafety\":{\"shared\":{\"items\":[" + "{},".repeat(64) + "{}]}}", "\"dataSafety\":{\"shared\":{\"items\":[{\"optional\":\"yes\"}]}}",
+                "\"dataSafety\":{\"security\":[" + "{},".repeat(16) + "{}]}", "\"dataSafety\":{\"shared\":[]}"}) {
+            refused(() -> one(bad), bad.length() > 60 ? bad.substring(0, 60) : bad);
+        }
+        for (String good : new String[] {"http://example.com", "https://example.com/a?b=c#d"}) check(StoreReply.link(good).equals(good), good);
+        for (String bad : new String[] {"", "https://", "HTTPS://example.com", "javascript:alert(1)", "intent://example.com", "//example.com", "https://example.com/a b", "https://example.com/\u00e4", "https://example.com/\u202e",
+                "https://example.com/\"x", "https://example.com/" + "a".repeat(1024)}) check(StoreReply.link(bad).isEmpty(), "link " + bad);
+        check(!one("\"privacyPolicy\":\"javascript:alert(1)\"").containsKey("privacyPolicy"), "a link to a script");
+    }
+
+    private static void reviews() throws Exception {
+        Map<String, Object> r = StoreReply.reviews(object(REVIEWS));
+        check(r.toString().equals("{reviews=[{stars=4, author=Example reader, time=1700000000000, text=Useful\nevery day, version=1.2, helpful=12, reply={text=Thank you, time=1700000100000}}, {stars=1}], next=n}"), r.toString());
+        check(StoreReply.reviews(object("{\"reviews\":[],\"next\":null}")).toString().equals("{reviews=[]}"), "no reviews");
+        Map<?, ?> cut = (Map<?, ?>) ((List<?>) StoreReply.reviews(object("{\"reviews\":[{\"stars\":5,\"author\":\"" + "a".repeat(200) + "\",\"text\":\"" + "b".repeat(3000) + "\",\"reply\":{\"time\":1},\"photo\":\"x\"}]}")).get("reviews")).get(0);
+        check(cut.get("author").toString().length() == 120 && cut.get("text").toString().length() == 2000 && !cut.containsKey("reply") && !cut.containsKey("photo"), "cut " + cut.keySet());
+        for (String bad : new String[] {"{}", "{\"reviews\":{}}", "{\"reviews\":[{}]}", "{\"reviews\":[{\"stars\":0}]}", "{\"reviews\":[{\"stars\":6}]}", "{\"reviews\":[{\"stars\":4.5}]}", "{\"reviews\":[{\"stars\":5,\"time\":-1}]}",
+                "{\"reviews\":[{\"stars\":5,\"helpful\":\"1\"}]}", "{\"reviews\":[{\"stars\":5,\"reply\":\"x\"}]}", "{\"reviews\":[" + "{\"stars\":5},".repeat(20) + "{\"stars\":5}]}", "{\"reviews\":[],\"next\":\"\"}"}) {
+            refused(() -> StoreReply.reviews(object(bad)), bad.length() > 60 ? "21 reviews" : bad);
+        }
+        check(StoreReply.methods(object("{\"protocol\":1,\"methods\":[\"hello\",\"reviews\"]}")).contains("reviews") && StoreReply.methods(object("{}")).isEmpty(), "methods");
+        refused(() -> StoreReply.methods(object("{\"methods\":[1]}")), "a method that is no word");
+        refused(() -> StoreReply.methods(object("{\"methods\":[" + "\"a\",".repeat(64) + "\"a\"]}")), "65 methods");
     }
 
     static String download(String state, String files) {

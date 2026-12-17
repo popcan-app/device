@@ -53,6 +53,15 @@ final class Grants {
 
     static final Set<String> ACCESS = Set.of("exactAlarm", "hibernation", "fullScreen", "allFiles", "battery");
 
+    static final class Choices {
+        Map<String, Map<String, String>> groups = new TreeMap<>();
+        Map<String, Map<String, String>> access = new TreeMap<>();
+
+        boolean isEmpty() {
+            return groups.isEmpty() && access.isEmpty();
+        }
+    }
+
     static final class Policy {
         String version = "";
         boolean configured = true;
@@ -61,6 +70,8 @@ final class Grants {
         Set<String> exclude = new TreeSet<>();
         Map<String, Map<String, String>> choices = new TreeMap<>();
         Map<String, Map<String, String>> access = new TreeMap<>();
+        boolean separate;
+        Map<Integer, Choices> users = new TreeMap<>();
 
         static Policy unconfigured() {
             Policy p = new Policy();
@@ -74,17 +85,61 @@ final class Grants {
             Policy p = new Policy();
             p.choices = choices;
             p.access = access;
+            p.separate = separate;
+            p.users = users;
             return p;
         }
 
-        Map<String, String> choices(String pkg) {
-            Map<String, String> m = choices.get(pkg);
+        Map<String, String> choices(int user, String pkg) {
+            Choices c = users.get(user);
+            Map<String, String> m = user == 0 ? choices.get(pkg) : c == null ? null : c.groups.get(pkg);
             return m == null ? Map.of() : m;
         }
 
-        Map<String, String> access(String pkg) {
-            Map<String, String> m = access.get(pkg);
+        Map<String, String> access(int user, String pkg) {
+            Choices c = users.get(user);
+            Map<String, String> m = user == 0 ? access.get(pkg) : c == null ? null : c.access.get(pkg);
             return m == null ? Map.of() : m;
+        }
+
+        Map<String, String> excluded(int user, String pkg) {
+            return choices(separate ? user : 0, pkg);
+        }
+
+        void choose(int user, String pkg, String group, String level) {
+            of(user).groups.computeIfAbsent(pkg, k -> new TreeMap<>()).put(group, level);
+        }
+
+        void chooseAccess(int user, String pkg, Map<String, String> chosen) {
+            of(user).access.computeIfAbsent(pkg, k -> new TreeMap<>()).putAll(chosen);
+        }
+
+        boolean forget(int user, String pkg, String group) {
+            Map<String, Map<String, String>> all = user == 0 ? choices : users.containsKey(user) ? users.get(user).groups : Map.of();
+            Map<String, String> m = all.get(pkg);
+            if (m == null || m.remove(group) == null) return false;
+            if (m.isEmpty()) all.remove(pkg);
+            if (user != 0 && users.get(user).isEmpty()) users.remove(user);
+            return true;
+        }
+
+        private Choices of(int user) {
+            if (user != 0) {
+                separate = true;
+                return users.computeIfAbsent(user, k -> new Choices());
+            }
+            Choices c = new Choices();
+            c.groups = choices;
+            c.access = access;
+            return c;
+        }
+
+        void keep(Policy old, boolean apps, boolean special, boolean profiles) {
+            if (apps) choices = old.choices;
+            if (special) access = old.access;
+            if (!profiles) return;
+            separate = old.separate;
+            users = old.users;
         }
 
         boolean special(String name) {

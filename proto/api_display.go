@@ -46,6 +46,7 @@ type DisplayLaunch struct {
 
 type DisplayLaunched struct {
 	Component string `json:"component"`
+	User      int    `json:"user,omitempty"`
 	Chooser   bool   `json:"chooser,omitempty"`
 	Display   *int   `json:"display,omitempty"`
 	TaskID    int    `json:"taskId,omitempty"`

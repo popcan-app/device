@@ -370,6 +370,7 @@ type InstalledPackage struct {
 	FirstInstall  int64    `json:"firstInstall"`
 	LastUpdate    int64    `json:"lastUpdate"`
 	Users         []int    `json:"users,omitempty"`
+	DisabledUsers []int    `json:"disabledUsers,omitempty"`
 	Signers       []string `json:"signers,omitempty"`
 	SignerLineage []string `json:"signerLineage,omitempty"`
 }

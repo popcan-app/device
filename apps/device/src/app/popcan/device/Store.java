@@ -36,6 +36,7 @@ final class Store {
     private static final int MAX_UPDATES = 500;
     private static final int MAX_QUERY = 200;
     private static final int MAX_SIGNERS = 16;
+    private static final long PAGE_VERSION = 2;
     private static final long UPDATES_MS = 120_000;
     private static final long POLL_MS = 500;
     private static final long STALL_MS = 5 * 60 * 1000;
@@ -45,6 +46,8 @@ final class Store {
     private static final StoreJobs jobs = new StoreJobs();
     private static final Semaphore lookups = new Semaphore(LOOKUPS);
     private static volatile StoreJobs.Job current;
+    private static volatile Set<String> methods;
+    private static volatile long methodsOf;
     private static Context ctx;
     private static File dir;
 
@@ -62,6 +65,8 @@ final class Store {
 
     static void features(JSONArray f) {
         f.put("store");
+        PackageInfo store = Packages.installed(Services.STORE, 0);
+        if (store != null && store.getLongVersionCode() >= PAGE_VERSION) f.put("storePage");
     }
 
     static void off() {
@@ -165,14 +170,42 @@ final class Store {
             throw new Server.Failure("bad_params", "query must be 1 to " + MAX_QUERY + " characters");
         }
         JSONObject ask = new JSONObject().put("query", query);
-        if (p.has("page")) {
-            Object page = p.opt("page");
-            if (!(page instanceof String) || ((String) page).isEmpty() || ((String) page).length() > StoreReply.MAX_PAGE) {
-                throw new Server.Failure("bad_params", "page must be the next of an earlier search");
-            }
-            ask.put("page", page);
-        }
+        page(p, ask);
         return lookup(() -> new JSONObject(StoreReply.search(StoreClient.call("search", ask).result)));
+    }
+
+    private static void page(JSONObject p, JSONObject ask) throws Exception {
+        if (!p.has("page")) return;
+        Object page = p.opt("page");
+        if (!(page instanceof String) || ((String) page).isEmpty() || ((String) page).length() > StoreReply.MAX_PAGE) {
+            throw new Server.Failure("bad_params", "page must be the next of an earlier answer");
+        }
+        ask.put("page", page);
+    }
+
+    static JSONObject reviews(JSONObject p) throws Exception {
+        require();
+        Object pkg = p.opt("package"), sort = p.has("sort") ? p.opt("sort") : "helpful";
+        if (!(pkg instanceof String) || !StoreReply.isPackage((String) pkg)) throw new Server.Failure("bad_params", "package must be a package name");
+        if (!"helpful".equals(sort) && !"newest".equals(sort)) throw new Server.Failure("bad_params", "sort must be helpful or newest");
+        JSONObject ask = new JSONObject().put("package", pkg).put("sort", sort);
+        page(p, ask);
+        return lookup(() -> {
+            if (!knows("reviews")) throw new Server.Failure("unsupported", "this Popcan Store gives no reviews");
+            return new JSONObject(StoreReply.reviews(StoreClient.call("reviews", ask).result)).put("package", pkg);
+        });
+    }
+
+    private static boolean knows(String method) throws Exception {
+        PackageInfo store = Packages.installed(Services.STORE, 0);
+        long version = store == null ? 0 : store.getLongVersionCode();
+        Set<String> known = methods;
+        if (known == null || methodsOf != version) {
+            known = StoreReply.methods(StoreClient.call("hello", new JSONObject()).result);
+            methods = known;
+            methodsOf = version;
+        }
+        return known.contains(method);
     }
 
     static JSONObject details(JSONObject p) throws Exception {
@@ -621,7 +654,7 @@ final class Store {
     }
 
     private static void linkMain(StoreJobs.Job j) throws Exception {
-        List<String> grants = PermissionPolicy.atInstall(Packages.known(j.pkg), j.grant);
+        List<String> grants = PermissionPolicy.atInstall(Packages.known(j.pkg), j.grant, 0);
         boolean linked = false;
         try {
             Profiles.link(ctx, j.pkg, 0);
@@ -630,7 +663,7 @@ final class Store {
         } finally {
             if (!linked) PermissionPolicy.installFailed(j.pkg);
         }
-        PermissionPolicy.installed(j.pkg, grants);
+        PermissionPolicy.installed(j.pkg, grants, 0);
     }
 
     private static void at(StoreJobs.Job j, String stage, long bytes, long total) throws Bundles.Fail {

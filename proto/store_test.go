@@ -57,6 +57,7 @@ func TestStoreIsRefusedWhileOff(t *testing.T) {
 			_, err := c.StoreDetails(x, proto.StorePackages{Packages: []string{notesPkg}})
 			return err
 		},
+		"reviews": func() error { _, err := c.StoreReviews(x, proto.StoreReviews{Package: notesPkg}); return err },
 		"updates": func() error { _, err := c.StoreUpdates(x, proto.StorePackages{}); return err },
 		"install": func() error {
 			_, err := c.StoreInstall(x, proto.StoreInstall{Package: notesPkg, VersionCode: 12, Users: []int{0}})
@@ -88,6 +89,52 @@ func TestStoreLookups(t *testing.T) {
 	}
 	if _, err := c.StoreSearch(x, proto.StoreSearch{Query: "note"}); !proto.IsCode(err, proto.CodeModeRequired) {
 		t.Fatalf("search without a mode: %v", err)
+	}
+}
+
+func TestStorePage(t *testing.T) {
+	st := storeState()
+	count, ads := int64(1000000), false
+	a := &st.Store.Apps[0]
+	a.Downloads, a.DownloadCount, a.Ads, a.Stars = "1M", &count, &ads, []int64{1, 2, 3, 4, 5}
+	a.DataSafety = &proto.StoreDataSafety{Shared: &proto.StoreData{Title: "No data shared", Items: []proto.StoreDataItem{}}}
+	st.Store.Apps = append(st.Store.Apps, proto.StoreApp{Package: "com.example.other"})
+	for i := range 21 {
+		st.Store.Reviews = map[string][]proto.StoreReview{notesPkg: append(st.Store.Reviews[notesPkg], proto.StoreReview{Stars: 1 + i%5, Time: int64(i)})}
+	}
+	_, c := dial(t, st)
+	x := ctx(t)
+	if !c.Hello().Has(proto.FeatureStorePage) {
+		t.Fatal("no storePage feature")
+	}
+	d, err := c.StoreDetails(x, proto.StorePackages{Packages: []string{notesPkg}})
+	if err != nil || d.Apps[0].Ads == nil || *d.Apps[0].Ads || len(d.Apps[0].Stars) != 5 || d.Apps[0].DataSafety.Shared.Items == nil || d.Apps[0].DataSafety.Collected != nil {
+		t.Fatalf("details of one app %+v %v", d, err)
+	}
+	if d, err := c.StoreDetails(x, proto.StorePackages{Packages: []string{notesPkg, "com.example.other"}}); err != nil || d.Apps[0].Stars != nil || *d.Apps[0].DownloadCount != count || d.Apps[1].DownloadCount != nil {
+		t.Fatalf("details of two apps %+v %v", d, err)
+	}
+	r, err := c.StoreReviews(x, proto.StoreReviews{Package: notesPkg, Sort: proto.ReviewsNewest})
+	if err != nil || len(r.Reviews) != 20 || r.Reviews[0].Time != 20 || r.Next == "" {
+		t.Fatalf("reviews %+v %v", r, err)
+	}
+	if r, err = c.StoreReviews(x, proto.StoreReviews{Package: notesPkg, Sort: proto.ReviewsNewest, Page: r.Next}); err != nil || len(r.Reviews) != 1 || r.Next != "" {
+		t.Fatalf("the last page %+v %v", r, err)
+	}
+	if r, err := c.StoreReviews(x, proto.StoreReviews{Package: "com.example.gone"}); err != nil || len(r.Reviews) != 0 {
+		t.Fatalf("an unknown app %+v %v", r, err)
+	}
+	if _, err := c.StoreReviews(x, proto.StoreReviews{Package: notesPkg, Sort: "best"}); !proto.IsCode(err, proto.CodeBadParams) {
+		t.Fatalf("an unknown sort: %v", err)
+	}
+
+	st.Hello.Features = slices.DeleteFunc(slices.Clone(st.Hello.Features), func(f string) bool { return f == proto.FeatureStorePage })
+	_, c = dial(t, st)
+	if _, err := c.StoreReviews(x, proto.StoreReviews{Package: notesPkg}); !proto.IsCode(err, proto.CodeUnsupported) {
+		t.Fatalf("an older store: %v", err)
+	}
+	if d, err := c.StoreDetails(x, proto.StorePackages{Packages: []string{notesPkg}}); err != nil || d.Apps[0].Ads != nil || d.Apps[0].Downloads != "" {
+		t.Fatalf("details of an older store %+v %v", d, err)
 	}
 }
 
@@ -217,6 +264,8 @@ func FuzzStoreReplies(f *testing.F) {
 		`{"mode":"microg","account":"a@example.com","accounts":["a@example.com"],"signIn":{"state":"failed","error":"network"}}`,
 		`{"action":"consent","display":2,"status":{"mode":"none","accounts":[],"signIn":{"state":"idle"}}}`,
 		`{"apps":[{"package":"com.example.notes","rating":4.5,"versionCode":12,"certSha256":["00"],"libraries":[{"package":"a.b","versionCode":1}]}],"next":"n","missing":["a.b"]}`,
+		`{"apps":[{"package":"a.b","downloads":"1M","downloadCount":1000000,"ads":false,"stars":[1,2,3,4,5],"contact":{"email":"a@example.com"},"dataSafety":{"shared":{"items":[{"optional":true}]}}}]}`,
+		`{"package":"a.b","reviews":[{"stars":4,"time":1700000000000,"reply":{"text":"x"}}],"next":"n"}`,
 		`{"updates":[{"package":"a.b","versionCode":2,"installed":{"versionCode":1},"users":[0,10],"signerMatch":true}],"missing":[],"checked":1,"truncated":false}`,
 		`{"installs":[{"id":"a","package":"a.b","versionCode":1,"users":[0],"stage":"downloading","bytes":1,"total":2}]}`,
 		`{"id":"a","package":"a.b","versionCode":1,"code":"cancelled","message":"x","installed":true,"users":[0]}`,
@@ -225,7 +274,7 @@ func FuzzStoreReplies(f *testing.F) {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		for _, v := range []any{new(proto.StoreAuth), new(proto.StoreAuthSelected), new(proto.StoreFound), new(proto.StoreDetails), new(proto.StoreUpdates), new(proto.StoreInstalls)} {
+		for _, v := range []any{new(proto.StoreAuth), new(proto.StoreAuthSelected), new(proto.StoreFound), new(proto.StoreDetails), new(proto.StoreReviewed), new(proto.StoreUpdates), new(proto.StoreInstalls)} {
 			_ = json.Unmarshal(b, v)
 		}
 		for _, name := range []string{proto.EventStoreProgress, proto.EventStoreInstalled, proto.EventStoreFailed} {

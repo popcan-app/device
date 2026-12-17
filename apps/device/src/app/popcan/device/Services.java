@@ -217,7 +217,7 @@ final class Services {
 
     private static void battery(String pkg, boolean free) throws Exception {
         if (info(pkg, 0) == null || ctx.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(pkg) == free) return;
-        AppSettings.applyAccess(ctx, pkg, "battery", free ? "unrestricted" : "optimized");
+        AppSettings.applyAccess(ctx, 0, pkg, "battery", free ? "unrestricted" : "optimized");
     }
 
     private static boolean chosen(PackageManager pm, String pkg, String perm, int user) throws Exception {

@@ -769,9 +769,11 @@ func (s *Server) builtin() {
 			if !strings.Contains(p.URI, ":") {
 				return nil, bad()
 			}
-			return proto.DisplayLaunched{Component: "org.chromium.chrome/.Main"}, nil
+			if p.Package == "" || p.User == 0 {
+				return proto.DisplayLaunched{Component: "org.chromium.chrome/.Main"}, nil
+			}
 		}
-		return proto.DisplayLaunched{Component: p.Package + "/.Main"}, nil
+		return proto.DisplayLaunched{Component: p.Package + "/.Main", User: p.User}, nil
 	}
 	h["apps.launch"] = func(c *Call) (any, error) {
 		var p proto.AppLaunch
@@ -780,10 +782,21 @@ func (s *Server) builtin() {
 		}
 		return proto.AppLaunched{Component: p.Package + "/.Main", Package: p.Package, Display: p.Display, User: p.User}, nil
 	}
-	h["apps.list"] = func(*Call) (any, error) {
+	h["apps.list"] = func(c *Call) (any, error) {
+		var p proto.AppsList
+		if len(c.Params) > 0 {
+			if err := c.Decode(&p); err != nil {
+				return nil, err
+			}
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return proto.Apps{Apps: slices.Clone(s.st.Apps)}, nil
+		p.User = s.user(p.User)
+		apps := slices.Clone(s.st.Apps)
+		if p.User != 0 {
+			apps = append([]proto.App{}, slices.DeleteFunc(apps, func(a proto.App) bool { _, ok := s.installed(a.Package, p.User); return !ok })...)
+		}
+		return proto.Apps{Apps: apps, User: p.User}, nil
 	}
 	h["apps.stop"] = func(c *Call) (any, error) {
 		var p proto.PackageRef
@@ -851,6 +864,7 @@ func (s *Server) builtin() {
 			name = fmt.Sprintf("clone-%d", next)
 		}
 		created := proto.Profile{User: next, Type: "clone", Name: name, Running: true, Created: true}
+		s.forgetUser(next)
 		s.st.Profiles = append(s.st.Profiles, created)
 		return created, nil
 	}
@@ -869,6 +883,7 @@ func (s *Server) builtin() {
 			return nil, notFound()
 		}
 		s.st.Profiles = slices.Delete(s.st.Profiles, i, i+1)
+		s.forgetUser(p.User)
 		return proto.ProfileRemoved{User: p.User, Removed: true}, nil
 	}
 	h["profiles.install"] = func(c *Call) (any, error) {
@@ -964,6 +979,9 @@ func (s *Server) builtin() {
 			x.Users = nil
 			if p.AllUsers {
 				x.Users = users
+			}
+			if !p.AllUsers || !s.st.Hello.Has(proto.FeatureAppUsers) {
+				x.DisabledUsers = nil
 			}
 			out = append(out, x)
 		}

@@ -106,7 +106,7 @@ final class Displays {
         if (!exists(c, id)) throw new Server.Failure("not_found", "no display " + id);
         int user = Apps.user(p);
         if (user != 0) Profiles.require(c, user);
-        if (p.has("uri")) return Intents.view(c, id, p);
+        if (p.has("uri")) return Intents.view(c, id, user, p);
         String pkg = Limits.id(p, "package");
         if (pkg.equals(Browser.CHROMIUM) && !p.has("activity") && user == 0) {
             String url = p.has("url") ? Limits.text(p, "url") : "about:blank";

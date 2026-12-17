@@ -13,10 +13,12 @@ type App struct {
 
 type AppsList struct {
 	IncludeHidden bool `json:"includeHidden,omitempty"`
+	User          int  `json:"user,omitempty"`
 }
 
 type Apps struct {
 	Apps []App `json:"apps"`
+	User int   `json:"user,omitempty"`
 }
 
 type PackageRef struct {
@@ -26,11 +28,13 @@ type PackageRef struct {
 
 type AppIcon struct {
 	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
 	PNG     []byte `json:"png"`
 }
 
 type AppColors struct {
 	Package    string `json:"package"`
+	User       int    `json:"user,omitempty"`
 	Primary    string `json:"primary,omitempty"`
 	Accent     string `json:"accent,omitempty"`
 	Background string `json:"background,omitempty"`
@@ -131,6 +135,8 @@ type Process struct {
 	UID        int      `json:"uid"`
 	Packages   []string `json:"packages"`
 	Importance int      `json:"importance"`
+	User       int      `json:"user,omitempty"`
+	Frozen     bool     `json:"frozen,omitempty"`
 }
 
 type Processes struct {

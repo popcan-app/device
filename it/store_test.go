@@ -140,6 +140,7 @@ func storeCalls(ctx context.Context) map[string]error {
 	_, out["store.auth.select"] = dev.StoreAuthSelect(ctx, proto.StoreAuthSelect{Mode: proto.StoreAnonymous})
 	_, out["store.search"] = dev.StoreSearch(ctx, proto.StoreSearch{Query: "notes"})
 	_, out["store.details"] = dev.StoreDetails(ctx, proto.StorePackages{Packages: []string{playPkg}})
+	_, out["store.reviews"] = dev.StoreReviews(ctx, proto.StoreReviews{Package: playPkg})
 	_, out["store.updates"] = dev.StoreUpdates(ctx, proto.StorePackages{})
 	_, out["store.install"] = dev.StoreInstall(ctx, proto.StoreInstall{Package: playPkg, VersionCode: 82, Users: []int{0}})
 	_, out["store.cancel"] = dev.StoreCancel(ctx, proto.StoreInstallRef{ID: "it"})
@@ -170,6 +171,18 @@ func TestStoreRequests(t *testing.T) {
 	}
 	if _, err := dev.StoreSearch(ctx, proto.StoreSearch{Query: "notes"}); !proto.IsCode(err, proto.CodeModeRequired) {
 		t.Errorf("search without a mode: %v", err)
+	}
+	want := proto.CodeUnsupported
+	if dev.Hello().Has(proto.FeatureStorePage) {
+		want = proto.CodeModeRequired
+	}
+	if _, err := dev.StoreReviews(ctx, proto.StoreReviews{Package: playPkg}); !proto.IsCode(err, want) {
+		t.Errorf("reviews without a mode: %v, want %s", err, want)
+	}
+	for _, p := range []proto.StoreReviews{{Package: "../x"}, {Package: playPkg, Sort: "best"}} {
+		if _, err := dev.StoreReviews(ctx, p); !proto.IsCode(err, proto.CodeBadParams) {
+			t.Errorf("reviews %+v: %v", p, err)
+		}
 	}
 	if _, err := dev.StoreAuthSelect(ctx, proto.StoreAuthSelect{Mode: proto.StoreMicroG}); !proto.IsCode(err, proto.CodeRejected) {
 		t.Errorf("microg while microG is off: %v", err)

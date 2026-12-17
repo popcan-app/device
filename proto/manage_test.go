@@ -204,6 +204,103 @@ func TestPermissionPolicy(t *testing.T) {
 	}
 }
 
+func TestAppSettingsPerUser(t *testing.T) {
+	st := appState()
+	st.Profiles = []proto.Profile{{User: 0, Type: "owner"}, {User: 10, Type: "clone", Name: "Work"}, {User: 11, Type: "clone", Name: "Other"}}
+	st.Packages[0].Users = []int{0, 10}
+	st.Packages = append(st.Packages, proto.InstalledPackage{Package: "app.copy", Users: []int{10}, Enabled: true, Signers: []string{"bb"}})
+	st.Apps = append(st.Apps, proto.App{Package: "app.copy", Label: "Copy"})
+	work := st.Permissions[0]
+	work.User, work.Permissions = 10, slices.Clone(work.Permissions)
+	st.Permissions = append(st.Permissions, work)
+	st.Sizes = append(st.Sizes, proto.AppSize{Package: "app.copy", App: 5})
+	st.APKs["app.copy"] = []prototest.APK{{Name: "base.apk", Data: []byte("copy")}}
+	_, c := dial(t, st)
+	x := ctx(t)
+	if !c.Hello().Has(proto.FeatureAppUsers) || !c.Hello().Has(proto.FeatureAppFrozen) {
+		t.Fatal("no features")
+	}
+	p, err := c.AppsPermissionsSet(x, proto.AppPermissionSet{Package: "app.example", User: 10, Group: "camera", Level: proto.PermissionDeny})
+	if err != nil || p.User != 10 || p.Permissions[0].Level != proto.PermissionDeny {
+		t.Fatalf("set in the profile %+v %v", p, err)
+	}
+	if p, err := c.AppsPermissions(x, proto.PackageRef{Package: "app.example"}); err != nil || p.User != 0 || p.Permissions[0].Level != proto.PermissionAsk || p.Permissions[0].Origin == proto.OriginOwner {
+		t.Fatalf("the main user got the profile's choice %+v %v", p, err)
+	}
+	pol, err := c.PermissionsPolicyGet(x)
+	if err != nil || len(pol.Apps) != 0 || pol.Users[10].Apps["app.example"]["camera"] != proto.PermissionDeny || len(pol.Users) != 1 {
+		t.Fatalf("policy %+v %v", pol, err)
+	}
+	if pol, err = c.PermissionsPolicySet(x, proto.PermissionPolicy{Version: "v1", Mode: proto.PolicyAll, Apps: map[string]map[string]string{}}); err != nil || len(pol.Users) != 1 {
+		t.Fatalf("a policy without users dropped them %+v %v", pol, err)
+	}
+	choice := map[string]map[string]string{"app.copy": {"mic": proto.PermissionAsk}}
+	if pol, err = c.PermissionsPolicySet(x, proto.PermissionPolicy{Version: "v2", Mode: proto.PolicyAll, Users: map[int]proto.UserChoices{11: {Apps: choice}, 77: {Apps: choice}}}); err != nil ||
+		len(pol.Users) != 1 || pol.Users[11].Apps["app.copy"]["mic"] != proto.PermissionAsk {
+		t.Fatalf("users replaced, an unknown one left out %+v %v", pol, err)
+	}
+	if _, err := c.PermissionsPolicySet(x, proto.PermissionPolicy{Mode: proto.PolicyAll, Users: map[int]proto.UserChoices{10: {Apps: map[string]map[string]string{"app.copy": {"mic": "always"}}}}}); !proto.IsCode(err, proto.CodeBadParams) {
+		t.Fatalf("a bad level in a profile: %v", err)
+	}
+	if _, err := c.ProfilesRemove(x, proto.ProfileRef{User: 11}); err != nil {
+		t.Fatal(err)
+	}
+	if pol, err = c.PermissionsPolicyGet(x); err != nil || pol.Users == nil || len(pol.Users) != 0 {
+		t.Fatalf("choices of a removed profile %+v %v", pol, err)
+	}
+
+	yes := true
+	if a, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", User: 10, Battery: proto.BatteryRestricted, Hibernation: &yes}); err != nil || a.User != 10 || a.Battery != proto.BatteryRestricted {
+		t.Fatalf("access in the profile %+v %v", a, err)
+	}
+	if a, err := c.AppsAccess(x, proto.PackageRef{Package: "app.example"}); err != nil || a.Battery != proto.BatteryOptimized || a.Hibernation {
+		t.Fatalf("access of the main user %+v %v", a, err)
+	}
+	if _, err := c.AppsAccessSet(x, proto.AppAccessSet{Package: "app.example", User: 10, Battery: proto.BatteryUnrestricted}); !proto.IsCode(err, proto.CodeRejected) {
+		t.Fatalf("unrestricted for one user: %v", err)
+	}
+
+	copied := proto.PackageRef{Package: "app.copy", User: 10}
+	for name, f := range map[string]func(proto.PackageRef) error{
+		"permissions": func(p proto.PackageRef) error { _, err := c.AppsPermissions(x, p); return err },
+		"access":      func(p proto.PackageRef) error { _, err := c.AppsAccess(x, p); return err },
+		"describe":    func(p proto.PackageRef) error { _, err := c.PackagesExport(x, p); return err },
+		"export": func(p proto.PackageRef) error {
+			e, err := c.ExportPackage(x, p)
+			if err == nil {
+				_ = e.Close()
+			}
+			return err
+		},
+		"enabled": func(p proto.PackageRef) error {
+			_, err := c.AppsEnabledSet(x, proto.AppEnabled{Package: p.Package, User: p.User})
+			return err
+		},
+	} {
+		if err := f(copied); err != nil {
+			t.Errorf("%s in the profile: %v", name, err)
+		}
+		for _, p := range []proto.PackageRef{{Package: "app.copy"}, {Package: "app.copy", User: 12}} {
+			if err := f(p); !proto.IsCode(err, proto.CodeNotFound) {
+				t.Errorf("%s for user %d: %v", name, p.User, err)
+			}
+		}
+	}
+	if s, err := c.AppsSizes(x, proto.AppsSizes{User: 10}); err != nil || s.User != 10 || len(s.Sizes) != 2 {
+		t.Fatalf("sizes %+v %v", s, err)
+	}
+	if a, err := c.AppsList(x, proto.AppsList{User: 10}); err != nil || len(a.Apps) != 2 || a.Apps[1].Label != "Copy" {
+		t.Fatalf("apps.list %+v %v", a, err)
+	}
+	l, err := c.PackagesList(x, proto.PackagesList{AllUsers: true})
+	if err != nil || !slices.Equal(l.Packages[1].DisabledUsers, []int{10}) || l.Packages[0].DisabledUsers != nil {
+		t.Fatalf("disabledUsers %+v %v", l, err)
+	}
+	if r, err := c.DisplayLaunch(x, proto.DisplayLaunch{Package: "app.copy", User: 10, URI: "example://x"}); err != nil || r.User != 10 {
+		t.Fatalf("display.launch %+v %v", r, err)
+	}
+}
+
 func TestExportPackage(t *testing.T) {
 	st := appState()
 	_, c := dial(t, st)

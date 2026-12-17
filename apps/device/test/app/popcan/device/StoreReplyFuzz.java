@@ -31,6 +31,18 @@ public final class StoreReplyFuzz {
         fuzz("action", runs, seed, b -> StoreReply.action(StoreJson.object(b, StoreReply.MAX_BYTES)), "{\"action\":\"sign_in\"}", "{\"action\":null}");
         fuzz("search", runs, seed, b -> apps(StoreReply.search(StoreJson.object(b, StoreReply.MAX_BYTES))), "{\"apps\":[" + app + "],\"next\":\"n\"}");
         fuzz("details", runs, seed, b -> apps(StoreReply.details(StoreJson.object(b, StoreReply.MAX_BYTES), List.of(PKG))), "{\"apps\":[" + app + "],\"missing\":[]}");
+        String page = "{\"package\":\"" + PKG + "\"," + StoreReplyTest.PAGE + "}";
+        fuzz("page", runs, seed, b -> page(StoreReply.details(StoreJson.object(b, StoreReply.MAX_BYTES), List.of(PKG))), "{\"apps\":[" + page + "]}");
+        fuzz("reviews", runs, seed, b -> {
+            Map<String, Object> r = StoreReply.reviews(StoreJson.object(b, StoreReply.MAX_BYTES));
+            if (((List<?>) r.get("reviews")).size() > StoreReply.MAX_REVIEWS) throw new AssertionError("too many reviews");
+            for (Object o : (List<?>) r.get("reviews")) {
+                Map<?, ?> v = (Map<?, ?>) o;
+                long stars = (Long) v.get("stars");
+                if (stars < 1 || stars > 5 || v.get("time") != null && (Long) v.get("time") < 0 || v.get("text") != null && ((String) v.get("text")).length() > 2000) throw new AssertionError("review " + v);
+            }
+        }, StoreReplyTest.REVIEWS, "{\"reviews\":[],\"next\":null}");
+        fuzz("methods", runs, seed, b -> StoreReply.methods(StoreJson.object(b, StoreReply.MAX_BYTES)), "{\"protocol\":1,\"versionCode\":2,\"methods\":[\"hello\",\"reviews\"],\"limits\":{\"calls\":4}}");
         fuzz("download", runs, seed, b -> {
             StoreReply.Download d = StoreReply.download(StoreJson.object(b, StoreReply.MAX_BYTES), PKG, 12);
             long sum = 0;
@@ -46,6 +58,24 @@ public final class StoreReplyFuzz {
         for (Object o : (List<?>) m.get("apps")) {
             Map<?, ?> a = (Map<?, ?>) o;
             if (!StoreReply.isPackage((String) a.get("package")) || ((String) a.get("name")).length() > 120 || (Long) a.get("versionCode") < 0) throw new AssertionError("app " + a);
+        }
+    }
+
+    private static void page(Map<String, Object> m) {
+        apps(m);
+        for (Object o : (List<?>) m.get("apps")) {
+            Map<?, ?> a = (Map<?, ?>) o;
+            links(a);
+            if (a.get("stars") != null && ((List<?>) a.get("stars")).size() != 5 || a.get("permissions") != null && ((List<?>) a.get("permissions")).size() > 200) throw new AssertionError("page " + a);
+        }
+    }
+
+    private static void links(Map<?, ?> m) {
+        for (Map.Entry<?, ?> e : m.entrySet()) {
+            if (e.getValue() instanceof Map) links((Map<?, ?>) e.getValue());
+            if (!List.of("website", "privacyPolicy", "accountDeletion", "dataDeletion").contains(e.getKey())) continue;
+            String s = (String) e.getValue();
+            if (!s.startsWith("http") || s.length() > StoreReply.MAX_LINK || s.chars().anyMatch(c -> c <= ' ' || c >= 127)) throw new AssertionError("link " + s);
         }
     }
 

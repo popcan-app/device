@@ -17,3 +17,7 @@ Bluetooth is off on arm64 because redroid's arm64 sim HAL is an ASan build that 
 ## 6. Android 15 as a fallback
 
 Only Android 16 is built. **Recommended:** add `15` only if a target app or a host kernel needs it; the Dockerfile's version-specific stages were removed, so it would be a new set of pins and guards.
+
+## 7. Starting a stopped clone profile again while another runs
+
+With two or more clone profiles running, the main user's media provider keeps the storage session of a stopped profile open, and starting that profile again hangs Android's storage until the watchdog restarts `system_server` (DECISIONS 102). **Recommended:** until the media provider is patched to end every clone's session, have the panel keep at most one clone profile running at a time (stop the others before starting one, and let `profiles.ensure` refuse otherwise); patching the media provider is a larger change to a mainline module and needs its own decision.
