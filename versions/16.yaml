@@ -24,15 +24,15 @@ chromium:
 
 # microG's GmsCore and FakeStore, rebuilt and signed by github.com/popcan-app/services.
 services:
-  version: 0.3.18.252432
-  commit: 8da310982a6dd592384fb934edbd642ff8bf2db3
+  version: 0.3.18.252432-r2
+  commit: d207c777a845c98c9e89936830f3e7c5a5b832c0
   cert-sha256: f0e672af4dda73004c2493a2e5b45642935fad005731cf491049abf542e62910
   gms-sha256:
-    amd64: 2b07a555fe4e5a4b3da75d4abdcfa09f58a215dda43a77e8bd5dd1f54ae0b038
-    arm64: c93d860a4f5b920113c54ab238f44fade017c81e3ae1c12c22c156934c8bd71c
+    amd64: 2581769ca0d04c5bec8afed52acc3dfcb3208213e25bd5160d7c956744ad14c0
+    arm64: 86f2679f01f77e9ea643f947f172a3f07d2c10f48779ef0312f405dbf34ccbb7
   vending-sha256:
-    amd64: eb6e445d9696748341d15700e3b0279404ba6607bf349cc06cdf9c52a29a95ec
-    arm64: 326e317e1a37d7b2c5089cc38b6eebfaa05caaabe98787eec0f813b3b514c728
+    amd64: 6a58a4f594a5bf25203200d207ae3fa8dabff1c68921d49e87885a64aeff6a64
+    arm64: 7fe58d82f05f4b64468413b29b6bdf003ec7653b27946a81e603abf5433310ba
 
 # Popcan Store from github.com/popcan-app/store: GPL-3.0-only, the released APK
 # (one for both architectures) and the source archive released with it.

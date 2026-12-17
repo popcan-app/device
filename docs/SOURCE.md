@@ -12,7 +12,7 @@ The store is a program of its own: the system app starts it and talks to it thro
 
 ## microG (Apache-2.0, with LGPL libraries)
 
-`/system/priv-app/GmsCore/GmsCore.apk` and `/system/priv-app/FakeStore/FakeStore.apk` are release [0.3.18.252432](https://github.com/popcan-app/services/releases/tag/0.3.18.252432) of popcan-app/services, unchanged: microG GmsCore commit `f686900c68aa84d1605b52304f6615f3593c6f50` with the patches of popcan-app/services commit `8da310982a6dd592384fb934edbd642ff8bf2db3`, whose build recipe rebuilds both.
+`/system/priv-app/GmsCore/GmsCore.apk` and `/system/priv-app/FakeStore/FakeStore.apk` are release [0.3.18.252432-r2](https://github.com/popcan-app/services/releases/tag/0.3.18.252432-r2) of popcan-app/services, unchanged: microG GmsCore commit `f686900c68aa84d1605b52304f6615f3593c6f50` with the patches of popcan-app/services commit `d207c777a845c98c9e89936830f3e7c5a5b832c0`, whose build recipe rebuilds both.
 
 GmsCore links two libraries under the LGPL, used for its maps: VTM (LGPL-3.0, [microg/vtm](https://github.com/microg/vtm)) and the JTS Topology Suite (LGPL-2.1 or later, [locationtech/jts](https://github.com/locationtech/jts)). Their texts are `LICENSES/LGPL-3.0.txt` and `LICENSES/LGPL-2.1.txt`. To use a changed version of either, rebuild GmsCore from the sources above and install it in the image's build.
 

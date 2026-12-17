@@ -53,11 +53,11 @@ In the image built from it:
   this repository. Its own notices are in the APK under assets/licences/, its
   complete source is described in docs/SOURCE.md.
 - microG GmsCore (com.google.android.gms) and its companion
-  (com.android.vending) 0.3.18.252432, by the microG Project Team
+  (com.android.vending) 0.3.18.252432-r2, by the microG Project Team
   (https://github.com/microg/GmsCore, commit
   f686900c68aa84d1605b52304f6615f3593c6f50), Apache-2.0, with the patches of
   popcan-app/services (https://github.com/popcan-app/services, commit
-  8da310982a6dd592384fb934edbd642ff8bf2db3), Apache-2.0. The image carries the
+  d207c777a845c98c9e89936830f3e7c5a5b832c0), Apache-2.0. The image carries the
   released APKs unchanged. GmsCore contains libraries under other licences,
   among them VTM (org.microg:vtm, https://github.com/microg/vtm), LGPL-3.0;
   the JTS Topology Suite (com.vividsolutions:jts), LGPL-2.1 or later; OpenCV,
