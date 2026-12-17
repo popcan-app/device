@@ -288,7 +288,7 @@ final class Apps {
     private static Set<String> runningPackages(Context c, int user) {
         Set<String> out = new HashSet<>();
         List<ActivityManager.RunningAppProcessInfo> l = c.getSystemService(ActivityManager.class).getRunningAppProcesses();
-        if (l != null) for (ActivityManager.RunningAppProcessInfo i : l) if (i.pkgList != null && (user == 0 || i.uid / 100000 == user)) out.addAll(Arrays.asList(i.pkgList));
+        if (l != null) for (ActivityManager.RunningAppProcessInfo i : l) if (i.pkgList != null && i.uid / 100000 == user) out.addAll(Arrays.asList(i.pkgList));
         return out;
     }
 

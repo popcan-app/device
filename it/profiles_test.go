@@ -381,3 +381,40 @@ func TestProfileAppSettings(t *testing.T) {
 		t.Errorf("a uri of an app the profile lacks opened %+v %v", r, err)
 	}
 }
+
+func TestProfileAppsOwnState(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 5*time.Minute)
+	user := cloneProfile(t, "it-own", true)
+	if _, err := dev.ProfilesInstall(ctx, proto.ProfileInstall{Package: probePkg, User: user}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dev.AppsStop(ctx, proto.PackageRef{Package: probePkg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dev.DisplayLaunch(ctx, proto.DisplayLaunch{Package: probePkg, User: user, URI: "popcanprobe://run"}); err != nil {
+		t.Fatal(err)
+	}
+	running := func(user int) bool {
+		t.Helper()
+		l, err := dev.AppsList(ctx, proto.AppsList{User: user})
+		if err != nil {
+			t.Fatalf("apps.list of %d: %v", user, err)
+		}
+		i := slices.IndexFunc(l.Apps, func(a proto.App) bool { return a.Package == probePkg })
+		return i >= 0 && l.Apps[i].Running
+	}
+	eventually(t, 30*time.Second, "the copy runs", func() bool { return running(user) })
+	if running(0) {
+		t.Error("apps.list of the main user marks the app running while only the profile's copy runs")
+	}
+	if _, err := dev.ProfilesStop(ctx, proto.ProfileStop{User: user}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := dev.AppsSizes(ctx, proto.AppsSizes{Packages: []string{probePkg}, User: user}); err != nil || len(s.Sizes) != 1 {
+		t.Errorf("apps.sizes of a stopped profile: %+v %v", s, err)
+	}
+	if a, err := dev.AppsAccess(ctx, proto.PackageRef{Package: probePkg, User: user}); err != nil || a.User != user {
+		t.Errorf("apps.access of a stopped profile: %+v %v", a, err)
+	}
+}
