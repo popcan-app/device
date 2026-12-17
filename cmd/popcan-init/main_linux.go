@@ -80,6 +80,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init: ca certificates:", err)
 		os.Exit(1)
 	}
+	if err := dropStalePackageCache(packageRoots, packageCache, packageMark); err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init: package cache:", err)
+		os.Exit(1)
+	}
 	if err := applySystemPackages(sysOn); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init: system packages:", err)
 		os.Exit(1)
