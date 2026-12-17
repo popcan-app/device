@@ -132,6 +132,36 @@ func TestPlayProfileOnly(t *testing.T) {
 	})
 }
 
+func TestPlayGrant(t *testing.T) {
+	playStore(t)
+	remove(t, playPkg)
+	ctx := ctxFor(t, 5*time.Minute)
+	setPolicy(t, ctx, proto.PermissionPolicy{Version: "it-grant", Mode: proto.PolicyAll})
+	user := cloneProfile(t, "it-play-grant", false)
+	app := offer(t, playPkg)
+	camera := func() string {
+		t.Helper()
+		p, err := dev.AppsPermissions(ctx, proto.PackageRef{Package: playPkg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return level(p, "camera")
+	}
+	for _, grant := range []bool{false, true} {
+		first := !grant
+		storeInstalls(t, proto.StoreInstall{Package: playPkg, VersionCode: app.VersionCode, Users: []int{user}, Grant: &first})
+		r, _ := storeInstalls(t, proto.StoreInstall{Package: playPkg, VersionCode: app.VersionCode, Users: []int{0}, Grant: &grant})
+		if r.Previous != 0 || !slices.Equal(r.Users, []int{0, user}) {
+			t.Errorf("linked to the main user: %+v", r)
+		}
+		time.Sleep(3 * time.Second)
+		if got := camera(); (got == proto.PermissionUse) != grant {
+			t.Errorf("grant %v after an install with grant %v: camera is %q", grant, first, got)
+		}
+		uninstall(t, playPkg)
+	}
+}
+
 func TestPlayUpdate(t *testing.T) {
 	playStore(t)
 	remove(t, playPkg)

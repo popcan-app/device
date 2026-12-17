@@ -135,7 +135,7 @@ final class PermissionPolicy {
         PackageInfo now = installed(pkg);
         Set<String> had = new HashSet<>(now == null || now.requestedPermissions == null ? List.of() : Arrays.asList(now.requestedPermissions));
         List<Grants.Perm> perms = new ArrayList<>();
-        for (String name : Packages.runtime(archive)) perms.add(had.contains(name) ? perm(pm, pkg, name) : fresh(name));
+        for (String name : Packages.runtime(archive)) perms.add(had.contains(name) ? perm(pm, pkg, name, Process.myUserHandle()) : fresh(name));
         out.addAll(Grants.plan(pol, false, Set.of(), pol.choices(pkg), perms).grant);
         return out;
     }
@@ -145,7 +145,7 @@ final class PermissionPolicy {
         if (was == null) return;
         try {
             JSONObject st = state();
-            if (installed(pkg) == null) st.getJSONObject("apps").remove(pkg);
+            if (Packages.users(pkg).isEmpty()) st.getJSONObject("apps").remove(pkg);
             else hold(st, pkg, was);
             saveState(st);
         } catch (Exception e) {
@@ -250,7 +250,7 @@ final class PermissionPolicy {
             for (PackageInfo pi : pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS))) {
                 if (!eligible(pi) || apps.has(pi.packageName)) continue;
                 List<Grants.Perm> perms = new ArrayList<>();
-                for (String name : Packages.runtime(pi)) perms.add(perm(pm, pi.packageName, name));
+                for (String name : Packages.runtime(pi)) perms.add(perm(pm, pi.packageName, name, Process.myUserHandle()));
                 if (!Grants.plan(all, false, Set.of(), pol.choices(pi.packageName), perms).grant.isEmpty()) hold(st, pi.packageName, true);
             }
             st.put("baseline", true);
@@ -291,7 +291,7 @@ final class PermissionPolicy {
         }
     }
 
-    static synchronized void reconcileUser(String pkg, int userId) {
+    static synchronized void reconcileUser(String pkg, int userId, boolean install) {
         if (userId <= 0) {
             reconcile(pkg);
             return;
@@ -306,19 +306,9 @@ final class PermissionPolicy {
             Grants.Policy pol = load();
             boolean held = held(state(), pkg);
             List<Grants.Perm> perms = new ArrayList<>();
-            for (String name : Packages.runtime(pi)) perms.add(perm(upm, pkg, name));
-            Grants.Plan plan = Grants.plan(pol, held, Set.of(), pol.choices(pkg), perms);
-            Method grant = PackageManager.class.getMethod("grantRuntimePermission", String.class, String.class, UserHandle.class);
-            for (String perm : plan.grant) {
-                try {
-                    upm.addWhitelistedRestrictedPermission(pkg, perm, PackageManager.FLAG_PERMISSION_WHITELIST_INSTALLER);
-                } catch (RuntimeException ignored) {
-                }
-                try {
-                    grant.invoke(upm, pkg, perm, uh);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {
-                }
-            }
+            for (String name : Packages.runtime(pi)) perms.add(perm(upm, pkg, name, uh));
+            Grants.Plan plan = Grants.plan(install ? pol.forInstall() : pol, held && !install, Set.of(), pol.choices(pkg), perms);
+            grant(upm, pkg, plan.grant, uh);
             int uid = pi.applicationInfo.uid;
             AppOpsManager ops = ctx.getSystemService(AppOpsManager.class);
             Set<String> asked = new HashSet<>(pi.requestedPermissions == null ? List.of() : Arrays.asList(pi.requestedPermissions));
@@ -330,6 +320,20 @@ final class PermissionPolicy {
             }
         } catch (Exception e) {
             Log.w(App.TAG, "permissions user " + userId + " " + pkg + ": " + e);
+        }
+    }
+
+    static void grant(PackageManager pm, String pkg, List<String> perms, UserHandle user) throws ReflectiveOperationException {
+        Method grant = PackageManager.class.getMethod("grantRuntimePermission", String.class, String.class, UserHandle.class);
+        for (String perm : perms) {
+            try {
+                pm.addWhitelistedRestrictedPermission(pkg, perm, PackageManager.FLAG_PERMISSION_WHITELIST_INSTALLER);
+            } catch (RuntimeException ignored) {
+            }
+            try {
+                grant.invoke(pm, pkg, perm, user);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+            }
         }
     }
 
@@ -378,24 +382,15 @@ final class PermissionPolicy {
             }
         }
         List<Grants.Perm> perms = new ArrayList<>();
-        for (String name : Packages.runtime(pi)) perms.add(perm(pm, pkg, name));
+        for (String name : Packages.runtime(pi)) perms.add(perm(pm, pkg, name, Process.myUserHandle()));
         JSONArray ours = ours(st, pkg);
         Set<String> mine = new HashSet<>();
         for (int i = 0; i < ours.length(); i++) mine.add(ours.optString(i));
         Grants.Plan plan = Grants.plan(pol, held, mine, choices, perms);
         JSONArray refusedNow = refused;
         plan.grant.removeIf(perm -> contains(refusedNow, perm));
-        Method grant = PackageManager.class.getMethod("grantRuntimePermission", String.class, String.class, UserHandle.class);
-        UserHandle user = Process.myUserHandle();
         for (String perm : plan.grant) {
-            try {
-                pm.addWhitelistedRestrictedPermission(pkg, perm, PackageManager.FLAG_PERMISSION_WHITELIST_INSTALLER);
-            } catch (RuntimeException ignored) {
-            }
-            try {
-                grant.invoke(pm, pkg, perm, user);
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-            }
+            grant(pm, pkg, List.of(perm), Process.myUserHandle());
             if (pm.checkPermission(perm, pkg) == PackageManager.PERMISSION_GRANTED) {
                 granted.put(perm);
                 if (!mine.contains(perm)) ours.put(perm);
@@ -502,12 +497,12 @@ final class PermissionPolicy {
         return p;
     }
 
-    private static Grants.Perm perm(PackageManager pm, String pkg, String name) {
+    private static Grants.Perm perm(PackageManager pm, String pkg, String name, UserHandle user) {
         Grants.Perm p = fresh(name);
         p.granted = pm.checkPermission(name, pkg) == PackageManager.PERMISSION_GRANTED;
         try {
             int f = (int) PackageManager.class.getMethod("getPermissionFlags", String.class, String.class, UserHandle.class)
-                    .invoke(pm, name, pkg, Process.myUserHandle());
+                    .invoke(pm, name, pkg, user);
             p.userSet = (f & flag("FLAG_PERMISSION_USER_SET")) != 0;
             p.userFixed = (f & flag("FLAG_PERMISSION_USER_FIXED")) != 0;
             p.fixed = (f & (flag("FLAG_PERMISSION_POLICY_FIXED") | flag("FLAG_PERMISSION_SYSTEM_FIXED"))) != 0;

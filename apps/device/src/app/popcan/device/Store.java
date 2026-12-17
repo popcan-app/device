@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.Process;
 import android.os.SystemClock;
 import android.system.Os;
 import android.system.OsConstants;
@@ -307,15 +308,13 @@ final class Store {
     static JSONObject cancel(JSONObject p) throws Exception {
         require();
         String id = Limits.id(p, "id");
-        StoreJobs.Job waiting = null;
-        for (StoreJobs.Job j : jobs.list(x -> x)) if (j.id.equals(id)) waiting = j;
         switch (jobs.cancel(id, "cancelled")) {
             case UNKNOWN:
                 throw new Server.Failure("not_found", "no such install under way");
             case LATE:
                 throw new Server.Failure("rejected", "Android is already installing it");
             case WAITED:
-                failed(waiting, "cancelled", "cancelled", null);
+                for (StoreJobs.Job j : jobs.list(x -> x)) if (j.id.equals(id)) failed(j, "cancelled", "cancelled", null);
                 break;
             default:
                 break;
@@ -423,14 +422,14 @@ final class Store {
             throw new Bundles.Fail("downgrade", "the phone has " + old.getLongVersionCode() + ", newer than " + j.versionCode);
         }
         JSONObject out = new JSONObject().put("id", j.id).put("package", j.pkg).put("versionCode", j.versionCode);
-        if (old != null && !before.isEmpty()) out.put("previous", old.getLongVersionCode());
         if (old != null && !before.isEmpty() && old.getLongVersionCode() == j.versionCode) {
             trusted(Packages.signers(old.signingInfo), play, j.expected);
             if (!jobs.close(j)) throw new Bundles.Fail("cancelled", "cancelled");
             w.installed = true;
-            link(j, before);
+            link(j, before, before);
             return finished(j, w, out);
         }
+        if (old != null && !before.isEmpty()) out.put("previous", old.getLongVersionCode());
         List<Staged> copied = fetch(j, w, old);
         at(j, "inspecting", -1, -1);
         List<Uploads.Upload> apks = new ArrayList<>();
@@ -469,7 +468,7 @@ final class Store {
                 }
             });
             w.installed = true;
-            link(j, Packages.users(j.pkg));
+            link(j, before, Packages.users(j.pkg));
             if (!plan.obb.isEmpty()) {
                 try {
                     Packages.expansions(plan, (stage, bytes, total) -> at(j, stage, bytes, total));
@@ -597,7 +596,10 @@ final class Store {
     }
 
     private static Map<String, Object> offered(StoreJobs.Job j) throws Exception {
-        List<?> apps = (List<?>) ask(List.of(j.pkg)).get("apps");
+        List<String> one = List.of(j.pkg);
+        JSONObject ask = new JSONObject().put("packages", new JSONArray(one));
+        Map<String, Object> answer = StoreClient.call("details", ask, () -> jobs.stopped(j) != null).result;
+        List<?> apps = (List<?>) StoreReply.details(answer, one).get("apps");
         if (apps.isEmpty()) throw new Bundles.Fail("not_found", "Play does not show " + j.pkg + " to this phone");
         Map<String, Object> app = StoreReply.map(apps.get(0));
         if (!Boolean.TRUE.equals(app.get("available"))) throw new Bundles.Fail("not_supported", "Play does not offer it to this phone: " + app.get("restriction"));
@@ -607,11 +609,28 @@ final class Store {
         return app;
     }
 
-    private static void link(StoreJobs.Job j, List<Integer> have) throws Exception {
+    private static void link(StoreJobs.Job j, List<Integer> before, List<Integer> now) throws Exception {
         at(j, "linking", -1, -1);
-        for (int user : j.users) if (!have.contains(user)) Profiles.link(ctx, j.pkg, user);
-        for (int user : Packages.users(j.pkg)) if (user != 0) PermissionPolicy.reconcileUser(j.pkg, user);
+        for (int user : j.users) {
+            if (now.contains(user)) continue;
+            if (user == 0) linkMain(j);
+            else Profiles.link(ctx, j.pkg, user);
+        }
+        for (int user : Packages.users(j.pkg)) if (j.grant && user != 0) PermissionPolicy.reconcileUser(j.pkg, user, !before.contains(user));
         Network.packagesChanged();
+    }
+
+    private static void linkMain(StoreJobs.Job j) throws Exception {
+        List<String> grants = PermissionPolicy.atInstall(Packages.known(j.pkg), j.grant);
+        boolean linked = false;
+        try {
+            Profiles.link(ctx, j.pkg, 0);
+            linked = true;
+            PermissionPolicy.grant(ctx.getPackageManager(), j.pkg, grants, Process.myUserHandle());
+        } finally {
+            if (!linked) PermissionPolicy.installFailed(j.pkg);
+        }
+        PermissionPolicy.installed(j.pkg, grants);
     }
 
     private static void at(StoreJobs.Job j, String stage, long bytes, long total) throws Bundles.Fail {

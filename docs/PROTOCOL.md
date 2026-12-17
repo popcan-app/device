@@ -1417,7 +1417,7 @@ OBB files are written after the install to `/sdcard/Android/obb/<package>/`, whi
 
 `packages.uninstall` removes the app for the user (`keepData` keeps its data and cache, as `pm uninstall -k`) and fails with `not_found` when it isn't installed. Called again without `keepData` on an app uninstalled with it, it deletes the kept data. Any app can be removed, whoever installed it. For a system app Android decides what that means (removing its updates, or hiding it for the user).
 
-With clone profiles (feature `packageUsers`) an app can be there for some users only. `packages.list` without `allUsers` and `packages.uninstall` without `user` mean the main user, so an app that only a profile has is missing from the one and `not_found` for the other: list with `allUsers`, uninstall with that `user`. Uninstalling for a profile leaves the app to the others; **uninstalling for the main user removes it from every clone profile too**, which is Android's rule for clones. Versions and signers belong to the phone, not to a user: `packages.info` and the checks above look at the installed version whoever has it, except `replace:false`, which asks about the main user.
+With clone profiles (feature `packageUsers`) an app can be there for some users only. `packages.list` without `allUsers` and `packages.uninstall` without `user` mean the main user, so an app that only a profile has is missing from the one and `not_found` for the other: list with `allUsers`, uninstall with that `user`. Uninstalling for a profile leaves the app to the others; **uninstalling for the main user removes it from every clone profile too**, which is Android's rule for clones. Versions and signers belong to the phone, not to a user: `packages.info` and the checks above look at the installed version whoever has it, except `replace:false`, which asks about the main user. `apps.icon`, `apps.colors`, `apps.permissions`, `apps.access`, `apps.sizes`, `packages.export` and the owner's choices in the permission policy are for the main user's apps only and don't find an app that only a profile has; take its icon and name from `store.details`.
 
 ### System packages
 
@@ -1469,7 +1469,7 @@ The image carries three apps in `/system/priv-app`: microG's GmsCore (`com.googl
 
 `store.*` searches Google Play, looks for updates and installs apps, through the bundled Popcan Store (`app.popcan.store`). The store speaks to Google and downloads; the system app checks what it hands over and installs it. The two exchange messages only, over the store's published protocol.
 
-Every method is `rejected` while the store is off (`services.configure {store:true}` turns it on) and `unsupported` on an image without it. Switching the store off ends every install under way with `store.failed` and code `rejected`.
+Every method is `rejected` while the store is off (`services.configure {store:true}` turns it on) and `unsupported` on an image without it. Switching the store off ends every install under way with `store.failed` and code `rejected`; only one that Android already has (`committing` and later) is finished.
 
 Everything a store reply says about an app was written by strangers: names, prices, descriptions and addresses are untrusted display text. The device drops control characters and cuts each text to the lengths below; `description` and `changes` may hold HTML, which the client must not render as it is. Addresses are `https` and at most 2048 characters, or empty; fetch them from the server, not from the owner's browser, if the owner's address should stay private.
 
@@ -1536,7 +1536,7 @@ So ask for an app's page with one package, and for a list with many.
  "installed":{"versionCode":11,"versionName":"1.1"},"users":[0,10],"signerMatch":true}
 ```
 
-`signerMatch` is false when the installed copy isn't signed as on Play, as with an app from another source: `store.install` would fail with `signature`, and only uninstalling the app first helps.
+`signerMatch` is false when the installed copy isn't signed with a certificate Play names, as with an app from another source: `store.install` will normally fail with `signature`, and then only uninstalling the app first helps. It can still succeed when the developer changed the key and the new APK proves it, so try the update before you offer to uninstall.
 
 At most 3 lookups (`search`, `details`, `updates` and the selects that ask Google) run at once, one more is `busy`.
 
@@ -1547,10 +1547,10 @@ At most 3 lookups (`search`, `details`, `updates` and the selects that ask Googl
 - `versionCode`: the one from `store.details` or `store.updates`. If Play offers another by the time the install starts, it fails with `outdated`; look the app up again.
 - `users`: who gets it, the main user (0) and clone profiles (`profiles.list`), running or not. An app for a profile only is never there for the main user, not for a moment. A phone has one version of an app, so users who have it already are updated with it, listed or not. Leaving `users` out updates the app for those who have it, and is `bad_params` when nobody does. An unknown user is `not_found`.
 - `expectedSigners`: SHA-256 digests of signing certificates, 1 to 16, 64 lower-case hex digits: what the owner saw and agreed to. The APK must be signed by one of them, now or earlier in its signing lineage.
-- `grant`: as in `packages.install`, the permissions the [permission policy](#permission-policy) grants at an install.
+- `grant`: as in `packages.install`, the permissions the [permission policy](#permission-policy) grants at an install, for each of the `users` who get the app now. Users who had it keep their permissions, a refusal in Android's own dialog included, and get what the policy grants for the new version; with `false` nobody gets anything.
 - `id`: 1 to 64 characters of `A-Za-z0-9._-`; left out, the device makes one.
 
-Packages of the image (microG, its stand-in, Popcan Store, the system app) are `blocked`. One install runs at a time, also against `packages.install`; up to 8 wait, and `queued` says how many do. `busy` comes when the queue is full, or an install with that `id` or of that app is under way. Nothing here survives a restart of the system app or the phone: the install is over without an event, its files are deleted, and the app is either completely installed or unchanged. After a reconnect compare `store.installs` with what you started.
+Packages of the image (microG, its stand-in, Popcan Store, the system app) are `blocked`. One install runs at a time, also against `packages.install`; up to 8 wait, and `queued` says how many do. `busy` comes when the queue is full, or an install with that `id` or of that app is under way. Nothing here survives a restart of the system app or the phone: the install is over without an event, its files are deleted, and the app is either completely installed or unchanged, except that a restart during `linking` or `obb` leaves the new version without some of the `users` or its OBB files: install it again with the same `versionCode`, which adds the missing users without a download. After a reconnect compare `store.installs` with what you started.
 
 Stages, in `store.progress` and `store.installs`:
 
@@ -1571,9 +1571,9 @@ Stages, in `store.progress` and `store.installs`:
 
 When a user only lacks an app that the phone already has in that version, nothing is downloaded: the stages are `resolving` and `linking`, and `store.installed` has no `splits`.
 
-`store.installed` gives the `users` who have the app now, `splits` as `packages.installed` does, `obb` as the number of expansion files, `previous` as the version that was replaced and `ms` as the time from the start of its turn. `store.failed` with `installed:true` means that Android has the app for `users`, but linking it to another user or writing its OBB files failed.
+`store.installed` gives the `users` who have the app now, `splits` as `packages.installed` does, `obb` as the number of expansion files, `previous` as the version that was replaced (missing for a new app and when only users were added) and `ms` as the time from the start of its turn. `store.failed` with `installed:true` means that Android has the app for `users`, but linking it to another user or writing its OBB files failed.
 
-`store.cancel` is `not_found` for an install that ended or never was, and `rejected` once Android has it (`committing` and later).
+`store.cancel` is `not_found` for an install that ended or never was, and `rejected` once Android has it (`committing` and later). `store.failed` follows within a second or two, also while Play doesn't answer, unless a `packages.install` has to finish first; until then the same app is `busy`.
 
 What is checked, whatever the store says:
 

@@ -379,6 +379,7 @@ final class Profiles {
         }
         require(c, userId);
         link(c, pkg, userId);
+        PermissionPolicy.reconcileUser(pkg, userId, false);
         Network.packagesChanged();
         return new JSONObject().put("package", pkg).put("user", userId);
     }
@@ -395,7 +396,6 @@ final class Profiles {
         if (status != INSTALL_SUCCEEDED) {
             throw new Server.Failure("rejected", "installExistingPackageAsUser " + pkg + " status " + status);
         }
-        PermissionPolicy.reconcileUser(pkg, userId);
         if (userId != 0) Signatures.reconcileUser(userId);
     }
 

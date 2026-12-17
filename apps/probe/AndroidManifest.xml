@@ -43,6 +43,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".WebActivity" android:exported="true" />
+        <activity android:name=".CameraActivity" android:exported="true" />
         <receiver android:name=".MainActivity$Receiver" android:exported="false" />
         <service android:name=".Card" android:exported="true" android:permission="android.permission.BIND_NFC_SERVICE">
             <intent-filter>

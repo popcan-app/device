@@ -6,6 +6,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,7 @@ func storeFails(t *testing.T, p proto.StoreInstall, code string) proto.StoreFail
 	return *failed
 }
 
-func cutOff(t *testing.T) {
+func cutOff(t *testing.T, silently bool) {
 	t.Helper()
 	c, err := nftables.New()
 	if err != nil {
@@ -109,13 +110,18 @@ func cutOff(t *testing.T) {
 	}
 	table := &nftables.Table{Family: nftables.TableFamilyINet, Name: "popcan_it_cut"}
 	c.AddTable(table)
-	ch := c.AddChain(&nftables.Chain{Name: "out", Table: table, Type: nftables.ChainTypeFilter, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityRef(-340)})
+	hook, dev := nftables.ChainHookOutput, expr.MetaKeyOIFNAME
+	var verdict expr.Any = &expr.Reject{Type: unix.NFT_REJECT_ICMPX_UNREACH, Code: unix.NFT_REJECT_ICMPX_NO_ROUTE}
+	if silently {
+		hook, dev, verdict = nftables.ChainHookPrerouting, expr.MetaKeyIIFNAME, &expr.Verdict{Kind: expr.VerdictDrop}
+	}
+	ch := c.AddChain(&nftables.Chain{Name: "cut", Table: table, Type: nftables.ChainTypeFilter, Hooknum: hook, Priority: nftables.ChainPriorityRef(-340)})
 	lo := make([]byte, 16)
 	copy(lo, "lo")
 	c.AddRule(&nftables.Rule{Table: table, Chain: ch, Exprs: []expr.Any{
-		&expr.Meta{Key: expr.MetaKeyOIFNAME, Register: 1},
+		&expr.Meta{Key: dev, Register: 1},
 		&expr.Cmp{Op: expr.CmpOpNeq, Register: 1, Data: lo},
-		&expr.Reject{Type: unix.NFT_REJECT_ICMPX_UNREACH, Code: unix.NFT_REJECT_ICMPX_NO_ROUTE},
+		verdict,
 	}})
 	if err := c.Flush(); err != nil {
 		t.Fatal(err)
@@ -155,7 +161,7 @@ func TestStoreRefusedWhileOff(t *testing.T) {
 
 func TestStoreRequests(t *testing.T) {
 	phase(t, "")
-	cutOff(t)
+	cutOff(t, false)
 	storeOn(t)
 	ctx := ctxFor(t, 5*time.Minute)
 	selectStore(t, proto.StoreNone)
@@ -195,7 +201,7 @@ func TestStoreRequests(t *testing.T) {
 
 func TestStoreWithoutNetwork(t *testing.T) {
 	phase(t, "")
-	cutOff(t)
+	cutOff(t, false)
 	storeOn(t)
 	ctx := ctxFor(t, 5*time.Minute)
 	selectStore(t, proto.StoreAnonymous)
@@ -211,6 +217,90 @@ func TestStoreWithoutNetwork(t *testing.T) {
 	i := slices.IndexFunc(l.Installs, func(s proto.StoreInstallState) bool { return s.ID == "it-offline" })
 	if err != nil || i < 0 || l.Installs[i].Stage != proto.StageFailed || l.Installs[i].Code != proto.CodeNetwork {
 		t.Errorf("store.installs: %+v %v", l, err)
+	}
+}
+
+func TestStoreCancelWithoutAnswer(t *testing.T) {
+	phase(t, "")
+	cutOff(t, true)
+	storeOn(t)
+	ctx := ctxFor(t, 3*time.Minute)
+	selectStore(t, proto.StoreAnonymous)
+	var asked time.Time
+	_, failed, err := storeInstall(ctx, proto.StoreInstall{ID: "it-silent", Package: playPkg, VersionCode: 82, Users: []int{0}}, func(proto.StoreProgress) {
+		asked = time.Now()
+		if _, err := dev.StoreCancel(ctx, proto.StoreInstallRef{ID: "it-silent"}); err != nil {
+			t.Errorf("store.cancel: %v", err)
+		}
+	})
+	if err != nil || failed == nil || failed.Code != proto.CodeCancelled {
+		t.Fatalf("%+v %v", failed, err)
+	}
+	if d := time.Since(asked); d > 5*time.Second {
+		t.Errorf("the cancel took %s", d)
+	}
+}
+
+func probeSays(t *testing.T, since int64, prefix string) string {
+	t.Helper()
+	var said string
+	eventually(t, 30*time.Second, "the probe says "+prefix, func() bool {
+		r, err := dev.LogsRead(ctxFor(t, 10*time.Second), proto.LogFilter{Tag: "PopcanProbe", Since: since, Max: 1000})
+		if err != nil {
+			return false
+		}
+		for _, e := range r.Entries {
+			if rest, ok := strings.CutPrefix(e.Message, "PROBE "+prefix+" "); ok {
+				said = rest
+				return true
+			}
+		}
+		return false
+	})
+	return said
+}
+
+func TestProfilePermissionDenied(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 5*time.Minute)
+	was, err := dev.PermissionsPolicyGet(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if was.Mode == proto.PolicyNone {
+		was.Mode = proto.PolicyAll
+	}
+	was.LastPass = nil
+	t.Cleanup(func() { _, _ = dev.PermissionsPolicySet(ctxFor(t, time.Minute), was) })
+	setPolicy(t, ctx, proto.PermissionPolicy{Version: "it-off", Mode: proto.PolicyOff})
+	user := cloneProfile(t, "it-denied", true)
+	link := func() {
+		t.Helper()
+		if _, err := dev.ProfilesInstall(ctx, proto.ProfileInstall{Package: probePkg, User: user}); err != nil {
+			t.Fatalf("profiles.install: %v", err)
+		}
+	}
+	link()
+	uid := strconv.Itoa(user*perUser + probeUID)
+	run := func() int64 {
+		t.Helper()
+		since := time.Now().UnixMilli()
+		if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: probePkg, User: user, Activity: probePkg + ".CameraActivity"}); err != nil {
+			t.Fatalf("apps.launch: %v", err)
+		}
+		return since
+	}
+	since := run()
+	if _, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{ID: "com.android.permissioncontroller:id/permission_deny_button"}, Action: "click", TimeoutMs: 25000}); err != nil {
+		t.Fatalf("the deny button: %v", err)
+	}
+	if got := probeSays(t, since, "camera "+uid+" was answered"); got != "false" {
+		t.Fatalf("after the owner's no: %q", got)
+	}
+	setPolicy(t, ctx, proto.PermissionPolicy{Version: "it-all", Mode: proto.PolicyAll})
+	link()
+	if got := probeSays(t, run(), "camera "+uid+" starts with"); got != "false" {
+		t.Errorf("the policy overrode the owner's no in the profile: %s", got)
 	}
 }
 

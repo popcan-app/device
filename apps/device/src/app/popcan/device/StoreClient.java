@@ -35,6 +35,7 @@ final class StoreClient {
     private static final int THREADS = 8;
     private static final long BIND_SECONDS = 20;
     private static final long CALL_SECONDS = 90;
+    private static final long LOOK_MS = 250;
     private static final long IDLE_MS = 5 * 60 * 1000;
     static final long SIGN_IN_MS = 16 * 60 * 1000;
 
@@ -118,6 +119,10 @@ final class StoreClient {
     }
 
     static Reply call(String method, JSONObject params) throws Server.Failure {
+        return call(method, params, () -> false);
+    }
+
+    static Reply call(String method, JSONObject params, BooleanSupplier unwanted) throws Server.Failure {
         keep(IDLE_MS);
         String id = UUID.randomUUID().toString();
         byte[] request;
@@ -135,7 +140,7 @@ final class StoreClient {
             throw new Server.Failure("busy", "too many store calls");
         }
         try {
-            return f.get(CALL_SECONDS, TimeUnit.SECONDS);
+            return wait(f, unwanted);
         } catch (TimeoutException e) {
             f.cancel(true);
             Log.w(App.TAG, "store: " + method + " hangs, restarting the store");
@@ -150,6 +155,22 @@ final class StoreClient {
             if (t instanceof StoreReply.Refused) throw new Server.Failure(((StoreReply.Refused) t).code, t.getMessage());
             if (t instanceof RemoteException) throw new Server.Failure("aborted", "the store stopped");
             throw new Server.Failure("internal", "the store's answer: " + (t instanceof StoreJson.Bad ? t.getMessage() : t.getClass().getSimpleName()));
+        }
+    }
+
+    private static Reply wait(Future<Reply> f, BooleanSupplier unwanted)
+            throws InterruptedException, ExecutionException, TimeoutException, Server.Failure {
+        long end = SystemClock.elapsedRealtime() + CALL_SECONDS * 1000;
+        while (true) {
+            try {
+                return f.get(LOOK_MS, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException e) {
+                if (unwanted.getAsBoolean()) {
+                    f.cancel(true);
+                    throw new Server.Failure("cancelled", "nobody waits for the answer");
+                }
+                if (SystemClock.elapsedRealtime() > end) throw e;
+            }
         }
     }
 
