@@ -32,6 +32,7 @@ var Methods = []string{
 	"signatures.state", "signatures.set", "signatures.grant", "signatures.revoke",
 	"services.state", "services.configure",
 	"accounts.google.list", "accounts.google.add", "accounts.google.remove",
+	"store.auth.status", "store.auth.select", "store.search", "store.details", "store.updates", "store.install", "store.cancel", "store.installs",
 	"clipboard.get", "clipboard.set", "clipboard.clear",
 	"files.list", "files.stat", "files.mkdir", "files.move", "files.delete",
 	"logs.read",
@@ -86,6 +87,9 @@ const (
 	EventPackagesFailed        = "packages.failed"
 	EventSignaturesChanged     = "signatures.changed"
 	EventServicesChanged       = "services.changed"
+	EventStoreProgress         = "store.progress"
+	EventStoreInstalled        = "store.installed"
+	EventStoreFailed           = "store.failed"
 	EventWebEvaluated          = "web.evaluated"
 	EventWebEvalPolicy         = "web.evalPolicy"
 	EventContactsChanged       = "contacts.changed"
@@ -310,6 +314,9 @@ var eventTypes = map[string]func() any{
 	EventPackagesFailed:        func() any { return new(PackagesFailed) },
 	EventSignaturesChanged:     func() any { return new(SignatureState) },
 	EventServicesChanged:       func() any { return new(ServicesState) },
+	EventStoreProgress:         func() any { return new(StoreProgress) },
+	EventStoreInstalled:        func() any { return new(StoreInstalled) },
+	EventStoreFailed:           func() any { return new(StoreFailed) },
 	EventWebEvaluated:          func() any { return new(WebEvaluated) },
 	EventWebEvalPolicy:         func() any { return new(EvalState) },
 	EventContactsChanged:       func() any { return new(Dirty) },

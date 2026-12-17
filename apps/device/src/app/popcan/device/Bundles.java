@@ -85,13 +85,30 @@ final class Bundles {
 
     static final class Obb {
         final String name;
+        final File file;
         final ZipFile zip;
         final ZipEntry entry;
 
         Obb(String name, ZipFile zip, ZipEntry entry) {
             this.name = name;
+            this.file = null;
             this.zip = zip;
             this.entry = entry;
+        }
+
+        Obb(String name, File file) {
+            this.name = name;
+            this.file = file;
+            this.zip = null;
+            this.entry = null;
+        }
+
+        long size() {
+            return file != null ? file.length() : Math.max(0, entry.getSize());
+        }
+
+        InputStream open() throws IOException {
+            return file != null ? new FileInputStream(file) : zip.getInputStream(entry);
         }
     }
 
@@ -116,7 +133,7 @@ final class Bundles {
 
         long obbBytes() {
             long n = 0;
-            for (Obb o : obb) n += Math.max(0, o.entry.getSize());
+            for (Obb o : obb) n += o.size();
             return n;
         }
 

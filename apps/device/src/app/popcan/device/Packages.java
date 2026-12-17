@@ -63,7 +63,18 @@ final class Packages {
         boolean grant = true;
         boolean downgrade;
         boolean system;
+        int user;
+        String installer;
+        PackageInfo old;
     }
+
+    interface Watch {
+        void at(String stage, long bytes, long total) throws Bundles.Fail;
+
+        default void closing() throws Bundles.Fail {}
+    }
+
+    private static final Object DEPLOYING = new Object();
 
     private Packages() {}
 
@@ -79,6 +90,22 @@ final class Packages {
             }
         }, new IntentFilter(STATUS), null, new Handler(t.getLooper()), Context.RECEIVER_NOT_EXPORTED);
         Uploads.start(ctx);
+        for (int user : Profiles.userIds(ctx)) abandon(user);
+    }
+
+    private static void abandon(int user) {
+        try {
+            PackageInstaller pi = Profiles.pm(ctx, user).getPackageInstaller();
+            for (PackageInstaller.SessionInfo s : pi.getAllSessions()) {
+                if (s.isCommitted() || s.isStaged()) continue;
+                try {
+                    pi.abandonSession(s.getSessionId());
+                } catch (SecurityException ignored) {
+                }
+            }
+        } catch (Exception e) {
+            Log.w(App.TAG, "old install sessions: " + e);
+        }
     }
 
     static JSONObject install(JSONObject p) throws Exception {
@@ -116,9 +143,16 @@ final class Packages {
 
     static JSONObject list(JSONObject p) throws Exception {
         boolean thirdParty = p.optBoolean("thirdParty", true);
+        Map<String, List<Integer>> holders = p.optBoolean("allUsers", false) ? holders(false) : null;
         PackageManager pm = ctx.getPackageManager();
         List<PackageInfo> all = new ArrayList<>(pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(
                 PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.MATCH_DISABLED_COMPONENTS)));
+        if (holders != null) {
+            for (Map.Entry<String, List<Integer>> e : holders.entrySet()) {
+                PackageInfo i = e.getValue().contains(0) ? null : installed(e.getKey(), e.getValue().get(0));
+                if (i != null) all.add(i);
+            }
+        }
         all.sort(Comparator.comparing((PackageInfo i) -> i.packageName));
         JSONArray out = new JSONArray();
         for (PackageInfo i : all) {
@@ -130,8 +164,10 @@ final class Packages {
                     .put("system", system).put("enabled", ai != null && ai.enabled)
                     .put("firstInstall", i.firstInstallTime).put("lastUpdate", i.lastUpdateTime);
             if (i.versionName != null) o.put("versionName", i.versionName);
-            String installer = installer(pm, i.packageName);
+            List<Integer> in = holders == null ? List.of(0) : holders.getOrDefault(i.packageName, List.of(0));
+            String installer = installer(in.contains(0) ? pm : Profiles.pm(ctx, in.get(0)), i.packageName);
             if (installer != null) o.put("installer", installer);
+            if (holders != null) o.put("users", new JSONArray(holders.getOrDefault(i.packageName, List.of())));
             Export.signers(o, i.signingInfo);
             out.put(o);
         }
@@ -142,8 +178,9 @@ final class Packages {
         String pkg = p.optString("package", "");
         if (!PACKAGE.matcher(pkg).matches() || pkg.length() > Limits.ID) throw new Server.Failure("bad_params", "package must be a package name");
         if (pkg.equals(ctx.getPackageName())) throw new Server.Failure("bad_params", "the system app can't uninstall itself");
-        PackageInfo old = installed(pkg);
-        if (old == null) throw new Server.Failure("not_found", "not installed: " + pkg);
+        int user = Apps.user(p);
+        if (user != 0 && !Profiles.cloneUsers(ctx).contains(user)) throw new Server.Failure("not_found", "no profile user " + user);
+        if ((user == 0 ? leftover(pkg, 0) : installed(pkg, user)) == null) throw new Server.Failure("not_found", "not installed: " + pkg);
         boolean keep = p.optBoolean("keepData", false);
         int flags = keep ? hidden("DELETE_KEEP_DATA") : 0;
         int req = requests.incrementAndGet();
@@ -151,12 +188,13 @@ final class Packages {
         waiting.put(req, f);
         try {
             PackageInstaller.class.getMethod("uninstall", VersionedPackage.class, int.class, IntentSender.class)
-                    .invoke(ctx.getPackageManager().getPackageInstaller(), new VersionedPackage(pkg, PackageManager.VERSION_CODE_HIGHEST), flags, sender(req));
+                    .invoke(Profiles.pm(ctx, user).getPackageInstaller(), new VersionedPackage(pkg, PackageManager.VERSION_CODE_HIGHEST), flags, sender(req));
             Intent r = f.get(UNINSTALL_SECONDS, TimeUnit.SECONDS);
             int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (status != PackageInstaller.STATUS_SUCCESS) throw new Server.Failure(code(status, 0), message(r));
             Network.packagesChanged();
-            return new JSONObject().put("package", pkg).put("keptData", keep);
+            JSONObject out = new JSONObject().put("package", pkg).put("keptData", keep);
+            return user == 0 ? out : out.put("user", user);
         } catch (TimeoutException e) {
             throw new Server.Failure("timeout", "no answer from the package installer");
         } finally {
@@ -166,8 +204,8 @@ final class Packages {
 
     private static void run(String id, List<Uploads.Upload> ups, Options o) {
         long start = SystemClock.elapsedRealtime();
-        String pkg = null, shared = null;
-        boolean drop = false, holding = false;
+        String pkg = null;
+        boolean drop = false;
         try {
             progress(id, "inspecting", -1, -1);
             try (Bundles.Plan plan = Bundles.inspect(ctx, ups, o.all)) {
@@ -188,26 +226,13 @@ final class Packages {
                     Server.emit("packages.installed", done);
                     return;
                 }
-                shared = plan.info.sharedUserId;
-                Network.joining(pkg, shared, true);
-                List<String> grants = PermissionPolicy.atInstall(plan.info, o.grant);
-                holding = true;
-                Intent r = commit(id, plan, o, grants);
-                int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-                if (status != PackageInstaller.STATUS_SUCCESS) {
-                    failed(id, pkg, code(status, r.getIntExtra(LEGACY_STATUS, 0)), message(r), false);
-                    return;
-                }
-                Network.packagesChanged();
-                holding = false;
-                PermissionPolicy.installed(pkg, grants);
+                deploy(plan, o, (stage, bytes, total) -> progress(id, stage, bytes, total));
                 JSONObject done = new JSONObject().put("id", id).put("package", pkg).put("format", plan.format)
                         .put("versionCode", plan.base.versionCode).put("splits", splitNames(plan.chosen));
                 if (plan.info.versionName != null) done.put("versionName", plan.info.versionName);
                 if (!plan.obb.isEmpty()) {
-                    progress(id, "obb", 0, plan.obbBytes());
                     try {
-                        writeObb(id, plan, pkg);
+                        expansions(plan, (stage, bytes, total) -> progress(id, stage, bytes, total));
                     } catch (IOException e) {
                         failed(id, pkg, "storage", "installed, but the OBB files could not be written: " + e.getMessage(), true);
                         return;
@@ -224,18 +249,49 @@ final class Packages {
             Log.w(App.TAG, "install " + id, e);
             failed(id, pkg, "internal", String.valueOf(e), false);
         } finally {
-            if (holding) PermissionPolicy.installFailed(pkg);
-            Network.joining(pkg, shared, false);
             Uploads.release(ups, drop);
         }
     }
 
-    private static Intent commit(String id, Bundles.Plan plan, Options o, List<String> grants) throws Exception {
-        PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
+    static void deploy(Bundles.Plan plan, boolean grant, int user, PackageInfo old, Watch w) throws Exception {
+        Options o = new Options();
+        o.all = true;
+        o.grant = grant;
+        o.user = user;
+        o.installer = Services.VENDING;
+        o.old = old;
+        deploy(plan, o, w);
+    }
+
+    private static void deploy(Bundles.Plan plan, Options o, Watch w) throws Exception {
+        String pkg = plan.base.pkg, shared = plan.info.sharedUserId;
+        boolean holding = false;
+        synchronized (DEPLOYING) {
+            Network.joining(pkg, shared, true);
+            try {
+                List<String> grants = PermissionPolicy.atInstall(plan.info, o.grant);
+                holding = true;
+                if (o.user != 0 && o.old != null && o.old.requestedPermissions != null) grants.removeAll(Arrays.asList(o.old.requestedPermissions));
+                Intent r = commit(plan, o, grants, w);
+                int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                if (status != PackageInstaller.STATUS_SUCCESS) throw new Bundles.Fail(code(status, r.getIntExtra(LEGACY_STATUS, 0)), message(r));
+                Network.packagesChanged();
+                holding = false;
+                PermissionPolicy.installed(pkg, grants);
+            } finally {
+                if (holding) PermissionPolicy.installFailed(pkg);
+                Network.joining(pkg, shared, false);
+            }
+        }
+    }
+
+    private static Intent commit(Bundles.Plan plan, Options o, List<String> grants, Watch w) throws Exception {
+        PackageInstaller pi = Profiles.pm(ctx, o.user).getPackageInstaller();
         PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         sp.setAppPackageName(plan.base.pkg);
         sp.setInstallReason(PackageManager.INSTALL_REASON_USER);
-        sp.setPackageSource(PackageInstaller.PACKAGE_SOURCE_OTHER);
+        sp.setPackageSource(o.installer == null ? PackageInstaller.PACKAGE_SOURCE_OTHER : PackageInstaller.PACKAGE_SOURCE_STORE);
+        if (o.installer != null) sp.setInstallerPackageName(o.installer);
         sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
         sp.setSize(plan.bytes());
         int flags = optional("INSTALL_ALLOW_TEST");
@@ -263,13 +319,14 @@ final class Packages {
                         if (now - last >= PROGRESS_MS) {
                             last = now;
                             s.setStagingProgress(total > 0 ? (float) written / total : 0);
-                            progress(id, "writing", written, total);
+                            w.at("writing", written, total);
                         }
                     }
                     s.fsync(out);
                 }
             }
-            progress(id, "committing", written, total);
+            w.at("committing", written, total);
+            w.closing();
             waiting.put(req, f);
             s.commit(sender(req));
             committed = true;
@@ -321,7 +378,9 @@ final class Packages {
         return PendingIntent.getBroadcast(ctx, req, i, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT).getIntentSender();
     }
 
-    private static void writeObb(String id, Bundles.Plan plan, String pkg) throws IOException {
+    static void expansions(Bundles.Plan plan, Watch w) throws IOException, Bundles.Fail {
+        String pkg = plan.base.pkg;
+        w.at("obb", 0, plan.obbBytes());
         if (!PACKAGE.matcher(pkg).matches()) throw new IOException("package name");
         File dir = new File(Environment.getExternalStorageDirectory(), "Android/obb/" + pkg);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("can't create Android/obb/" + pkg);
@@ -332,14 +391,14 @@ final class Packages {
         for (Bundles.Obb o : plan.obb) {
             File tmp = new File(dir, "." + o.name + ".part");
             File dst = new File(dir, o.name);
-            try (InputStream in = o.zip.getInputStream(o.entry); FileOutputStream out = new FileOutputStream(tmp)) {
+            try (InputStream in = o.open(); FileOutputStream out = new FileOutputStream(tmp)) {
                 for (int r; (r = in.read(buf)) > 0;) {
                     out.write(buf, 0, r);
                     written += r;
                     long now = SystemClock.elapsedRealtime();
                     if (now - last >= PROGRESS_MS) {
                         last = now;
-                        progress(id, "obb", written, total);
+                        w.at("obb", written, total);
                     }
                 }
                 out.getFD().sync();
@@ -364,10 +423,9 @@ final class Packages {
     private static void check(Bundles.Plan plan, boolean replace, boolean downgrade) {
         String pkg = plan.base.pkg;
         if (pkg.equals(ctx.getPackageName())) plan.problem("blocked", "the system app can't install itself");
-        PackageInfo old = installed(pkg);
+        PackageInfo old = known(pkg);
         if (old == null) return;
-        boolean present = old.applicationInfo != null && (old.applicationInfo.flags & ApplicationInfo.FLAG_INSTALLED) != 0;
-        if (present && !replace) plan.problem("conflict", pkg + " is installed and replace is false");
+        if (!replace && installed(pkg, 0) != null) plan.problem("conflict", pkg + " is installed and replace is false");
         Boolean match = plan.info == null ? null : signatureMatches(pkg, plan.info.signingInfo);
         if (Boolean.FALSE.equals(match)) plan.problem("signature", "signed with another certificate than the installed " + pkg);
         if (old.getLongVersionCode() > plan.base.versionCode && !downgrade) {
@@ -378,8 +436,9 @@ final class Packages {
     private static Boolean signatureMatches(String pkg, SigningInfo s) {
         if (s == null) return null;
         PackageManager pm = ctx.getPackageManager();
-        PackageInfo old = installed(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
-        if (old != null && old.applicationInfo != null && (old.applicationInfo.flags & ApplicationInfo.FLAG_INSTALLED) == 0) {
+        PackageInfo here = leftover(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+        PackageInfo old = here != null ? here : known(pkg);
+        if (old != null && (here == null || old.applicationInfo != null && (old.applicationInfo.flags & ApplicationInfo.FLAG_INSTALLED) == 0)) {
             if (old.signingInfo == null) return null;
             List<Signature> known = Arrays.asList(s.hasMultipleSigners() ? s.getApkContentsSigners() : s.getSigningCertificateHistory());
             for (Signature sig : old.signingInfo.getApkContentsSigners()) {
@@ -418,9 +477,9 @@ final class Packages {
         o.put("splits", new JSONObject().put("chosen", chosen).put("skipped", skipped));
         o.put("bytes", plan.bytes());
         JSONArray obb = new JSONArray();
-        for (Bundles.Obb b : plan.obb) obb.put(new JSONObject().put("name", b.name).put("size", b.entry.getSize()));
+        for (Bundles.Obb b : plan.obb) obb.put(new JSONObject().put("name", b.name).put("size", b.size()));
         o.put("obb", obb);
-        PackageInfo old = installed(plan.base.pkg);
+        PackageInfo old = known(plan.base.pkg);
         if (old != null) {
             JSONObject in = new JSONObject().put("versionCode", old.getLongVersionCode());
             if (old.versionName != null) in.put("versionName", old.versionName);
@@ -440,7 +499,7 @@ final class Packages {
         return o;
     }
 
-    private static JSONArray splitNames(List<Bundles.Part> parts) {
+    static JSONArray splitNames(List<Bundles.Part> parts) {
         JSONArray a = new JSONArray();
         for (Bundles.Part p : parts) a.put(p.split == null ? "base" : p.split);
         return a;
@@ -468,11 +527,52 @@ final class Packages {
         return s.equals("all");
     }
 
-    private static PackageInfo installed(String pkg) {
-        return installed(pkg, 0);
+    static Map<String, List<Integer>> holders(boolean thirdParty) throws Exception {
+        Map<String, List<Integer>> out = new java.util.TreeMap<>();
+        for (int user : Profiles.userIds(ctx)) {
+            for (PackageInfo i : Profiles.pm(ctx, user).getInstalledPackages(PackageManager.PackageInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS))) {
+                if (thirdParty && i.applicationInfo != null && (i.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+                out.computeIfAbsent(i.packageName, k -> new ArrayList<>()).add(user);
+            }
+        }
+        for (List<Integer> users : out.values()) users.sort(null);
+        return out;
     }
 
-    private static PackageInfo installed(String pkg, int flags) {
+    static List<Integer> users(String pkg) {
+        List<Integer> out = new ArrayList<>();
+        for (int user : Profiles.userIds(ctx)) if (installed(pkg, user) != null) out.add(user);
+        out.sort(null);
+        return out;
+    }
+
+    static PackageInfo installed(String pkg, int user) {
+        try {
+            return Profiles.pm(ctx, user).getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(
+                    PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.GET_PERMISSIONS | PackageManager.MATCH_DISABLED_COMPONENTS));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static PackageInfo known(String pkg) {
+        for (int user : Profiles.userIds(ctx)) {
+            PackageInfo pi = installed(pkg, user);
+            if (pi != null) return pi;
+        }
+        return leftover(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+    }
+
+    static StoreSigners signers(SigningInfo s) {
+        List<String> current = new ArrayList<>(), lineage = new ArrayList<>();
+        if (s != null) {
+            if (s.getApkContentsSigners() != null) for (Signature sig : s.getApkContentsSigners()) current.add(Export.sha256(sig));
+            if (!s.hasMultipleSigners() && s.hasPastSigningCertificates()) for (Signature sig : s.getSigningCertificateHistory()) lineage.add(Export.sha256(sig));
+        }
+        return new StoreSigners(current, lineage);
+    }
+
+    private static PackageInfo leftover(String pkg, int flags) {
         try {
             return ctx.getPackageManager().getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES | flags));
         } catch (PackageManager.NameNotFoundException e) {

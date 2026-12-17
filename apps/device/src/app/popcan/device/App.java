@@ -53,6 +53,7 @@ public class App extends Application {
         Network.start(this);
         Packages.start(this);
         SystemPackages.start(this);
+        Store.start(this);
         Services.start(this);
         Signatures.start(this);
         PermissionPolicy.start(this);

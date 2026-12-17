@@ -6,7 +6,7 @@ TRANSLATIONS_DIR ?= ../translations
 export TRANSLATIONS_TARGET = android
 export TRANSLATIONS_DEST = apps/device/res-translations
 
-.PHONY: check lint test image source licenses boot probe fixtures it vuln formula translations translations-drift
+.PHONY: check lint test image source licenses boot probe fixtures it network vuln formula translations translations-drift
 
 check: lint test formula
 
@@ -23,6 +23,7 @@ test:
 	GOOS=linux GOARCH=amd64 go vet ./...
 	GOOS=linux GOARCH=arm64 go vet ./...
 	GOOS=linux GOARCH=amd64 go vet -tags it ./it
+	GOOS=linux GOARCH=amd64 go vet -tags it,network ./it
 
 image:
 	@df -h . | tail -1
@@ -47,6 +48,9 @@ fixtures:
 
 it:
 	bash scripts/it.sh
+
+network:
+	bash scripts/it.sh network
 
 vuln:
 	go mod verify

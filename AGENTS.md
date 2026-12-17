@@ -42,6 +42,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `make probe`: builds `apps/probe` into `bin/probe.apk`
 - `make fixtures`: builds `apps/fixtures` into `bin/fixtures`
 - `make it`: the integration suite in `it/` against a booted image, from a sidecar through `proto` only ([README](README.md#integration-suite)); the Lima VM `$LIMA_INSTANCE` by default (`IT_HOST=lima:<vm>` names another), which waits for the boot lock `/tmp/popcan-lima-boot.lock`; `IMAGE=…` tests a published image, `IT_RUN=…` a subset, `IT_HOST=local` runs on a Linux Docker host with binder
+- `make network`: the integration tests that talk to Google Play (`it/play_test.go`, build tag `network`), same variables as `make it`, no gate
 - `make translations`: vendors the system app's strings from `../translations`; `make translations-drift` reports upstream changes since the pinned commit
 
 ## Rules for this repository
@@ -50,6 +51,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - Patch upstream files in a build stage with `sed`, guarded by a `grep` that fails the build when upstream changes, instead of committing copies.
 - Every name that is ours is Popcan's: properties, boot arguments, rc services, HALs, sockets and libraries. Code, comments and docs never name the projects this image grew out of; Chromium and its WebView come from popcan-app/browser (DECISIONS 92).
 - microG (Apache-2.0) and Popcan Store (GPL-3.0-only) enter the image only as released binaries pinned in `versions/16.yaml`; never copy GPL code here. Nothing may turn them on but `services.configure` (DECISIONS 93).
+- The store is spoken to only over its published protocol (`docs/PROTOCOL.md` in popcan-app/store): don't read its sources to write `Store*.java`. Its replies are untrusted: every decoder in `StoreReply.java` has caps and a target in `StoreReplyFuzz` (DECISIONS 96).
 - The control socket is a trust boundary: only root, shell and system peers are accepted, and editor fields and anything an app puts in a prompt are untrusted display text (SEC-2).
 - Changing what the image needs from the host or the container spec means changing Popcan's Docker provider (popcan-app/popcan) and `scripts/boot.sh` in the same piece of work.
 - An image change is verified by booting it with `scripts/boot.sh` in the Lima VM and running the checks in `README.md#verified`; afterwards `docker system prune -af --volumes` and `fstrim` the VM.

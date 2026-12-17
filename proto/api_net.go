@@ -356,6 +356,7 @@ type PackageInfo struct {
 
 type PackagesList struct {
 	ThirdParty *bool `json:"thirdParty,omitempty"`
+	AllUsers   bool  `json:"allUsers,omitempty"`
 }
 
 type InstalledPackage struct {
@@ -368,6 +369,7 @@ type InstalledPackage struct {
 	Enabled       bool     `json:"enabled"`
 	FirstInstall  int64    `json:"firstInstall"`
 	LastUpdate    int64    `json:"lastUpdate"`
+	Users         []int    `json:"users,omitempty"`
 	Signers       []string `json:"signers,omitempty"`
 	SignerLineage []string `json:"signerLineage,omitempty"`
 }
@@ -379,11 +381,13 @@ type InstalledPackages struct {
 type Uninstall struct {
 	Package  string `json:"package"`
 	KeepData bool   `json:"keepData,omitempty"`
+	User     int    `json:"user,omitempty"`
 }
 
 type Uninstalled struct {
 	Package  string `json:"package"`
 	KeptData bool   `json:"keptData"`
+	User     int    `json:"user,omitempty"`
 }
 
 type UploadEntry struct {

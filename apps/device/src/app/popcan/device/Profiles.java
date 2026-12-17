@@ -378,6 +378,13 @@ final class Profiles {
             throw new Server.Failure("not_found", pkg + " is not installed in primary user");
         }
         require(c, userId);
+        link(c, pkg, userId);
+        Network.packagesChanged();
+        return new JSONObject().put("package", pkg).put("user", userId);
+    }
+
+    static void link(Context c, String pkg, int userId) throws Exception {
+        if (userId != 0 && !cloneUsers(c).contains(userId)) throw new Server.Failure("not_found", "no profile user " + userId);
         int status;
         try {
             status = (Integer) PackageManager.class.getMethod("installExistingPackageAsUser", String.class, int.class)
@@ -389,9 +396,12 @@ final class Profiles {
             throw new Server.Failure("rejected", "installExistingPackageAsUser " + pkg + " status " + status);
         }
         PermissionPolicy.reconcileUser(pkg, userId);
-        Signatures.reconcileUser(userId);
-        Network.packagesChanged();
-        return new JSONObject().put("package", pkg).put("user", userId);
+        if (userId != 0) Signatures.reconcileUser(userId);
+    }
+
+    static PackageManager pm(Context c, int userId) throws Exception {
+        if (userId == 0) return c.getPackageManager();
+        return ((Context) Context.class.getMethod("createContextAsUser", UserHandle.class, int.class).invoke(c, of(userId), 0)).getPackageManager();
     }
 
     static List<Integer> userIds(Context c) {

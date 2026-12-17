@@ -101,8 +101,12 @@ final class Export {
         o.put("signers", current);
     }
 
-    private static String sha256(Signature sig) throws Exception {
-        return Uploads.hex(MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()));
+    static String sha256(Signature sig) {
+        try {
+            return Uploads.hex(MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     static void send(Context c, OutputStream out, JSONObject h) throws Exception {

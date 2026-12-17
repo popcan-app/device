@@ -7,6 +7,7 @@
 # restarts the device for the restart and again phases, and removes every container, network and volume
 # it made (IT_KEEP=1 keeps them). IT_PREBUILT=1 reuses the probe and fixtures already in
 # IT_WORK/assets; IT_BOOT_TIMEOUT (a Go duration, 3m by default) bounds the wait for the device.
+# "prepare network" also fetches an older release of an app signed as on Google Play.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,6 +26,10 @@ prepare() {
     [ "$target" = probe ] || out=$work/assets/fixtures
     docker buildx build --platform "linux/$arch" --cache-from "$cache" --target "$target" -o "$out" .
   done
+  if [ "${1:-}" = network ]; then
+    curl -fsSL --max-filesize 20000000 -o "$work/assets/older.apk" https://github.com/beemdevelopment/Aegis/releases/download/v3.4.2/aegis-v3.4.2.apk
+    echo "5b9d496d21c5938bdd733b01583516d27cd556db0749357f58baa648ef8ef804  $work/assets/older.apk" | sha256sum -c -
+  fi
   cp apps/probe/res/values/strings.xml "$work/assets/probe-strings.xml"
   chmod -R a+rX "$work/assets"
   if [ -z "${IMAGE:-}" ]; then
@@ -86,7 +91,7 @@ run() {
 }
 
 case ${1:-} in
-  prepare) prepare ;;
+  prepare) prepare "${2:-}" ;;
   run) run ;;
-  *) echo "usage: $0 prepare|run" >&2; exit 2 ;;
+  *) echo "usage: $0 prepare [network]|run" >&2; exit 2 ;;
 esac

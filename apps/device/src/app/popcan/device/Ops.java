@@ -25,7 +25,7 @@ final class Ops {
     }
 
     static void features(JSONArray f) {
-        f.put("screen").put("files").put("logs").put("appdata").put("appImages").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze");
+        f.put("screen").put("files").put("logs").put("appdata").put("appImages").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze").put("packageUsers");
         Services.features(f);
     }
 
@@ -53,6 +53,22 @@ final class Ops {
                 return p -> GoogleAccounts.add(app, p);
             case "accounts.google.remove":
                 return p -> GoogleAccounts.remove(app, p);
+            case "store.auth.status":
+                return Store::authStatus;
+            case "store.auth.select":
+                return Store::authSelect;
+            case "store.search":
+                return Store::search;
+            case "store.details":
+                return Store::details;
+            case "store.updates":
+                return Store::updates;
+            case "store.install":
+                return Store::install;
+            case "store.cancel":
+                return Store::cancel;
+            case "store.installs":
+                return Store::installs;
             case "profiles.list":
                 return p -> Profiles.list(app);
             case "profiles.ensure":

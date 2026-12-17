@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -96,7 +96,7 @@ gets `device.ready`; a connection opened later sees `ready:true` in its
 `hello`, never the event, and an event never comes before `hello`.
 
 Calls that need a booted device wait for it instead of failing: `apps.*`,
-`packages.*`, `contacts.*`, `calendar.*` and `display.launch` made before
+`packages.*`, `store.*`, `contacts.*`, `calendar.*` and `display.launch` made before
 `ready` are held until it, then answered as usual; one that is still held
 after 60 seconds fails with `not_ready`. Replies on one connection come in
 request order, so a held call also holds the calls sent after it on that
@@ -142,6 +142,8 @@ Features and what they bring, beyond the methods named after them:
 | `appFreeze` | `apps.freeze`: freezes or thaws an app's processes with Android's freezer ([App control](#app-control)) |
 | `services` | `services.state`, `services.configure`, event `services.changed`: the image carries microG and Popcan Store, both off until the owner's word ([Bundled services](#bundled-services)) |
 | `googleAccounts` | `accounts.google.*` ([Google accounts](#google-accounts)) |
+| `store` | `store.*` and the events `store.progress`, `store.installed` and `store.failed`: apps from Google Play through Popcan Store ([Popcan Store](#popcan-store)) |
+| `packageUsers` | `allUsers` in `packages.list`, `users` in its items, `user` in `packages.uninstall`: apps that only a clone profile has ([Checks and install](#checks-and-install)) |
 | `profiles` | `profiles.*` and optional `user` on `apps.*`, `display.launch`, `tasks.list`, `clipboard.*`, `location.*`, `net.*`, `appdata.*` for Android clone profiles ([App control](#app-control)) |
 | `animations` | `device.animations`, `animations` in `DeviceState` |
 | `mitmWindows` | `net.mitm.window`, `decrypt` and `mitmUntil` in `net.apps.set`, the decryption fields of `NetState` and `net.owner` ([Decryption windows](#decryption-windows)) |
@@ -185,7 +187,7 @@ request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call; for `input.*`, nothing on the display took the event, with `obscured` when Android dropped a touch as untrusted), `timeout`, `nothing_pending`, `hal_unavailable`,
 `enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, a call held for
-[readiness](#readiness) for 60 seconds, contacts and calendar when their sync account couldn't be set up, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`). Messages are for logs only and
+[readiness](#readiness) for 60 seconds, contacts and calendar when their sync account couldn't be set up, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, the codes only `store.*` gives ([Popcan Store](#store-errors)), and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`). Messages are for logs only and
 may change.
 
 ## Methods
@@ -295,8 +297,8 @@ may change.
 | `net.uids` | | `{uids:[{uid, packages, sharedUserId?}]}`: every app uid |
 | `packages.install` | `{upload \| uploads:[id], splits?="device"\|"all", replace?=true, grant?=true, downgrade?=false, target?="user"}` | `{id, queued}`: queues the install and returns; the outcome comes as `packages.installed` or `packages.failed` with this `id` (the first upload's) |
 | `packages.info` | `{upload \| uploads:[id], splits?}` | `PackageInfo`: what `install` would do, without installing |
-| `packages.list` | `{thirdParty?=true}` | `{packages:[{package, versionName?, versionCode, splits, installer?, system, enabled, firstInstall, lastUpdate, signers, signerLineage?}]}`, sorted by package, disabled apps included |
-| `packages.uninstall` | `{package, keepData?=false}` | `{package, keptData}` |
+| `packages.list` | `{thirdParty?=true, allUsers?=false}` | `{packages:[{package, versionName?, versionCode, splits, installer?, system, enabled, firstInstall, lastUpdate, signers, signerLineage?, users?}]}`, sorted by package, disabled apps included: the main user's apps, or with `allUsers` those of every clone profile too, each with the `users` that have it |
+| `packages.uninstall` | `{package, keepData?=false, user?=0}` | `{package, keptData, user?}` |
 | `packages.uploads` | | `{uploads:[{id, name?, size, complete, busy, expiresAt?}]}` |
 | `packages.discard` | `{upload}` | `{upload}`: deletes a finished upload now |
 | `packages.system.list` | | `{packages:[SystemPackage], rebootRequired, disabled?}` |
@@ -307,6 +309,14 @@ may change.
 | `signatures.revoke` | `{package}` | `SignatureState` |
 | `services.state` | | `ServicesState` |
 | `services.configure` | `{microg?:bool, store?:bool}` | `ServicesState`: turns microG and Popcan Store on or off; at least one of the two, an omitted one keeps its state |
+| `store.auth.status` | | `StoreAuth` |
+| `store.auth.select` | `{mode:"none"\|"anonymous"\|"microg"\|"manual", account?, signIn?=false, display?=0}` | `{status:StoreAuth, action?:"consent"\|"sign_in", display?}`: chooses how the store talks to Google Play; an `action` is on `display`, waiting for the owner |
+| `store.search` | `{query, page?}` | `{apps:[StoreApp], next?}` |
+| `store.details` | `{packages:[package]}` | `{apps:[StoreApp], missing:[package]}`, 1 to 50 packages |
+| `store.updates` | `{packages?:[package]}` | `{updates:[StoreUpdate], missing:[package], checked, truncated}`: installed apps that Play has a newer version of |
+| `store.install` | `{id?, package, versionCode, users?:[user], expectedSigners?:[sha256], grant?=true}` | `{id, queued}`: queues an install or update; the outcome comes as `store.installed` or `store.failed` with this `id` |
+| `store.cancel` | `{id}` | `{id}`: stops an install; `store.failed` with `cancelled` follows |
+| `store.installs` | | `{installs:[StoreInstallState]}`: the running, the waiting and the last ended ones |
 | `accounts.google.list` | | `{accounts:[{email}]}` |
 | `accounts.google.add` | `{display}` | `{display, component}`: opens microG's sign-in screen on that display |
 | `accounts.google.remove` | `{email}` | `{accounts:[{email}]}`: removes the account from the phone, returns what is left |
@@ -410,6 +420,9 @@ as the current input method; otherwise they fail with `no_editor`.
 | `signatures.changed` | `SignatureState`, after any change, including a chosen package installed again and re-granted |
 | `services.changed` | `ServicesState`, after `services.configure` changed it, also when the call failed halfway |
 | `packages.failed` | `{id, package?, code, message, installed?}`: `installed` is true when only the OBB files failed |
+| `store.progress` | `{id, package, stage, bytes?, total?}`: at most about two a second and one per new stage ([Popcan Store](#installing)) |
+| `store.installed` | `{id, package, versionCode, versionName?, previous?, users, splits?, obb?, ms}` |
+| `store.failed` | `{id, package, versionCode, code, message, installed?, users?}`: `installed` is true when Android has the app and only a later step failed |
 | `web.evaluated` | `{page, caller, length, sha256, at, url?, origin?, ok, exception?, error?}`: one per `web.eval` call, see [Web content](#web-content) |
 | `web.evalPolicy` | `EvalState`: `web.eval` turned on or off |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
@@ -1404,6 +1417,8 @@ OBB files are written after the install to `/sdcard/Android/obb/<package>/`, whi
 
 `packages.uninstall` removes the app for the user (`keepData` keeps its data and cache, as `pm uninstall -k`) and fails with `not_found` when it isn't installed. Called again without `keepData` on an app uninstalled with it, it deletes the kept data. Any app can be removed, whoever installed it. For a system app Android decides what that means (removing its updates, or hiding it for the user).
 
+With clone profiles (feature `packageUsers`) an app can be there for some users only. `packages.list` without `allUsers` and `packages.uninstall` without `user` mean the main user, so an app that only a profile has is missing from the one and `not_found` for the other: list with `allUsers`, uninstall with that `user`. Uninstalling for a profile leaves the app to the others; **uninstalling for the main user removes it from every clone profile too**, which is Android's rule for clones. Versions and signers belong to the phone, not to a user: `packages.info` and the checks above look at the installed version whoever has it, except `replace:false`, which asks about the main user.
+
 ### System packages
 
 > **The portal must warn before it stages a system package.** Running an app as a privileged system app is a grey area: it can break or bypass what the app's publisher and other services expect, may violate their terms of service, and the user does it on their own responsibility; Popcan takes none. Show this, and have the user confirm it, before every `packages.install` with `target:"system"`.
@@ -1440,7 +1455,7 @@ The image carries three apps in `/system/priv-app`: microG's GmsCore (`com.googl
 
 > **The portal must have the owner's word before `services.configure` turns anything on.** microG talks to Google for the phone, and Popcan Store downloads apps from Google Play; both are the owner's choice and may be against Google's terms.
 
-`services.configure {microg:true}` makes, as one step: GmsCore and the stand-in enabled for the main user and every clone profile, the signature override for these two, at once and without a restart (whatever `signatures.set` says, and for no other app), their battery use `unrestricted`, the push mode of `device.gcm`, and microG's location permission unless somebody changed it on the phone. A clone profile made or started later gets the same before it runs. `{store:true}` enables Popcan Store for the main user only; installs into a clone go through `profiles.install`.
+`services.configure {microg:true}` makes, as one step: GmsCore and the stand-in enabled for the main user and every clone profile, the signature override for these two, at once and without a restart (whatever `signatures.set` says, and for no other app), their battery use `unrestricted`, the push mode of `device.gcm`, and microG's location permission unless somebody changed it on the phone. A clone profile made or started later gets the same before it runs. `{store:true}` enables Popcan Store for the main user only; it runs there and installs for any user ([Popcan Store](#popcan-store)).
 
 `false` disables the packages for every user, revokes the override, stops their processes, also those of a profile that is being removed (the reply comes after the last one is gone, `timeout` if one stays, with the packages off), drops the push connections kept for sleeping clones, sets the push mode they see to `off` and their battery use back to `optimized`. Their data and the Google accounts stay for the next time.
 
@@ -1449,6 +1464,158 @@ The image carries three apps in `/system/priv-app`: microG's GmsCore (`com.googl
 - **Kept.** The word is written to disk before anything starts, survives a restart and an image upgrade, and is checked at every start. Nobody else can switch the three packages: `apps.enabled.set` answers `rejected`, and Android ignores Settings, other apps and the shell.
 
 `ServicesState`: `{microg, store, push, versions}`. `push` is the mode in force: `off` while microG is off, otherwise what `device.gcm` chose (`real` by default). `versions` maps the three package names to the installed version names. Without the feature both methods answer `unsupported`.
+
+## Popcan Store
+
+`store.*` searches Google Play, looks for updates and installs apps, through the bundled Popcan Store (`app.popcan.store`). The store speaks to Google and downloads; the system app checks what it hands over and installs it. The two exchange messages only, over the store's published protocol.
+
+Every method is `rejected` while the store is off (`services.configure {store:true}` turns it on) and `unsupported` on an image without it. Switching the store off ends every install under way with `store.failed` and code `rejected`.
+
+Everything a store reply says about an app was written by strangers: names, prices, descriptions and addresses are untrusted display text. The device drops control characters and cuts each text to the lengths below; `description` and `changes` may hold HTML, which the client must not render as it is. Addresses are `https` and at most 2048 characters, or empty; fetch them from the server, not from the owner's browser, if the owner's address should stay private.
+
+**Use a connection of its own.** Replies on a connection come in request order, and a lookup waits for Google: normally a second or two, up to 90 seconds, `store.updates` up to 4 minutes. Calls sent after it on the same connection wait as long. `store.install`, `store.cancel` and `store.installs` answer at once.
+
+### Modes
+
+A phone starts with mode `none`, and lookups and installs then fail with `mode_required`.
+
+| Mode | Meaning |
+| --- | --- |
+| `none` | signed out: the store deletes its tokens and contacts nobody |
+| `anonymous` | no account; free apps only |
+| `microg` | an account microG has on the phone; needs `services.configure {microg:true}`, otherwise `rejected` |
+| `manual` | an account the owner signs in to on Google's own page, inside the store |
+
+`StoreAuth`:
+
+```json
+{"mode":"microg","account":"owner@example.com","accounts":["owner@example.com"],"signIn":{"state":"idle"}}
+```
+
+- `account` is the one in use and missing when there is none; `accounts` (at most 16) are microG's accounts on the phone. Addresses appear only here, never in events or the log.
+- `signIn.state` is `idle`, `open`, `exchanging`, `done` or `failed`, the last with `signIn.error`, one of the [codes](#store-errors).
+
+`store.auth.select` takes `account` for `microg` (needed when there are several, else `account_required`; `account_unknown` if microG lacks it) and `manual` (the address the owner wants), `signIn:true` for `manual` to sign in anew although the store has an account, and `display` (a `display.create` one or 0, `not_found` otherwise) for the page it may have to show.
+
+Without `action` in the reply the mode is selected; `anonymous` contacts nobody until the first lookup. With one, the page is already on `display` and `status` still shows the old mode:
+
+- `consent`: microG asks the owner for permission. After the owner's answer call `store.auth.select` again with the same parameters.
+- `sign_in`: Google's sign-in page. Call `store.auth.status` once a second until `signIn.state` is `done` (the mode is now `manual`) or `failed`. The page works once and for 15 minutes; another select closes it. The password is typed into the page and never passes through this protocol.
+
+A later lookup that fails with `sign_in_required` or `consent_required` means the token no longer works: select the mode again, for `manual` with `signIn:true`.
+
+### Looking up
+
+`store.search` takes a `query` of 1 to 200 characters, without control characters and not only spaces, and returns up to 50 apps. `next`, when there is one, is the `page` of the following call with the same query; it is opaque, at most 4096 characters. `store.details` keeps the order asked, without repeats; `missing` are packages Play doesn't show to this phone.
+
+`StoreApp`:
+
+| Key | Type | Content |
+| --- | --- | --- |
+| `package` | string | |
+| `name`, `developer`, `versionName`, `updated`, `category` | string | display text, at most 120 characters, may be empty |
+| `summary` | string | at most 500 characters |
+| `icon` | string | address, or empty |
+| `rating`, `ratings` | number | 0 to 5; how many ratings |
+| `free`, `price` | bool, string | `price` is display text, at most 64 characters |
+| `available`, `restriction` | bool, string | `restriction` is empty when available, else a word for the reason, at most 64 characters; an unavailable app can't be installed (`not_supported`) |
+| `versionCode` | number | 0 when unknown; such an app can't be installed yet |
+| `size` | number | bytes, 0 when unknown |
+| `certSha256` | [string] | details only: the signing certificates Play names, lower-case hex, at most 16 |
+| `libraries` | [{package, versionCode}] | details only: static libraries the app needs, at most 16 |
+| `description`, `changes` | string | details of one package only: at most 8000 and 2000 characters |
+| `screenshots` | [string] | details of one package only: at most 16 addresses |
+
+So ask for an app's page with one package, and for a list with many.
+
+`store.updates` compares what is installed with what Play offers. Without `packages` it checks every app that isn't part of the image, of every user; with it (at most 500) only those, and names nobody has installed are left out silently. `checked` counts the packages asked about, `missing` are those Play doesn't know, and `truncated` is true when more than 500 were installed and only the first 500 by name were checked. `StoreUpdate`:
+
+```json
+{"package":"com.example.notes","name":"Notes","icon":"https://…","versionCode":12,"versionName":"1.2","size":7298875,
+ "updated":"Dec 14, 2026","free":true,"certSha256":["c6db…"],
+ "installed":{"versionCode":11,"versionName":"1.1"},"users":[0,10],"signerMatch":true}
+```
+
+`signerMatch` is false when the installed copy isn't signed as on Play, as with an app from another source: `store.install` would fail with `signature`, and only uninstalling the app first helps.
+
+At most 3 lookups (`search`, `details`, `updates` and the selects that ask Google) run at once, one more is `busy`.
+
+### Installing
+
+`store.install` installs or updates one app, always the version Play offers now:
+
+- `versionCode`: the one from `store.details` or `store.updates`. If Play offers another by the time the install starts, it fails with `outdated`; look the app up again.
+- `users`: who gets it, the main user (0) and clone profiles (`profiles.list`), running or not. An app for a profile only is never there for the main user, not for a moment. A phone has one version of an app, so users who have it already are updated with it, listed or not. Leaving `users` out updates the app for those who have it, and is `bad_params` when nobody does. An unknown user is `not_found`.
+- `expectedSigners`: SHA-256 digests of signing certificates, 1 to 16, 64 lower-case hex digits: what the owner saw and agreed to. The APK must be signed by one of them, now or earlier in its signing lineage.
+- `grant`: as in `packages.install`, the permissions the [permission policy](#permission-policy) grants at an install.
+- `id`: 1 to 64 characters of `A-Za-z0-9._-`; left out, the device makes one.
+
+Packages of the image (microG, its stand-in, Popcan Store, the system app) are `blocked`. One install runs at a time, also against `packages.install`; up to 8 wait, and `queued` says how many do. `busy` comes when the queue is full, or an install with that `id` or of that app is under way. Nothing here survives a restart of the system app or the phone: the install is over without an event, its files are deleted, and the app is either completely installed or unchanged. After a reconnect compare `store.installs` with what you started.
+
+Stages, in `store.progress` and `store.installs`:
+
+| Stage | Meaning |
+| --- | --- |
+| `queued` | waiting (only in `store.installs`) |
+| `resolving` | asking Play what it offers |
+| `downloading` | the store downloads; `bytes` and `total` |
+| `copying` | the system app takes the files over and checks their size and hash; `bytes` and `total` |
+| `inspecting` | package, version and signers are checked |
+| `writing` | into Android's install session; `bytes` and `total` |
+| `committing` | Android installs; from here on it can't be cancelled |
+| `linking` | the other users get it |
+| `obb` | expansion files are written; `bytes` and `total` |
+| `installed`, `failed` | ended (only in `store.installs`, `failed` with its `code`) |
+
+`total` is missing or 0 while unknown. Events can be missed by a client that was away; `store.installs` (`{id, package, versionCode, users, stage, bytes?, total?, code?}`, the last 16 ended ones included) always has the state.
+
+When a user only lacks an app that the phone already has in that version, nothing is downloaded: the stages are `resolving` and `linking`, and `store.installed` has no `splits`.
+
+`store.installed` gives the `users` who have the app now, `splits` as `packages.installed` does, `obb` as the number of expansion files, `previous` as the version that was replaced and `ms` as the time from the start of its turn. `store.failed` with `installed:true` means that Android has the app for `users`, but linking it to another user or writing its OBB files failed.
+
+`store.cancel` is `not_found` for an install that ended or never was, and `rejected` once Android has it (`committing` and later).
+
+What is checked, whatever the store says:
+
+- each file's size and SHA-256 (SHA-1 for an OBB that Play gives no better hash for) against what the store announced (`integrity`), at most 128 files, 4 GiB each, 8 GiB together, with 512 MiB left free (`storage`);
+- package and `versionCode` of every APK, the base APK first (`invalid`), and the [checks](#checks-and-install) every install gets;
+- the signer: a new app must be signed by a certificate Play names for it, an installed one must keep its signer or have it in the new APK's signing lineage, and `expectedSigners` must hold when given (`signature`);
+- never a downgrade, also not against an app that only a profile has (`downgrade`).
+
+All splits go into one session. The installer on record is `com.android.vending`, for every user, with package source `store`, whether microG is on or off.
+
+Apps with OBB files can only be installed for the main user; with other users they are `unsupported`. Paid apps need an account that owns them (`not_owned`).
+
+### Store errors
+
+Besides the common codes a `store.*` reply, `store.failed` and `signIn.error` can have:
+
+| Code | Meaning |
+| --- | --- |
+| `mode_required` | the mode is `none` |
+| `account_required`, `account_unknown` | name one of `accounts` |
+| `consent_required` | select `microg` again; the page comes up |
+| `sign_in_required` | the token no longer works; select the mode again |
+| `sign_in_failed` | Google refused the sign-in |
+| `not_found`, `not_supported`, `not_owned` | no such app; not for this phone or country; paid and not owned |
+| `outdated` | Play offers another version now |
+| `rate_limited`, `network`, `upstream` | Google limits requests; can't be reached; answered something unexpected |
+| `integrity`, `too_large`, `storage` | a wrong size or hash; over a cap; no space |
+| `cancelled` | `store.cancel` |
+| `rejected` | the store is or was switched off |
+| `aborted` | the store lost the download or stopped; try again |
+| `timeout` | no answer in time, which is also how a network that swallows packets looks, or a download that stood still for 5 minutes |
+| `busy` | too many at once; try again |
+
+`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `blocked`, `unsupported`, `failed` and `internal` mean what they do for [packages](#checks-and-install). A client must take a code it doesn't know for `internal`.
+
+### In order
+
+1. `services.configure {store:true}` after the owner agreed, then `store.auth.select {mode:"anonymous"}`.
+2. `store.search`, then `store.details` with the one package for its page.
+3. Subscribe to `store.*`, then `store.install` with `versionCode`, `users` and the page's `certSha256` as `expectedSigners`.
+4. Follow `store.progress` until `store.installed` or `store.failed`.
+5. `store.updates` once a day, `store.install` without `users` for each the owner wants.
 
 ## Google accounts
 

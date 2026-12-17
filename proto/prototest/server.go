@@ -69,6 +69,7 @@ type State struct {
 	Profiles       []proto.Profile
 	Services       proto.ServicesState
 	GoogleAccounts []proto.GoogleAccount
+	Store          Store
 }
 
 type Call struct {
@@ -194,6 +195,7 @@ func New(st State) *Server {
 	s.builtin()
 	s.manage()
 	s.services()
+	s.store()
 	return s
 }
 
@@ -946,10 +948,26 @@ func (s *Server) builtin() {
 		}
 		return nil, &proto.Error{Code: proto.CodeTimeout}
 	}
-	h["packages.list"] = func(*Call) (any, error) {
+	h["packages.list"] = func(c *Call) (any, error) {
+		var p proto.PackagesList
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return proto.InstalledPackages{Packages: slices.Clone(s.st.Packages)}, nil
+		out := []proto.InstalledPackage{}
+		for _, x := range s.st.Packages {
+			users := packageUsers(x)
+			if !p.AllUsers && !slices.Contains(users, 0) {
+				continue
+			}
+			x.Users = nil
+			if p.AllUsers {
+				x.Users = users
+			}
+			out = append(out, x)
+		}
+		return proto.InstalledPackages{Packages: out}, nil
 	}
 	h["packages.uploads"] = func(*Call) (any, error) {
 		s.mu.Lock()
@@ -1021,8 +1039,17 @@ func (s *Server) builtin() {
 		if i < 0 {
 			return nil, notFound()
 		}
-		s.st.Packages = slices.Delete(s.st.Packages, i, i+1)
-		return proto.Uninstalled{Package: p.Package, KeptData: p.KeepData}, nil
+		users := packageUsers(s.st.Packages[i])
+		at := slices.Index(users, p.User)
+		if at < 0 {
+			return nil, notFound()
+		}
+		if users = slices.Delete(users, at, at+1); len(users) == 0 || p.User == 0 {
+			s.st.Packages = slices.Delete(s.st.Packages, i, i+1)
+		} else {
+			s.st.Packages[i].Users = users
+		}
+		return proto.Uninstalled{Package: p.Package, KeptData: p.KeepData, User: p.User}, nil
 	}
 	h["notifications.list"] = func(*Call) (any, error) {
 		s.mu.Lock()

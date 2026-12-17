@@ -72,11 +72,17 @@ final class Services {
     }
 
     static void features(JSONArray f) {
-        if (available()) f.put("services").put("googleAccounts");
+        if (!available()) return;
+        f.put("services").put("googleAccounts");
+        Store.features(f);
     }
 
     static boolean microg() {
         return word().microg;
+    }
+
+    static boolean store() {
+        return word().store;
     }
 
     static JSONObject state(JSONObject p) throws Exception {
@@ -138,7 +144,10 @@ final class Services {
         DeviceControl.applyGcm(ctx, w.microg);
         List<String> off = new ArrayList<>();
         if (!w.microg) off.addAll(MICROG);
-        if (!w.store) off.add(STORE);
+        if (!w.store) {
+            off.add(STORE);
+            Store.off();
+        }
         disable(off, Profiles.userIds(ctx));
         if (w.microg) {
             applyUser(0);
@@ -225,9 +234,7 @@ final class Services {
     }
 
     private static PackageManager pm(int user) throws Exception {
-        if (user == 0) return ctx.getPackageManager();
-        Context c = (Context) Context.class.getMethod("createContextAsUser", UserHandle.class, int.class).invoke(ctx, Profiles.of(user), 0);
-        return c.getPackageManager();
+        return Profiles.pm(ctx, user);
     }
 
     private static PackageInfo info(String pkg, int user) throws Exception {

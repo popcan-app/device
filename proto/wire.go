@@ -57,6 +57,20 @@ const (
 	CodeBlocked           = "blocked"
 	CodeAborted           = "aborted"
 	CodeFailed            = "failed"
+	CodeCancelled         = "cancelled"
+	CodeOutdated          = "outdated"
+	CodeIntegrity         = "integrity"
+	CodeNetwork           = "network"
+	CodeRateLimited       = "rate_limited"
+	CodeUpstream          = "upstream"
+	CodeModeRequired      = "mode_required"
+	CodeAccountRequired   = "account_required"
+	CodeAccountUnknown    = "account_unknown"
+	CodeConsentRequired   = "consent_required"
+	CodeSignInRequired    = "sign_in_required"
+	CodeSignInFailed      = "sign_in_failed"
+	CodeNotSupported      = "not_supported"
+	CodeNotOwned          = "not_owned"
 )
 
 type Error struct {
