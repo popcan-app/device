@@ -139,7 +139,13 @@ final class Services {
         List<String> off = new ArrayList<>();
         if (!w.microg) off.addAll(MICROG);
         if (!w.store) off.add(STORE);
-        disable(off, Profiles.userIds(ctx));
+        for (int user : Profiles.withRemoved(ctx)) {
+            try {
+                disable(off, user);
+            } catch (Exception e) {
+                if (Profiles.withRemoved(ctx).contains(user)) throw e;
+            }
+        }
         if (w.microg) {
             applyUser(0);
             for (int u : Profiles.cloneUsers(ctx)) applyUser(u);
@@ -175,20 +181,17 @@ final class Services {
         if (!enabled(pkg, user)) throw new Server.Failure("rejected", pkg + " stays off for user " + user);
     }
 
-    private static void disable(List<String> pkgs, List<Integer> users) throws Exception {
+    private static void disable(List<String> pkgs, int user) throws Exception {
         for (String pkg : pkgs) {
-            for (int user : users) {
-                if (info(pkg, user) == null) continue;
-                if (MICROG.contains(pkg)) permission("revokeRuntimePermission", pkg, Signatures.PERMISSION, user);
-                if (!enabled(pkg, user)) continue;
-                pm(user).setApplicationEnabledSetting(pkg, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0);
-                if (enabled(pkg, user)) throw new Server.Failure("rejected", pkg + " stays on for user " + user);
-                Apps.forceStop(ctx, pkg, user);
-            }
+            if (info(pkg, user) == null) continue;
+            if (MICROG.contains(pkg)) permission("revokeRuntimePermission", pkg, Signatures.PERMISSION, user);
+            if (!enabled(pkg, user)) continue;
+            pm(user).setApplicationEnabledSetting(pkg, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0);
+            if (enabled(pkg, user)) throw new Server.Failure("rejected", pkg + " stays on for user " + user);
+            Apps.forceStop(ctx, pkg, user);
         }
     }
 
-    // A removed profile leaves the user list at once, but its processes run until Android has stopped it.
     private static void stop(List<String> pkgs) throws Exception {
         long deadline = SystemClock.uptimeMillis() + STOP_TIMEOUT_MS;
         while (true) {

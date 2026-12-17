@@ -305,8 +305,27 @@ func TestServicesOffWhileAProfileGoes(t *testing.T) {
 			t.Fatalf("profiles.remove: %v", err)
 		}
 	}
+	removed := time.Now()
 	configure(t, &no, nil)
 	isOff(t, bundled...)
+	for {
+		all := processes(t, "")
+		gone := true
+		for _, p := range all {
+			if slices.ContainsFunc(p.Packages, func(pkg string) bool { return slices.Contains(bundled, pkg) }) {
+				t.Fatalf("%v of user %d runs again after it was switched off", p.Packages, p.UID/perUser)
+			}
+			gone = gone && !slices.Contains(users, p.UID/perUser)
+		}
+		if gone {
+			break
+		}
+		if time.Since(removed) > 30*time.Second {
+			t.Fatal("the removed profiles still run after 30 seconds")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Logf("the removed profiles stopped within %v", time.Since(removed).Round(time.Millisecond))
 }
 
 func TestRestartServicesStayOff(t *testing.T) {
