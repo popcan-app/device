@@ -652,3 +652,14 @@ PackageManager keeps parsed manifests in `/data/system/package_cache` and trusts
 - **OBB for the main user only.** Expansion files live in the shared storage of one user, and the system app can only write its own. An app with OBB files is `unsupported` for profiles rather than installed broken.
 - **Store 0.1.0.** Reviews and the richer app page of the next release come with its pin. New keys of a newer store are ignored until a decoder knows them.
 - **Tests against Google apart.** `make it` blocks the uplink and checks refusals, parameters and `network`; `make network` (build tag `network`, TEST-3) installs real free apps anonymously and isn't part of any gate.
+
+## 99. Passkey origin trusted only from Popcan Chromium (2026-12-17)
+
+`CREDENTIAL_MANAGER_SET_ORIGIN` is a `normal` permission, so any installed app could set a browser `origin` and `Passkeys.origin()` returned it verbatim. That let any app create or use a passkey for an arbitrary RP origin of its choice. A browser `origin` is now honoured only when the caller is the trusted Popcan Chromium (`org.chromium.chrome` carrying the exact signing certificate pinned at image build in `build/chromium/fetch.sh`, `CHROMIUM_CERT`).
+
+- **Deny, don't silently reduce.** A caller that set an `origin` but is not the trusted Chromium is refused with `not_allowed` (a WebAuthn `NotAllowedError`), not quietly downgraded to its `android:apk-key-hash`. Only a caller that set no `origin` falls back to the apk-key-hash. So a hostile app can neither forge a web origin nor have one silently rewritten under it.
+- **One consistent decision.** `clientData()` no longer re-reads `info.getOrigin()`; it is told whether the origin was honoured, so `androidPackageName` is present exactly when the apk-key-hash branch was taken. A hostile app can't produce a clientData that disagrees with the origin the RP is asked to trust.
+- **Real signers, pinned cert.** The trust check compares the package name and the SHA-256 of the real `SigningInfo.getApkContentsSigners()` against the pin; it never trusts an app-supplied signature (`FAKE_PACKAGE_SIGNATURE`). Every current signer must be the pinned one, so an app merely named `org.chromium.chrome`, or one that adds the pin beside an extra signer, is rejected; signer rotation is handled by pinning the current signer (bumped with the Chromium pin).
+- **One trusted-Chromium check, shared.** The package-plus-cert decision lives in `TrustedChromium`, so D6 autofill `webDomain` trust reuses the same check against a fill-requesting app's real signer hashes.
+
+The behaviour (foreign origin refused, lookalike cert refused, plain app still works via apk-key-hash, real Chromium still passes) is checked for the certificate logic by the host test `TrustedChromiumTest`; the `CallingAppInfo` path and real Chromium need a booted image. 97 and 98 are left free to avoid colliding with numbers an amd64 fix on another branch may take.

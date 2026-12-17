@@ -6,6 +6,7 @@ import android.app.slice.Slice;
 import android.app.slice.SliceSpec;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.credentials.CreateCredentialException;
 import android.credentials.CreateCredentialResponse;
@@ -129,11 +130,26 @@ final class Passkeys {
         return a != null && a.server != null && a.server.hasClients();
     }
 
-    private static String origin(CallingAppInfo info) throws Exception {
-        if (info.getOrigin() != null) return info.getOrigin();
+    private static String origin(CallingAppInfo info, boolean[] honoured) throws Exception {
+        if (info.getOrigin() != null) {
+            if (!trustedChromium(info)) throw new Prompt.Answer("not_allowed");
+            honoured[0] = true;
+            return info.getOrigin();
+        }
+        honoured[0] = false;
         SigningInfo s = info.getSigningInfo();
-        byte[] cert = s.getApkContentsSigners()[0].toByteArray();
-        return "android:apk-key-hash:" + b64(MessageDigest.getInstance("SHA-256").digest(cert));
+        Signature[] now = s == null ? null : s.getApkContentsSigners();
+        if (now == null || now.length == 0) throw new Prompt.Answer("not_allowed");
+        return "android:apk-key-hash:" + b64(MessageDigest.getInstance("SHA-256").digest(now[0].toByteArray()));
+    }
+
+    private static boolean trustedChromium(CallingAppInfo info) {
+        SigningInfo s = info.getSigningInfo();
+        Signature[] now = s == null ? null : s.getApkContentsSigners();
+        if (now == null || now.length == 0) return false;
+        java.util.List<String> hashes = new java.util.ArrayList<>(now.length);
+        for (Signature sig : now) hashes.add(Export.sha256(sig));
+        return TrustedChromium.matches(info.getPackageName(), hashes);
     }
 
     public static class Provider extends CredentialProviderService {
@@ -322,10 +338,10 @@ final class Passkeys {
             }
         }
 
-        private static JSONObject clientData(String type, String challenge, CallingAppInfo info, String origin) throws Exception {
+        private static JSONObject clientData(String type, String challenge, CallingAppInfo info, String origin, boolean originHonoured) throws Exception {
             JSONObject c = new JSONObject();
             c.put("type", type).put("challenge", challenge).put("origin", origin);
-            if (info.getOrigin() == null) c.put("androidPackageName", info.getPackageName());
+            if (!originHonoured) c.put("androidPackageName", info.getPackageName());
             return c;
         }
 
@@ -346,8 +362,9 @@ final class Passkeys {
             if (data == null) throw new Answer("unknown");
             JSONObject r = new JSONObject(data.getString(REQUEST_JSON, "{}"));
             CallingAppInfo info = req.getCallingAppInfo();
-            String origin = origin(info);
-            byte[] cd = clientData("webauthn.get", r.optString("challenge"), info, origin).toString().getBytes(StandardCharsets.UTF_8);
+            boolean[] honoured = {false};
+            String origin = origin(info, honoured);
+            byte[] cd = clientData("webauthn.get", r.optString("challenge"), info, origin, honoured[0]).toString().getBytes(StandardCharsets.UTF_8);
             JSONObject ask = new JSONObject();
             ask.put("credentialId", credentialId).put("rpId", in.getStringExtra("rpId")).put("origin", origin)
                     .put("package", info.getPackageName()).put("clientDataHash", b64(hash(data, cd)))
@@ -391,10 +408,11 @@ final class Passkeys {
             Bundle data = req.getData();
             JSONObject r = new JSONObject(data.getString(REQUEST_JSON, "{}"));
             CallingAppInfo info = req.getCallingAppInfo();
-            String origin = origin(info);
+            boolean[] honoured = {false};
+            String origin = origin(info, honoured);
             JSONObject rp = r.optJSONObject("rp"), user = r.optJSONObject("user");
             if (rp == null || user == null || rp.optString("id").isEmpty()) throw new Answer("not_supported");
-            byte[] cd = clientData("webauthn.create", r.optString("challenge"), info, origin).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] cd = clientData("webauthn.create", r.optString("challenge"), info, origin, honoured[0]).toString().getBytes(StandardCharsets.UTF_8);
             JSONObject ask = new JSONObject();
             ask.put("rp", rp).put("user", user).put("origin", origin).put("package", info.getPackageName())
                     .put("clientDataHash", b64(hash(data, cd)))
