@@ -261,7 +261,7 @@ func (s *Server) SetReady() {
 }
 
 func waitsForReady(method string) bool {
-	for _, p := range []string{"apps.", "packages.", "contacts.", "calendar.", "profiles.", "accounts."} {
+	for _, p := range []string{"apps.", "packages.", "contacts.", "calendar.", "profiles.", "accounts.", "store."} {
 		if strings.HasPrefix(method, p) {
 			return true
 		}

@@ -123,6 +123,9 @@ func TestReady(t *testing.T) {
 	if _, err := c2.AppsList(ctx, proto.AppsList{}); !proto.IsCode(err, proto.CodeNotReady) {
 		t.Fatalf("err = %v", err)
 	}
+	if _, err := c2.StoreInstalls(ctx); !proto.IsCode(err, proto.CodeNotReady) {
+		t.Fatalf("store.installs before ready: %v", err)
+	}
 	if _, err := c2.DeviceState(ctx); err != nil {
 		t.Fatalf("device.state waited: %v", err)
 	}
