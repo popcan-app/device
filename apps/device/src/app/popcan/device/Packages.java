@@ -194,6 +194,7 @@ final class Packages {
             Intent r = f.get(UNINSTALL_SECONDS, TimeUnit.SECONDS);
             int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (status != PackageInstaller.STATUS_SUCCESS) throw new Server.Failure(code(status, 0), message(r));
+            PermissionPolicy.uninstalled(user, pkg);
             Network.packagesChanged();
             JSONObject out = new JSONObject().put("package", pkg).put("keptData", keep);
             return user == 0 ? out : out.put("user", user);

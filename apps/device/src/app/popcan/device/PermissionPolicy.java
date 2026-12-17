@@ -132,6 +132,16 @@ final class PermissionPolicy {
         }
     }
 
+    static synchronized void uninstalled(int user, String pkg) {
+        if (user == 0) return;
+        try {
+            JSONObject st = state(), users = st.optJSONObject("users"), apps = users == null ? null : users.optJSONObject(String.valueOf(user));
+            if (apps != null && apps.remove(pkg) != null) saveState(st);
+        } catch (Exception e) {
+            Log.w(App.TAG, "permissions: user " + user + ": " + e);
+        }
+    }
+
     private static final Map<String, Boolean> heldBefore = new HashMap<>();
 
     static synchronized List<String> atInstall(PackageInfo archive, boolean grant, int user) {

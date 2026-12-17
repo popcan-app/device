@@ -418,3 +418,43 @@ func TestProfileAppsOwnState(t *testing.T) {
 		t.Errorf("apps.access of a stopped profile: %+v %v", a, err)
 	}
 }
+
+func TestProfileUninstallForgets(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 5*time.Minute)
+	keepPolicy(t)
+	setPolicy(t, ctx, proto.PermissionPolicy{Version: "it-forget-all", Mode: proto.PolicyAll})
+	user := cloneProfile(t, "it-forget", true)
+	link := func() {
+		t.Helper()
+		if _, err := dev.ProfilesInstall(ctx, proto.ProfileInstall{Package: probePkg, User: user}); err != nil {
+			t.Fatalf("profiles.install: %v", err)
+		}
+	}
+	link()
+	if got := levels2(t, user, "camera"); got.Origin != proto.OriginPopcan {
+		t.Fatalf("camera after the policy's grant: %+v", got)
+	}
+	if _, err := dev.PackagesUninstall(ctx, proto.Uninstall{Package: probePkg, User: user}); err != nil {
+		t.Fatal(err)
+	}
+	setPolicy(t, ctx, proto.PermissionPolicy{Version: "it-forget-off", Mode: proto.PolicyOff})
+	link()
+	since := time.Now().UnixMilli()
+	if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: probePkg, User: user, Activity: probePkg + ".CameraActivity"}); err != nil {
+		t.Fatalf("apps.launch: %v", err)
+	}
+	if _, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{ID: "com.android.permissioncontroller:id/permission_allow_one_time_button"}, Action: "click", TimeoutMs: 25000}); err != nil {
+		t.Fatalf("the one-time button: %v", err)
+	}
+	if got := probeSays(t, since, "camera "+strconv.Itoa(user*perUser+probeUID)+" was answered"); got != "true" {
+		t.Fatalf("after the user's one-time yes: %q", got)
+	}
+	if got := levels2(t, user, "camera"); got.Origin == proto.OriginPopcan || got.Level != proto.PermissionAsk {
+		t.Errorf("a one-time grant by the user after a reinstall: %+v", got)
+	}
+	link()
+	if got := levels2(t, user, "camera"); got.Level != proto.PermissionAsk {
+		t.Errorf("the user's one-time grant after a pass: %+v", got)
+	}
+}
