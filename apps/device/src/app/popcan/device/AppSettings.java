@@ -13,6 +13,7 @@ import android.os.Environment;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.StatFs;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.storage.StorageManager;
 import android.webkit.WebView;
@@ -50,6 +51,7 @@ final class AppSettings {
     private static final String USE_EXACT_ALARM = "android.permission.USE_EXACT_ALARM";
     private static final String INSTALL = "android.permission.REQUEST_INSTALL_PACKAGES";
     private static final int MAX_SIZES = 1000;
+    private static final long BG_DATA_SETTLE_MS = 2000;
 
     private AppSettings() {}
 
@@ -367,6 +369,23 @@ final class AppSettings {
         return Class.forName("android.net.NetworkPolicyManager").getField("POLICY_REJECT_METERED_BACKGROUND").getInt(null);
     }
 
+    private static boolean backgroundData(Context c, int uid) throws Exception {
+        Object npm = policy(c);
+        int pol = (int) npm.getClass().getMethod("getUidPolicy", int.class).invoke(npm, uid);
+        return (pol & rejectMetered()) == 0;
+    }
+
+    private static void setBackgroundData(Context c, int uid, boolean on) throws Exception {
+        Object npm = policy(c);
+        String method = on ? "removeUidPolicy" : "addUidPolicy";
+        long deadline = SystemClock.uptimeMillis() + BG_DATA_SETTLE_MS;
+        for (;;) {
+            call(npm.getClass().getMethod(method, int.class, int.class), npm, uid, rejectMetered());
+            if (backgroundData(c, uid) == on || SystemClock.uptimeMillis() >= deadline) return;
+            SystemClock.sleep(50);
+        }
+    }
+
     private static JSONObject access(Context app, JSONObject p) throws Exception {
         int user = Profiles.named(app, p);
         return named(access(Profiles.as(app, user), Apps.installed(app, p, user)), user);
@@ -377,10 +396,8 @@ final class AppSettings {
         boolean exempt = c.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(pkg);
         int run = c.getSystemService(AppOpsManager.class).unsafeCheckOpRawNoThrow(OP_RUN_ANY, uid, pkg);
         String battery = exempt ? "unrestricted" : run == AppOpsManager.MODE_IGNORED ? "restricted" : "optimized";
-        Object npm = policy(c);
-        int pol = (int) npm.getClass().getMethod("getUidPolicy", int.class).invoke(npm, uid);
         JSONObject o = new JSONObject().put("package", pkg).put("battery", battery)
-                .put("backgroundData", (pol & rejectMetered()) == 0)
+                .put("backgroundData", backgroundData(c, uid))
                 .put("overlay", opAllowed(c, OP_OVERLAY, OVERLAY, uid, pkg))
                 .put("installUnknown", opAllowed(c, OP_INSTALL, INSTALL, uid, pkg));
         boolean links = true;
@@ -489,10 +506,7 @@ final class AppSettings {
         if (full != null && !requests(c, pkg, PermissionPolicy.FULL_SCREEN)) throw new Server.Failure("rejected", pkg + " doesn't request USE_FULL_SCREEN_INTENT");
         if (files != null && !requests(c, pkg, ALL_FILES)) throw new Server.Failure("rejected", pkg + " doesn't request MANAGE_EXTERNAL_STORAGE");
         if (install != null && !requests(c, pkg, INSTALL)) throw new Server.Failure("rejected", pkg + " doesn't request REQUEST_INSTALL_PACKAGES");
-        if (data != null) {
-            Object npm = policy(c);
-            call(npm.getClass().getMethod(data ? "removeUidPolicy" : "addUidPolicy", int.class, int.class), npm, uid, rejectMetered());
-        }
+        if (data != null) setBackgroundData(c, uid, data);
         if (overlay != null) setOp(c, OP_OVERLAY, uid, pkg, overlay ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
         if (install != null) setOp(c, OP_INSTALL, uid, pkg, install ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
         if (links != null) {
