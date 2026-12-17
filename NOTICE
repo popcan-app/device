@@ -61,8 +61,12 @@ In the image built from it:
   released APKs unchanged. GmsCore contains libraries under other licences,
   among them VTM (org.microg:vtm, https://github.com/microg/vtm), LGPL-3.0;
   the JTS Topology Suite (com.vividsolutions:jts), LGPL-2.1 or later; OpenCV,
-  Conscrypt, OkHttp, Wire, Volley, ZXing and Jackson, Apache-2.0; Cronet and
-  Protocol Buffers, BSD-3-Clause.
+  Conscrypt, OkHttp, Wire, Volley, ZXing and Jackson, Apache-2.0; Cronet
+  (LICENSES/cronet-BSD-3-Clause.txt) and Protocol Buffers
+  (LICENSES/protobuf-BSD-3-Clause.txt), BSD-3-Clause; the YuNet face detection
+  model (LICENSES/yunet-MIT.txt) and the address formats of OpenCage
+  (LICENSES/address-formatting-MIT.txt), MIT; the Public Suffix List
+  (https://publicsuffix.org/list/), MPL-2.0 (LICENSES/MPL-2.0.txt).
 - With NDK_TRANSLATION=on (amd64, off by default), libndk_translation and
   berberis from the Android emulator's Google APIs system image, distributed
   under the Android Software Development Kit License Agreement.

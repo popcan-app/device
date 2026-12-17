@@ -141,3 +141,24 @@ func TestEveryArgumentReachesTheDockerfile(t *testing.T) {
 		}
 	}
 }
+
+func TestNoticeNamesEveryLicenceText(t *testing.T) {
+	notice, err := os.ReadFile("../../NOTICE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range regexp.MustCompile(`LICENSES/[\w.-]+\.txt`).FindAllString(string(notice), -1) {
+		if _, err := os.Stat("../../" + name); err != nil {
+			t.Errorf("NOTICE names a missing text: %v", err)
+		}
+	}
+	files, err := os.ReadDir("../../LICENSES")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if !strings.Contains(string(notice), "LICENSES/"+f.Name()) {
+			t.Errorf("NOTICE does not name LICENSES/%s", f.Name())
+		}
+	}
+}
