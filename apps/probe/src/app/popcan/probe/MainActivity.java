@@ -90,6 +90,8 @@ public class MainActivity extends Activity {
         String auth = getIntent().getStringExtra("auth");
         if (auth != null) authenticate();
         if (getIntent().hasExtra("notify")) notifyDemo();
+        String web = getIntent().getStringExtra("web");
+        if (web != null) startActivity(new android.content.Intent(this, WebActivity.class).setData(android.net.Uri.parse(web)));
         String signatures = getIntent().getStringExtra("signatures");
         if (signatures != null) signatures(signatures.isEmpty() ? getPackageName() : signatures);
         String write = getIntent().getStringExtra("write");

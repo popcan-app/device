@@ -5,6 +5,7 @@ package it
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -461,41 +462,54 @@ func TestLogs(t *testing.T) {
 func TestScreenshotAfterIdle(t *testing.T) {
 	phase(t, "")
 	const step = 6 * time.Second
-	ctx := ctxFor(t, 3*time.Minute)
-	d, err := dev.DisplayCreate(ctx, proto.DisplayCreate{Width: 720, Height: 1280, DPI: 280})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = dev.DisplayRemove(ctxFor(t, 30*time.Second), proto.DisplayRef{ID: d.ID}) })
-	steps := fmt.Sprintf("data:text/html,<script>setInterval(()=>{document.documentElement.style.background=`rgb(${Math.floor(Date.now()/%d)%%25256},0,0)`},100)</script>", step.Milliseconds())
-	if _, err := dev.BrowserOpen(ctx, proto.BrowserOpen{Display: d.ID, URL: steps}); err != nil {
-		t.Fatalf("browser.open: %v", err)
-	}
-	behind := func() int64 {
-		now := time.Now().UnixMilli() / step.Milliseconds()
-		r, err := dev.DisplayScreenshot(ctx, proto.Screenshot{ID: d.ID})
-		if err != nil {
-			t.Fatalf("display.screenshot: %v", err)
-		}
-		img, err := png.Decode(bytes.NewReader(r.PNG))
-		if err != nil {
-			t.Fatal(err)
-		}
-		red, green, _, _ := img.At(360, 900).RGBA()
-		if green != 0 {
-			return 256
-		}
-		return (now - int64(red>>8)) & 255
-	}
-	for end := time.Now().Add(pageTimeout); behind() > 1; time.Sleep(time.Second) {
-		if time.Now().After(end) {
-			t.Fatal("the page never showed")
-		}
-	}
-	for range 4 {
-		time.Sleep(time.Until(time.Now().Truncate(step).Add(step + 2*time.Second)))
-		if n := behind(); n != 0 {
-			t.Errorf("the screenshot shows the page %d changes ago, 2 s after the last change", n)
-		}
+	page := fmt.Sprintf("data:text/html,<script>setInterval(()=>{document.documentElement.style.background=`rgb(${Math.floor(Date.now()/%d)%%25256},0,0)`},100)</script>", step.Milliseconds())
+	for name, open := range map[string]func(ctx context.Context, display int) error{
+		"browser": func(ctx context.Context, display int) error {
+			_, err := dev.BrowserOpen(ctx, proto.BrowserOpen{Display: display, URL: page})
+			return err
+		},
+		"webview": func(ctx context.Context, display int) error {
+			probe(t, display, url.Values{"web": {page}})
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := ctxFor(t, 3*time.Minute)
+			d, err := dev.DisplayCreate(ctx, proto.DisplayCreate{Width: 720, Height: 1280, DPI: 280})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = dev.DisplayRemove(ctxFor(t, 30*time.Second), proto.DisplayRef{ID: d.ID}) })
+			if err := open(ctx, d.ID); err != nil {
+				t.Fatal(err)
+			}
+			behind := func() int64 {
+				now := time.Now().UnixMilli() / step.Milliseconds()
+				r, err := dev.DisplayScreenshot(ctx, proto.Screenshot{ID: d.ID})
+				if err != nil {
+					t.Fatalf("display.screenshot: %v", err)
+				}
+				img, err := png.Decode(bytes.NewReader(r.PNG))
+				if err != nil {
+					t.Fatal(err)
+				}
+				red, green, _, _ := img.At(360, 900).RGBA()
+				if green != 0 {
+					return 256
+				}
+				return (now - int64(red>>8)) & 255
+			}
+			for end := time.Now().Add(pageTimeout); behind() > 1; time.Sleep(time.Second) {
+				if time.Now().After(end) {
+					t.Fatal("the page never showed")
+				}
+			}
+			for range 4 {
+				time.Sleep(time.Until(time.Now().Truncate(step).Add(step + 2*time.Second)))
+				if n := behind(); n != 0 {
+					t.Errorf("the screenshot shows the page %d changes ago, 2 s after the last change", n)
+				}
+			}
+		})
 	}
 }
