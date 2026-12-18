@@ -1,8 +1,9 @@
 #!/bin/sh
-# Downloads the Chromium and WebView APKs of popcan-app/browser release $V for
-# TARGETARCH into /out and checks the checksum, package, signer and native
-# libraries: chromium-<v>-<arch>.apk and webview-<v>-<arch>.apk.
+# Downloads the Chromium and WebView APKs of Chromium $V from popcan-app/browser
+# release $TAG for TARGETARCH into /out and checks the checksum, package, signer
+# and native libraries: chromium-<v>-<arch>.apk and webview-<v>-<arch>.apk.
 set -eu
+TAG=$CHROMIUM_RELEASE
 V=$CHROMIUM_VERSION
 REPO=${CHROMIUM_REPO:-popcan-app/browser}
 case "$TARGETARCH" in
@@ -15,7 +16,7 @@ mkdir -p /out
 for spec in "chromium org.chromium.chrome $cs" "webview com.android.webview $ws"; do
   set -- $spec
   f=/out/$1.apk
-  curl -fsSLo "$f" "https://github.com/$REPO/releases/download/$V/$1-$V-$arch.apk"
+  curl -fsSLo "$f" "https://github.com/$REPO/releases/download/$TAG/$1-$V-$arch.apk"
   echo "$3  $f" | sha256sum -c -
   [ "$(aapt2 dump packagename "$f")" = "$2" ]
   apksigner verify --print-certs "$f" | grep -q "SHA-256 digest: $cert"

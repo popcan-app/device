@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,7 @@ func TestVersionsFile(t *testing.T) {
 	for _, a := range args {
 		got[a[0]] = a[1]
 	}
-	if got["SYSTEM_IMAGE_ZIP_ARM64"] != "arm64-v8a-"+p.SystemImage.Release+".zip" || got["CHROMIUM_VERSION"] == "" {
+	if got["SYSTEM_IMAGE_ZIP_ARM64"] != "arm64-v8a-"+p.SystemImage.Release+".zip" || got["CHROMIUM_VERSION"] == "" || got["CHROMIUM_RELEASE"] != p.Chromium.Release {
 		t.Fatalf("args: %v", got)
 	}
 }
@@ -52,6 +53,18 @@ func TestRejects(t *testing.T) {
 		"bad version": func(s string) string {
 			return strings.Replace(s, "version: "+parsed.Chromium.Version, "version: 159 0", 1)
 		},
+		"missing release": func(s string) string {
+			return strings.Replace(s, "  release: "+parsed.Chromium.Release+"\n", "", 1)
+		},
+		"legacy release differs from version": func(s string) string {
+			return strings.Replace(s, "  release: "+parsed.Chromium.Release+"\n", "  release: 160.0.8195.1\n", 1)
+		},
+		"chromium version with a v": func(s string) string {
+			return strings.Replace(s, "version: "+parsed.Chromium.Version, "version: v"+parsed.Chromium.Version, 1)
+		},
+		"chromium version with three parts": func(s string) string {
+			return strings.Replace(s, "version: "+parsed.Chromium.Version, "version: 160.0.8195", 1)
+		},
 		"short services certificate": func(s string) string {
 			return strings.Replace(s, parsed.Services.Cert, parsed.Services.Cert[:40], 1)
 		},
@@ -73,6 +86,50 @@ func TestRejects(t *testing.T) {
 			}
 			if err == nil {
 				t.Fatal("accepted")
+			}
+		})
+	}
+}
+
+func TestChromiumRelease(t *testing.T) {
+	good, err := os.ReadFile("../../versions/16.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := parse(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for release, ok := range map[string]bool{
+		"160.0.8195.35":  true,
+		"v1.0.0":         true,
+		"v0.0.0":         true,
+		"v12.34.567":     true,
+		"":               false,
+		"1.0.0":          false,
+		"v1.0":           false,
+		"v1.0.0.0":       false,
+		"v01.0.0":        false,
+		"V1.0.0":         false,
+		"v1.0.0-rc.1":    false,
+		"160.0.8195":     false,
+		"160.0.8195.35a": false,
+		"v1.0.0/../x":    false,
+		"latest":         false,
+		"'v1.0.0'":       false,
+	} {
+		t.Run(release, func(t *testing.T) {
+			text := strings.Replace(string(good), "release: "+parsed.Chromium.Release+"\n", "release: \""+release+"\"\n", 1)
+			p, err := parse([]byte(text))
+			if err != nil {
+				t.Fatal(err)
+			}
+			args, err := p.args()
+			if (err == nil) != ok {
+				t.Fatalf("release %q: err %v", release, err)
+			}
+			if ok && !slices.Contains(args, [2]string{"CHROMIUM_RELEASE", release}) {
+				t.Fatalf("release %q not printed: %v", release, args)
 			}
 		})
 	}

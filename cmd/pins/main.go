@@ -25,6 +25,7 @@ type pins struct {
 		SHA256  perArch `yaml:"sha256"`
 	} `yaml:"system-image"`
 	Chromium struct {
+		Release       string  `yaml:"release"`
 		Version       string  `yaml:"version"`
 		SHA256        perArch `yaml:"sha256"`
 		WebViewSHA256 perArch `yaml:"webview-sha256"`
@@ -50,10 +51,12 @@ type pins struct {
 }
 
 var (
-	sha256Re  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	commitRe  = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	versionRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]*$`)
-	imageRe   = regexp.MustCompile(`^[a-z0-9.-]+(/[a-z0-9._-]+)+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$`)
+	sha256Re   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	commitRe   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	versionRe  = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]*$`)
+	chromiumRe = regexp.MustCompile(`^[0-9]+(\.[0-9]+){3}$`)
+	releaseRe  = regexp.MustCompile(`^(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)|[0-9]+(\.[0-9]+){3})$`)
+	imageRe    = regexp.MustCompile(`^[a-z0-9.-]+(/[a-z0-9._-]+)+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$`)
 )
 
 func parse(data []byte) (*pins, error) {
@@ -77,6 +80,7 @@ func (p *pins) args() ([][2]string, error) {
 		{"SYSTEM_IMAGE_SHA256", sys.SHA256.AMD64},
 		{"SYSTEM_IMAGE_ZIP_ARM64", "arm64-v8a-" + sys.Release + ".zip"},
 		{"SYSTEM_IMAGE_SHA256_ARM64", sys.SHA256.ARM64},
+		{"CHROMIUM_RELEASE", p.Chromium.Release},
 		{"CHROMIUM_VERSION", p.Chromium.Version},
 		{"CHROMIUM_SHA256_AMD64", p.Chromium.SHA256.AMD64},
 		{"CHROMIUM_SHA256_ARM64", p.Chromium.SHA256.ARM64},
@@ -103,7 +107,8 @@ func (p *pins) args() ([][2]string, error) {
 		{"system-image.release", sys.Release, versionRe},
 		{"system-image.sha256.amd64", sys.SHA256.AMD64, sha256Re},
 		{"system-image.sha256.arm64", sys.SHA256.ARM64, sha256Re},
-		{"chromium.version", p.Chromium.Version, versionRe},
+		{"chromium.release", p.Chromium.Release, releaseRe},
+		{"chromium.version", p.Chromium.Version, chromiumRe},
 		{"chromium.sha256.amd64", p.Chromium.SHA256.AMD64, sha256Re},
 		{"chromium.sha256.arm64", p.Chromium.SHA256.ARM64, sha256Re},
 		{"chromium.webview-sha256.amd64", p.Chromium.WebViewSHA256.AMD64, sha256Re},
@@ -128,6 +133,9 @@ func (p *pins) args() ([][2]string, error) {
 		if !c.re.MatchString(c.value) {
 			errs = append(errs, fmt.Errorf("%s: %q does not match %s", c.field, c.value, c.re))
 		}
+	}
+	if chromiumRe.MatchString(p.Chromium.Release) && p.Chromium.Release != p.Chromium.Version {
+		errs = append(errs, fmt.Errorf("chromium.release: legacy tag %q differs from chromium.version %q", p.Chromium.Release, p.Chromium.Version))
 	}
 	return out, errors.Join(errs...)
 }

@@ -14,6 +14,7 @@ system-image:
 
 # Chromium and its WebView from github.com/popcan-app/browser.
 chromium:
+  release: 160.0.8195.35
   version: 160.0.8195.35
   sha256:
     amd64: 6c48d3858ae27e691dcd10771bdc905ea99b4ba63478b9a7b8d3cbaaef5621bd

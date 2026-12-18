@@ -9,6 +9,11 @@ if [[ -z $tag ]]; then
   tag=$(gh release view --repo "$repo" --json tagName -q .tagName)
 fi
 [[ -n $tag ]] || { echo "no release found in $repo" >&2; exit 1; }
+[[ $tag =~ ^(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)|[0-9]+(\.[0-9]+){3})$ ]] || { echo "unexpected release tag: '$tag'" >&2; exit 1; }
+
+versions=$(gh release view "$tag" --repo "$repo" --json assets -q '.assets[].name' | sed -nE 's/^chromium-([0-9]+(\.[0-9]+){3})-x86_64\.apk$/\1/p' | sort -u)
+[[ $versions =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { echo "release $tag does not carry exactly one chromium-<version>-x86_64.apk: '$versions'" >&2; exit 1; }
+v=$versions
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -22,33 +27,36 @@ sha_of() {
   awk -v n="$name" '$2 == n { print $1 }' "$f"
 }
 
-cr_amd64=$(sha_of "$tmp/SHA256SUMS-x86_64.txt" "chromium-$tag-x86_64.apk")
-wv_amd64=$(sha_of "$tmp/SHA256SUMS-x86_64.txt" "webview-$tag-x86_64.apk")
-cr_arm64=$(sha_of "$tmp/SHA256SUMS-arm64.txt" "chromium-$tag-arm64.apk")
-wv_arm64=$(sha_of "$tmp/SHA256SUMS-arm64.txt" "webview-$tag-arm64.apk")
+cr_amd64=$(sha_of "$tmp/SHA256SUMS-x86_64.txt" "chromium-$v-x86_64.apk")
+wv_amd64=$(sha_of "$tmp/SHA256SUMS-x86_64.txt" "webview-$v-x86_64.apk")
+cr_arm64=$(sha_of "$tmp/SHA256SUMS-arm64.txt" "chromium-$v-arm64.apk")
+wv_arm64=$(sha_of "$tmp/SHA256SUMS-arm64.txt" "webview-$v-arm64.apk")
 
 for h in "$cr_amd64" "$wv_amd64" "$cr_arm64" "$wv_arm64"; do
   [[ $h =~ ^[0-9a-f]{64}$ ]] || { echo "invalid sha256 in release $tag: '$h'" >&2; exit 1; }
 done
 
-gh release download "$tag" --repo "$repo" --pattern "chromium-$tag-arm64.apk" --dir "$tmp"
-cert=$(apksigner verify --print-certs "$tmp/chromium-$tag-arm64.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+gh release download "$tag" --repo "$repo" --pattern "chromium-$v-arm64.apk" --dir "$tmp"
+cert=$(apksigner verify --print-certs "$tmp/chromium-$v-arm64.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
 [[ $cert =~ ^[0-9a-f]{64}$ ]] || { echo "failed to read signer cert sha256" >&2; exit 1; }
 
-python3 - "$root" "$repo" "$tag" "$cr_amd64" "$cr_arm64" "$wv_amd64" "$wv_arm64" "$cert" <<'PY'
+python3 - "$root" "$repo" "$tag" "$v" "$cr_amd64" "$cr_arm64" "$wv_amd64" "$wv_arm64" "$cert" <<'PY'
 import re, sys
 from pathlib import Path
 
-root, repo, tag, ca, cr, wa, wr, cert = sys.argv[1:9]
+root, repo, tag, version, ca, cr, wa, wr, cert = sys.argv[1:10]
 root = Path(root)
 
 v = (root / "versions/16.yaml").read_text()
 v = re.sub(r"(?m)^# Chromium and its WebView from .*\n", f"# Chromium and its WebView from github.com/{repo}.\n", v)
-v = re.sub(
-    r"(?s)chromium:\n  version: .*?\n  sha256:\n    amd64: [0-9a-f]+\n    arm64: [0-9a-f]+\n  webview-sha256:\n    amd64: [0-9a-f]+\n    arm64: [0-9a-f]+\n",
-    f"chromium:\n  version: {tag}\n  sha256:\n    amd64: {ca}\n    arm64: {cr}\n  webview-sha256:\n    amd64: {wa}\n    arm64: {wr}\n",
+v, n = re.subn(
+    r"(?s)chromium:\n(?:  release: .*?\n)?  version: .*?\n  sha256:\n    amd64: [0-9a-f]+\n    arm64: [0-9a-f]+\n  webview-sha256:\n    amd64: [0-9a-f]+\n    arm64: [0-9a-f]+\n",
+    f"chromium:\n  release: {tag}\n  version: {version}\n  sha256:\n    amd64: {ca}\n    arm64: {cr}\n  webview-sha256:\n    amd64: {wa}\n    arm64: {wr}\n",
     v,
+    count=1,
 )
+if n != 1:
+    sys.exit("versions/16.yaml: chromium block not found")
 (root / "versions/16.yaml").write_text(v)
 
 f = (root / "build/chromium/fetch.sh").read_text()
@@ -69,4 +77,4 @@ a = re.sub(r"[A-Za-z0-9_.-]+/chromium-builds", repo, a)
 (root / "AGENTS.md").write_text(a)
 PY
 
-echo "bumped $repo to $tag (cert $cert)"
+echo "bumped $repo to release $tag, Chromium $v (cert $cert)"
