@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -54,6 +55,12 @@ func (s *seen) has(who, part string) bool {
 		}
 	}
 	return false
+}
+
+func (s *seen) all() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return fmt.Sprint(s.names)
 }
 
 func qname(q []byte) (string, int) {
@@ -350,11 +357,11 @@ func TestNetDNS(t *testing.T) {
 		t.Fatalf("browser.open: %v", err)
 	}
 	deadline := time.Now().Add(40 * time.Second)
-	for !s.has("b-tcp", answerB.String()) && time.Now().Before(deadline) {
+	for !(s.has("b", page) && s.has("b-tcp", answerB.String())) && time.Now().Before(deadline) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	if !s.has("b", page) || !s.has("b-tcp", answerB.String()) {
-		t.Errorf("Chromium on route b: lookup at b %t, connection to b's answer %t", s.has("b", page), s.has("b-tcp", answerB.String()))
+		t.Errorf("Chromium on route b: lookup at b %t, connection to b's answer %t, all seen %v", s.has("b", page), s.has("b-tcp", answerB.String()), s.all())
 	}
 	for _, n := range []string{routed, page} {
 		if up.saw(n) {

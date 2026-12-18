@@ -29,6 +29,9 @@ const (
 	StageInstalled   = "installed"
 	StageFailed      = "failed"
 
+	ReviewsHelpful = "helpful"
+	ReviewsNewest  = "newest"
+
 	MaxStoreDetails = 50
 	MaxStoreUpdates = 500
 	MaxStoreSigners = 16
@@ -95,6 +98,83 @@ type StoreApp struct {
 	Description string         `json:"description,omitempty"`
 	Changes     string         `json:"changes,omitempty"`
 	Screenshots []string       `json:"screenshots,omitempty"`
+
+	Downloads      string           `json:"downloads,omitempty"`
+	DownloadCount  *int64           `json:"downloadCount,omitempty"`
+	Ads            *bool            `json:"ads,omitempty"`
+	InAppPurchases string           `json:"inAppPurchases,omitempty"`
+	AgeRating      *StoreAgeRating  `json:"ageRating,omitempty"`
+	Stars          []int64          `json:"stars,omitempty"`
+	Contact        *StoreContact    `json:"contact,omitempty"`
+	PrivacyPolicy  string           `json:"privacyPolicy,omitempty"`
+	Permissions    []string         `json:"permissions,omitempty"`
+	DataSafety     *StoreDataSafety `json:"dataSafety,omitempty"`
+}
+
+type StoreAgeRating struct {
+	Title       string `json:"title,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+type StoreContact struct {
+	Email   string `json:"email,omitempty"`
+	Website string `json:"website,omitempty"`
+	Address string `json:"address,omitempty"`
+	Phone   string `json:"phone,omitempty"`
+}
+
+type StoreDataSafety struct {
+	Shared          *StoreData      `json:"shared,omitempty"`
+	Collected       *StoreData      `json:"collected,omitempty"`
+	Security        []StorePractice `json:"security,omitempty"`
+	AccountDeletion string          `json:"accountDeletion,omitempty"`
+	DataDeletion    string          `json:"dataDeletion,omitempty"`
+}
+
+type StoreData struct {
+	Title       string          `json:"title,omitempty"`
+	Description string          `json:"description,omitempty"`
+	Items       []StoreDataItem `json:"items"`
+}
+
+type StoreDataItem struct {
+	Category string `json:"category,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Purpose  string `json:"purpose,omitempty"`
+	Optional bool   `json:"optional"`
+}
+
+type StorePractice struct {
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+type StoreReviews struct {
+	Package string `json:"package"`
+	Sort    string `json:"sort,omitempty"`
+	Page    string `json:"page,omitempty"`
+}
+
+type StoreReview struct {
+	Stars   int         `json:"stars"`
+	Author  string      `json:"author,omitempty"`
+	Time    int64       `json:"time,omitempty"`
+	Text    string      `json:"text,omitempty"`
+	Version string      `json:"version,omitempty"`
+	Helpful int64       `json:"helpful,omitempty"`
+	Reply   *StoreReply `json:"reply,omitempty"`
+}
+
+type StoreReply struct {
+	Text string `json:"text"`
+	Time int64  `json:"time,omitempty"`
+}
+
+type StoreReviewed struct {
+	Package string        `json:"package"`
+	Reviews []StoreReview `json:"reviews"`
+	Next    string        `json:"next,omitempty"`
 }
 
 type StoreFound struct {
@@ -210,6 +290,10 @@ func (a API) StoreSearch(ctx context.Context, p StoreSearch) (StoreFound, error)
 
 func (a API) StoreDetails(ctx context.Context, p StorePackages) (StoreDetails, error) {
 	return callWait[StoreDetails](ctx, a, "store.details", p, storeWaitMs)
+}
+
+func (a API) StoreReviews(ctx context.Context, p StoreReviews) (StoreReviewed, error) {
+	return callWait[StoreReviewed](ctx, a, "store.reviews", p, storeWaitMs)
 }
 
 func (a API) StoreUpdates(ctx context.Context, p StorePackages) (StoreUpdates, error) {

@@ -36,12 +36,56 @@ func (s *Server) policy() proto.PermissionPolicy {
 	if p.Access == nil {
 		p.Access = map[string]proto.AccessChoice{}
 	}
+	if p.Users != nil {
+		p.Users = map[int]proto.UserChoices{}
+		for user, c := range s.st.Policy.Users {
+			u := proto.UserChoices{Apps: map[string]map[string]string{}, Access: map[string]proto.AccessChoice{}}
+			for pkg, m := range c.Apps {
+				u.Apps[pkg] = maps.Clone(m)
+			}
+			maps.Copy(u.Access, c.Access)
+			p.Users[user] = u
+		}
+	}
 	return p
+}
+
+func (s *Server) choicesOf(p *proto.PermissionPolicy, user int) proto.UserChoices {
+	if user == 0 {
+		return proto.UserChoices{Apps: p.Apps, Access: p.Access}
+	}
+	if p.Users == nil {
+		p.Users = map[int]proto.UserChoices{}
+	}
+	if _, ok := p.Users[user]; !ok {
+		p.Users[user] = proto.UserChoices{Apps: map[string]map[string]string{}, Access: map[string]proto.AccessChoice{}}
+	}
+	return p.Users[user]
+}
+
+func (s *Server) user(n int) int {
+	if !s.st.Hello.Has(proto.FeatureAppUsers) {
+		return 0
+	}
+	return n
+}
+
+func (s *Server) forgetUser(user int) {
+	s.st.Permissions = slices.DeleteFunc(s.st.Permissions, func(p proto.AppPermissions) bool { return p.User == user })
+	s.st.Access = slices.DeleteFunc(s.st.Access, func(a proto.AppAccess) bool { return a.User == user })
+	if s.st.Policy != nil {
+		delete(s.st.Policy.Users, user)
+	}
 }
 
 var batteryModes = []string{proto.BatteryUnrestricted, proto.BatteryOptimized, proto.BatteryRestricted}
 
 func validPolicy(p proto.PermissionPolicy) bool {
+	for user, c := range p.Users {
+		if user < 1 || user > 999 || !validChoices(c.Apps, c.Access) {
+			return false
+		}
+	}
 	if p.Mode != proto.PolicyAll && p.Mode != proto.PolicyOff || len(p.Version) > 256 {
 		return false
 	}
@@ -55,14 +99,18 @@ func validPolicy(p proto.PermissionPolicy) bool {
 			return false
 		}
 	}
-	for _, m := range p.Apps {
+	return validChoices(p.Apps, p.Access)
+}
+
+func validChoices(apps map[string]map[string]string, access map[string]proto.AccessChoice) bool {
+	for _, m := range apps {
 		for g, lv := range m {
 			if !slices.Contains(proto.PermissionGroups, g) || !slices.Contains(permissionLevels, lv) {
 				return false
 			}
 		}
 	}
-	for _, a := range p.Access {
+	for _, a := range access {
 		if a.Battery != "" && !slices.Contains(batteryModes, a.Battery) {
 			return false
 		}
@@ -70,12 +118,13 @@ func validPolicy(p proto.PermissionPolicy) bool {
 	return true
 }
 
-func (s *Server) chooseAccess(pkg string, set proto.AppAccessSet) {
+func (s *Server) chooseAccess(user int, pkg string, set proto.AppAccessSet) {
 	if set.ExactAlarm == nil && set.Hibernation == nil && set.FullScreen == nil && set.AllFiles == nil && set.Battery == "" {
 		return
 	}
 	p := s.policy()
-	a := p.Access[pkg]
+	c := s.choicesOf(&p, user)
+	a := c.Access[pkg]
 	for _, x := range []struct{ dst, v **bool }{{&a.ExactAlarm, &set.ExactAlarm}, {&a.Hibernation, &set.Hibernation}, {&a.FullScreen, &set.FullScreen}, {&a.AllFiles, &set.AllFiles}} {
 		if *x.v != nil {
 			v := **x.v
@@ -85,34 +134,40 @@ func (s *Server) chooseAccess(pkg string, set proto.AppAccessSet) {
 	if set.Battery != "" {
 		a.Battery = set.Battery
 	}
-	p.Access[pkg] = a
+	c.Access[pkg] = a
 	s.st.Policy = &p
 }
 
-func (s *Server) choose(pkg, group, level string) {
+func (s *Server) choose(user int, pkg, group, level string) {
 	p := s.policy()
+	c := s.choicesOf(&p, user)
 	if level == "" {
-		delete(p.Apps[pkg], group)
-		if len(p.Apps[pkg]) == 0 {
-			delete(p.Apps, pkg)
+		delete(c.Apps[pkg], group)
+		if len(c.Apps[pkg]) == 0 {
+			delete(c.Apps, pkg)
 		}
 	} else {
-		if p.Apps[pkg] == nil {
-			p.Apps[pkg] = map[string]string{}
+		if c.Apps[pkg] == nil {
+			c.Apps[pkg] = map[string]string{}
 		}
-		p.Apps[pkg][group] = level
+		c.Apps[pkg][group] = level
+	}
+	if user != 0 && len(c.Apps) == 0 && len(c.Access) == 0 {
+		delete(p.Users, user)
 	}
 	s.st.Policy = &p
 }
 
-func (s *Server) installed(pkg string) (int, bool) {
-	i := slices.IndexFunc(s.st.Packages, func(x proto.InstalledPackage) bool { return x.Package == pkg })
+func (s *Server) installed(pkg string, user int) (int, bool) {
+	i := slices.IndexFunc(s.st.Packages, func(x proto.InstalledPackage) bool {
+		return x.Package == pkg && slices.Contains(packageUsers(x), user)
+	})
 	return i, i >= 0
 }
 
-func (s *Server) permissionsOf(pkg string) proto.AppPermissions {
+func (s *Server) permissionsOf(pkg string, user int) proto.AppPermissions {
 	for _, p := range s.st.Permissions {
-		if p.Package == pkg {
+		if p.Package == pkg && p.User == user {
 			out := p
 			out.Permissions = slices.Clone(p.Permissions)
 			if out.NotRequested == nil {
@@ -121,12 +176,12 @@ func (s *Server) permissionsOf(pkg string) proto.AppPermissions {
 			return out
 		}
 	}
-	return proto.AppPermissions{Package: pkg, Permissions: []proto.PermissionLevel{}, NotRequested: slices.Clone(proto.PermissionGroups)}
+	return proto.AppPermissions{Package: pkg, User: user, Permissions: []proto.PermissionLevel{}, NotRequested: slices.Clone(proto.PermissionGroups)}
 }
 
-func (s *Server) accessOf(pkg string) proto.AppAccess {
+func (s *Server) accessOf(pkg string, user int) proto.AppAccess {
 	for _, a := range s.st.Access {
-		if a.Package == pkg {
+		if a.Package == pkg && a.User == user {
 			out := a
 			for _, l := range []*[]string{&out.VerifiedDomains, &out.Domains, &out.SelectedDomains, &out.TakenDomains} {
 				*l = slices.Clone(*l)
@@ -138,15 +193,15 @@ func (s *Server) accessOf(pkg string) proto.AppAccess {
 			return out
 		}
 	}
-	return proto.AppAccess{Package: pkg, Battery: proto.BatteryOptimized, BackgroundData: true, OpenLinks: true, VerifiedDomains: []string{}, Domains: []string{}, SelectedDomains: []string{}, TakenDomains: []string{}}
+	return proto.AppAccess{Package: pkg, User: user, Battery: proto.BatteryOptimized, BackgroundData: true, OpenLinks: true, VerifiedDomains: []string{}, Domains: []string{}, SelectedDomains: []string{}, TakenDomains: []string{}}
 }
 
 func linksAll(a proto.AppAccess) bool {
 	return a.OpenLinks && len(a.Domains) > 0 && len(a.VerifiedDomains)+len(a.SelectedDomains)+len(a.TakenDomains) == len(a.Domains)
 }
 
-func (s *Server) exportOf(pkg string) (proto.PackageExport, []APK, bool) {
-	i, ok := s.installed(pkg)
+func (s *Server) exportOf(pkg string, user int) (proto.PackageExport, []APK, bool) {
+	i, ok := s.installed(pkg, user)
 	apks := s.st.APKs[pkg]
 	if !ok || len(apks) == 0 {
 		return proto.PackageExport{}, nil, false
@@ -173,10 +228,11 @@ func (s *Server) manage() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if _, ok := s.installed(p.Package); !ok {
+		p.User = s.user(p.User)
+		if _, ok := s.installed(p.Package, p.User); !ok {
 			return nil, notFound()
 		}
-		return s.permissionsOf(p.Package), nil
+		return s.permissionsOf(p.Package, p.User), nil
 	}
 	h["apps.permissions.set"] = func(c *Call) (any, error) {
 		var p proto.AppPermissionSet
@@ -188,13 +244,14 @@ func (s *Server) manage() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if _, ok := s.installed(p.Package); !ok {
+		p.User = s.user(p.User)
+		if _, ok := s.installed(p.Package, p.User); !ok {
 			return nil, notFound()
 		}
 		if p.Package == proto.SystemApp {
 			return nil, &proto.Error{Code: proto.CodeRejected}
 		}
-		cur := s.permissionsOf(p.Package)
+		cur := s.permissionsOf(p.Package, p.User)
 		i := slices.IndexFunc(cur.Permissions, func(l proto.PermissionLevel) bool { return l.Group == p.Group })
 		if i < 0 {
 			return nil, notFound()
@@ -202,7 +259,7 @@ func (s *Server) manage() {
 		l := &cur.Permissions[i]
 		if p.Level == proto.PermissionDefault {
 			l.Origin = proto.OriginPopcan
-			s.choose(p.Package, p.Group, "")
+			s.choose(p.User, p.Package, p.Group, "")
 		} else if len(l.Levels) > 0 && !slices.Contains(l.Levels, p.Level) {
 			return nil, bad()
 		}
@@ -212,19 +269,20 @@ func (s *Server) manage() {
 		if p.Level != proto.PermissionDefault {
 			l.Level = p.Level
 			l.Origin = proto.OriginOwner
-			s.choose(p.Package, p.Group, p.Level)
+			s.choose(p.User, p.Package, p.Group, p.Level)
 		}
-		j := slices.IndexFunc(s.st.Permissions, func(x proto.AppPermissions) bool { return x.Package == p.Package })
+		j := slices.IndexFunc(s.st.Permissions, func(x proto.AppPermissions) bool { return x.Package == p.Package && x.User == p.User })
 		if j < 0 {
 			s.st.Permissions = append(s.st.Permissions, cur)
 		} else {
 			s.st.Permissions[j] = cur
 		}
-		return s.permissionsOf(p.Package), nil
+		return s.permissionsOf(p.Package, p.User), nil
 	}
 	h["apps.enabled.set"] = func(c *Call) (any, error) {
 		var p struct {
 			Package string `json:"package"`
+			User    int    `json:"user"`
 			Enabled *bool  `json:"enabled"`
 		}
 		if err := c.Decode(&p); err != nil {
@@ -235,15 +293,24 @@ func (s *Server) manage() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		i, ok := s.installed(p.Package)
+		p.User = s.user(p.User)
+		i, ok := s.installed(p.Package, p.User)
 		if !ok {
 			return nil, notFound()
 		}
 		if !*p.Enabled && (p.Package == proto.SystemApp || slices.Contains(s.st.Core, p.Package)) {
 			return nil, &proto.Error{Code: proto.CodeRejected}
 		}
-		s.st.Packages[i].Enabled = *p.Enabled
-		return proto.AppEnabled{Package: p.Package, Enabled: *p.Enabled}, nil
+		x := &s.st.Packages[i]
+		if p.User == packageUsers(*x)[0] {
+			x.Enabled = *p.Enabled
+		}
+		x.DisabledUsers = slices.DeleteFunc(slices.Clone(x.DisabledUsers), func(u int) bool { return u == p.User })
+		if !*p.Enabled {
+			x.DisabledUsers = append(x.DisabledUsers, p.User)
+			slices.Sort(x.DisabledUsers)
+		}
+		return proto.AppEnabled{Package: p.Package, User: p.User, Enabled: *p.Enabled}, nil
 	}
 	h["apps.sizes"] = func(c *Call) (any, error) {
 		var p proto.AppsSizes
@@ -252,13 +319,14 @@ func (s *Server) manage() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		p.User = s.user(p.User)
 		out := []proto.AppSize{}
 		for _, z := range s.st.Sizes {
-			if _, ok := s.installed(z.Package); ok && (p.Packages == nil || slices.Contains(p.Packages, z.Package)) {
+			if _, ok := s.installed(z.Package, p.User); ok && (p.Packages == nil || slices.Contains(p.Packages, z.Package)) {
 				out = append(out, z)
 			}
 		}
-		return proto.AppSizes{Sizes: out}, nil
+		return proto.AppSizes{Sizes: out, User: p.User}, nil
 	}
 	h["apps.access"] = func(c *Call) (any, error) {
 		var p proto.PackageRef
@@ -267,10 +335,11 @@ func (s *Server) manage() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if _, ok := s.installed(p.Package); !ok {
+		p.User = s.user(p.User)
+		if _, ok := s.installed(p.Package, p.User); !ok {
 			return nil, notFound()
 		}
-		return s.accessOf(p.Package), nil
+		return s.accessOf(p.Package, p.User), nil
 	}
 	h["apps.access.set"] = func(c *Call) (any, error) {
 		var p proto.AppAccessSet
@@ -282,10 +351,14 @@ func (s *Server) manage() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if _, ok := s.installed(p.Package); !ok {
+		p.User = s.user(p.User)
+		if _, ok := s.installed(p.Package, p.User); !ok {
 			return nil, notFound()
 		}
-		a := s.accessOf(p.Package)
+		a := s.accessOf(p.Package, p.User)
+		if p.User != 0 && p.Battery != "" && (p.Battery == proto.BatteryUnrestricted) != (a.Battery == proto.BatteryUnrestricted) {
+			return nil, &proto.Error{Code: proto.CodeRejected}
+		}
 		if p.Package == proto.SystemApp || (p.Overlay != nil && !a.OverlayRequested) || (p.InstallUnknown != nil && !a.InstallUnknownRequested) ||
 			(p.ExactAlarm != nil && !a.ExactAlarmRequested) || (p.FullScreen != nil && !a.FullScreenRequested) || (p.AllFiles != nil && !a.AllFilesRequested) ||
 			(p.Links != nil && *p.Links && len(a.Domains) == 0) {
@@ -319,8 +392,8 @@ func (s *Server) manage() {
 			}
 		}
 		a.Links = linksAll(a)
-		s.chooseAccess(p.Package, p)
-		j := slices.IndexFunc(s.st.Access, func(x proto.AppAccess) bool { return x.Package == p.Package })
+		s.chooseAccess(p.User, p.Package, p)
+		j := slices.IndexFunc(s.st.Access, func(x proto.AppAccess) bool { return x.Package == p.Package && x.User == p.User })
 		if j < 0 {
 			s.st.Access = append(s.st.Access, a)
 		} else {
@@ -358,6 +431,14 @@ func (s *Server) manage() {
 		if p.Access == nil {
 			p.Access = s.policy().Access
 		}
+		if p.Users == nil || !s.st.Hello.Has(proto.FeatureAppUsers) {
+			p.Users = s.policy().Users
+		}
+		for user := range p.Users {
+			if !slices.ContainsFunc(s.st.Profiles, func(pr proto.Profile) bool { return pr.User == user }) {
+				delete(p.Users, user)
+			}
+		}
 		p.LastPass = nil
 		s.st.Policy = &p
 		return s.policy(), nil
@@ -369,7 +450,7 @@ func (s *Server) manage() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		e, _, ok := s.exportOf(p.Package)
+		e, _, ok := s.exportOf(p.Package, s.user(p.User))
 		if !ok {
 			return nil, notFound()
 		}
@@ -405,13 +486,14 @@ func (s *Server) manage() {
 func (s *Server) serveExport(nc net.Conn, line []byte) {
 	var h struct {
 		Package string `json:"package"`
+		User    int    `json:"user"`
 	}
 	if json.Unmarshal(line, &h) != nil || h.Package == "" {
 		refuse(nc, proto.CodeBadParams)
 		return
 	}
 	s.mu.Lock()
-	e, apks, ok := s.exportOf(h.Package)
+	e, apks, ok := s.exportOf(h.Package, s.user(h.User))
 	s.mu.Unlock()
 	if !ok {
 		refuse(nc, proto.CodeNotFound)

@@ -32,7 +32,7 @@ var Methods = []string{
 	"signatures.state", "signatures.set", "signatures.grant", "signatures.revoke",
 	"services.state", "services.configure",
 	"accounts.google.list", "accounts.google.add", "accounts.google.remove",
-	"store.auth.status", "store.auth.select", "store.search", "store.details", "store.updates", "store.install", "store.cancel", "store.installs",
+	"store.auth.status", "store.auth.select", "store.search", "store.details", "store.reviews", "store.updates", "store.install", "store.cancel", "store.installs",
 	"clipboard.get", "clipboard.set", "clipboard.clear",
 	"files.list", "files.stat", "files.mkdir", "files.move", "files.delete",
 	"logs.read",

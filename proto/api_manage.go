@@ -49,23 +49,27 @@ type PermissionLevel struct {
 
 type AppPermissions struct {
 	Package      string            `json:"package"`
+	User         int               `json:"user,omitempty"`
 	Permissions  []PermissionLevel `json:"permissions"`
 	NotRequested []string          `json:"notRequested"`
 }
 
 type AppPermissionSet struct {
 	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
 	Group   string `json:"group"`
 	Level   string `json:"level"`
 }
 
 type AppEnabled struct {
 	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
 	Enabled bool   `json:"enabled"`
 }
 
 type AppsSizes struct {
 	Packages []string `json:"packages,omitempty"`
+	User     int      `json:"user,omitempty"`
 }
 
 type AppSize struct {
@@ -77,10 +81,12 @@ type AppSize struct {
 
 type AppSizes struct {
 	Sizes []AppSize `json:"sizes"`
+	User  int       `json:"user,omitempty"`
 }
 
 type AppAccess struct {
 	Package                 string   `json:"package"`
+	User                    int      `json:"user,omitempty"`
 	Battery                 string   `json:"battery"`
 	BackgroundData          bool     `json:"backgroundData"`
 	Overlay                 bool     `json:"overlay"`
@@ -104,6 +110,7 @@ type AppAccess struct {
 
 type AppAccessSet struct {
 	Package        string `json:"package"`
+	User           int    `json:"user,omitempty"`
 	Battery        string `json:"battery,omitempty"`
 	BackgroundData *bool  `json:"backgroundData,omitempty"`
 	Overlay        *bool  `json:"overlay,omitempty"`
@@ -123,7 +130,13 @@ type PermissionPolicy struct {
 	Exclude  []string                     `json:"exclude"`
 	Apps     map[string]map[string]string `json:"apps"`
 	Access   map[string]AccessChoice      `json:"access"`
+	Users    map[int]UserChoices          `json:"users"`
 	LastPass *PolicyPass                  `json:"lastPass,omitempty"`
+}
+
+type UserChoices struct {
+	Apps   map[string]map[string]string `json:"apps"`
+	Access map[string]AccessChoice      `json:"access"`
 }
 
 type AccessChoice struct {
@@ -152,6 +165,7 @@ type PermissionSkip struct {
 
 type PermissionsReconciled struct {
 	Package string             `json:"package"`
+	User    int                `json:"user,omitempty"`
 	Granted []string           `json:"granted"`
 	Special []string           `json:"special"`
 	Applied []PermissionChoice `json:"applied"`
@@ -265,7 +279,8 @@ func ExportPackage(ctx context.Context, d Dialer, p PackageRef) (*PackageExportS
 	s, err := openSide(ctx, d, SocketPackages, struct {
 		Op      string `json:"op"`
 		Package string `json:"package"`
-	}{"export", p.Package}, &e.Header)
+		User    int    `json:"user,omitempty"`
+	}{"export", p.Package, p.User}, &e.Header)
 	if err != nil {
 		return nil, err
 	}

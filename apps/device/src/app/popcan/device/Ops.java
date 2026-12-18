@@ -61,6 +61,8 @@ final class Ops {
                 return Store::search;
             case "store.details":
                 return Store::details;
+            case "store.reviews":
+                return Store::reviews;
             case "store.updates":
                 return Store::updates;
             case "store.install":

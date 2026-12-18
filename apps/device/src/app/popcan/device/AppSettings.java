@@ -13,6 +13,7 @@ import android.os.Environment;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.StatFs;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.storage.StorageManager;
 import android.webkit.WebView;
@@ -50,19 +51,21 @@ final class AppSettings {
     private static final String USE_EXACT_ALARM = "android.permission.USE_EXACT_ALARM";
     private static final String INSTALL = "android.permission.REQUEST_INSTALL_PACKAGES";
     private static final int MAX_SIZES = 1000;
+    private static final long BG_DATA_SETTLE_MS = 8000;
+    private static final long BG_DATA_STABLE_MS = 1500;
 
     private AppSettings() {}
 
     static void features(JSONArray f) {
         f.put("appPermissions").put("appEnabled").put("appSizes").put("appAccess").put("packageExport").put("packageSigners")
-                .put("imeSuppress").put("deviceStorage").put("appColors").put("linkSelection");
+                .put("imeSuppress").put("deviceStorage").put("appColors").put("linkSelection").put("appUsers").put("appFrozen");
         PermissionPolicy.features(f);
     }
 
     static Server.Handler handler(App app, String method) {
         switch (method) {
             case "apps.permissions":
-                return p -> permissions(app, Apps.installed(app, p));
+                return p -> permissions(app, p);
             case "apps.permissions.set":
                 return p -> setPermission(app, p);
             case "apps.enabled.set":
@@ -70,11 +73,11 @@ final class AppSettings {
             case "apps.sizes":
                 return p -> sizes(app, p);
             case "apps.access":
-                return p -> access(app, Apps.installed(app, p));
+                return p -> access(app, p);
             case "apps.access.set":
                 return p -> setAccess(app, p);
             case "packages.export":
-                return p -> Export.describe(app, Limits.id(p, "package"));
+                return p -> Export.describe(app, p);
             case "ime.suppress":
                 return Ime::suppress;
             case "device.storage":
@@ -112,10 +115,18 @@ final class AppSettings {
         }
     }
 
+    private static List<String> asked(Context c, String pkg) throws Server.Failure {
+        try {
+            PackageInfo pi = c.getPackageManager().getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS));
+            return pi.requestedPermissions == null ? List.of() : Arrays.asList(pi.requestedPermissions);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new Server.Failure("not_found", pkg + " is not installed");
+        }
+    }
+
     private static List<Group> requested(Context c, String pkg, List<String> missing) throws Exception {
         PackageManager pm = c.getPackageManager();
-        PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS));
-        Set<String> asked = new HashSet<>(pi.requestedPermissions == null ? List.of() : Arrays.asList(pi.requestedPermissions));
+        Set<String> asked = new HashSet<>(asked(c, pkg));
         List<Group> out = new ArrayList<>();
         for (String[] g : GROUPS) {
             Group group = new Group(g[0]);
@@ -130,62 +141,73 @@ final class AppSettings {
         return out;
     }
 
-    private static int flagsOf(PackageManager pm, String perm, String pkg) throws Exception {
+    private static int flagsOf(PackageManager pm, int user, String perm, String pkg) throws Exception {
         Method m = PackageManager.class.getMethod("getPermissionFlags", String.class, String.class, UserHandle.class);
-        return (int) call(m, pm, perm, pkg, Process.myUserHandle());
+        return (int) call(m, pm, perm, pkg, Profiles.of(user));
     }
 
     private static List<String> levels(Group g) {
         return Levels.choices(g.name, g.background != null);
     }
 
-    private static JSONObject level(Context c, String pkg, Group g) throws Exception {
+    private static JSONObject level(Context c, int user, String pkg, Group g) throws Exception {
         PackageManager pm = c.getPackageManager();
         int fixedMask = flag("FLAG_PERMISSION_POLICY_FIXED") | flag("FLAG_PERMISSION_SYSTEM_FIXED");
         int oneTimeFlag = flag("FLAG_PERMISSION_ONE_TIME");
         int userFixedFlag = flag("FLAG_PERMISSION_USER_FIXED");
         boolean granted = false, oneTime = false, userFixed = false, fixed = false;
         for (String perm : g.foreground) {
-            int f = flagsOf(pm, perm, pkg);
+            int f = flagsOf(pm, user, perm, pkg);
             if (pm.checkPermission(perm, pkg) == PackageManager.PERMISSION_GRANTED) granted = true;
             oneTime |= (f & oneTimeFlag) != 0;
             userFixed |= (f & userFixedFlag) != 0;
             fixed |= (f & fixedMask) != 0;
         }
         boolean background = g.background != null && pm.checkPermission(g.background, pkg) == PackageManager.PERMISSION_GRANTED;
-        if (g.background != null) fixed |= (flagsOf(pm, g.background, pkg) & fixedMask) != 0;
+        if (g.background != null) fixed |= (flagsOf(pm, user, g.background, pkg) & fixedMask) != 0;
         String level = Levels.level(g.name, g.background != null, granted, background, oneTime, userFixed);
         JSONObject o = new JSONObject().put("group", g.name).put("level", level).put("levels", new JSONArray(levels(g)));
         if (fixed) o.put("fixed", true);
         List<String> all = new ArrayList<>(g.foreground);
         if (g.background != null) all.add(g.background);
-        String origin = PermissionPolicy.origin(pkg, g.name, all, granted || background);
+        String origin = PermissionPolicy.origin(user, pkg, g.name, all, granted || background);
         if (origin != null) o.put("origin", origin);
-        if (PermissionPolicy.refused(pkg, g.name, all)) o.put("refused", true);
+        if (PermissionPolicy.refused(user, pkg, g.name, all)) o.put("refused", true);
         return o;
     }
 
-    static JSONObject permissions(Context c, String pkg) throws Exception {
-        List<String> missing = new ArrayList<>();
-        JSONArray out = new JSONArray();
-        for (Group g : requested(c, pkg, missing)) out.put(level(c, pkg, g));
-        return new JSONObject().put("package", pkg).put("permissions", out).put("notRequested", new JSONArray(missing));
+    private static JSONObject named(JSONObject out, int user) throws Exception {
+        return user == 0 ? out : out.put("user", user);
     }
 
-    static JSONObject setPermission(Context c, JSONObject p) throws Exception {
-        String pkg = target(c, p);
+    private static JSONObject permissions(Context app, JSONObject p) throws Exception {
+        int user = Profiles.named(app, p);
+        return permissions(Profiles.as(app, user), user, Apps.installed(app, p, user));
+    }
+
+    private static JSONObject permissions(Context c, int user, String pkg) throws Exception {
+        List<String> missing = new ArrayList<>();
+        JSONArray out = new JSONArray();
+        for (Group g : requested(c, pkg, missing)) out.put(level(c, user, pkg, g));
+        return named(new JSONObject().put("package", pkg).put("permissions", out).put("notRequested", new JSONArray(missing)), user);
+    }
+
+    private static JSONObject setPermission(Context app, JSONObject p) throws Exception {
+        int user = Profiles.named(app, p);
+        Context c = Profiles.as(app, user);
+        String pkg = target(app, p);
         String name = Limits.id(p, "group");
         String lv = Limits.id(p, "level");
         if (!LEVELS.contains(lv) && !lv.equals(DEFAULT)) throw new Server.Failure("bad_params", "level must be allow, use, ask, deny or default");
         if (!Grants.known(name)) throw new Server.Failure("bad_params", "unknown group " + name);
         if (lv.equals(DEFAULT)) {
             if (group(c, pkg, name) == null) throw new Server.Failure("not_found", pkg + " doesn't request " + name);
-            PermissionPolicy.forget(pkg, name);
-            return permissions(c, pkg);
+            PermissionPolicy.forget(user, pkg, name);
+            return permissions(c, user, pkg);
         }
-        apply(c, pkg, name, lv);
-        PermissionPolicy.choose(pkg, name, lv);
-        return permissions(c, pkg);
+        apply(c, user, pkg, name, lv);
+        PermissionPolicy.choose(user, pkg, name, lv);
+        return permissions(c, user, pkg);
     }
 
     private static Group group(Context c, String pkg, String name) throws Exception {
@@ -193,18 +215,18 @@ final class AppSettings {
         return null;
     }
 
-    static String currentLevel(Context c, String pkg, String name) throws Exception {
+    static String currentLevel(Context c, int user, String pkg, String name) throws Exception {
         Group g = group(c, pkg, name);
-        return g == null ? null : level(c, pkg, g).getString("level");
+        return g == null ? null : level(c, user, pkg, g).getString("level");
     }
 
-    static void apply(Context c, String pkg, String name, String lv) throws Exception {
+    static void apply(Context c, int userId, String pkg, String name, String lv) throws Exception {
         Group g = group(c, pkg, name);
         if (g == null) throw new Server.Failure("not_found", pkg + " doesn't request " + name);
         if (!levels(g).contains(lv)) throw new Server.Failure("bad_params", name + " has no level " + lv + " for " + pkg);
-        if (level(c, pkg, g).optBoolean("fixed")) throw new Server.Failure("rejected", name + " is fixed by policy or the system");
+        if (level(c, userId, pkg, g).optBoolean("fixed")) throw new Server.Failure("rejected", name + " is fixed by policy or the system");
         PackageManager pm = c.getPackageManager();
-        UserHandle user = Process.myUserHandle();
+        UserHandle user = Profiles.of(userId);
         Method grant = PackageManager.class.getMethod("grantRuntimePermission", String.class, String.class, UserHandle.class);
         Method revoke = PackageManager.class.getMethod("revokeRuntimePermission", String.class, String.class, UserHandle.class);
         Method update = PackageManager.class.getMethod("updatePermissionFlags", String.class, String.class, int.class, int.class, UserHandle.class);
@@ -227,7 +249,7 @@ final class AppSettings {
                 if (pm.checkPermission(perm, pkg) == PackageManager.PERMISSION_GRANTED) call(revoke, pm, pkg, perm, user);
             }
         }
-        String now = level(c, pkg, g).getString("level");
+        String now = level(c, userId, pkg, g).getString("level");
         if (!now.equals(lv)) throw new Server.Failure("rejected", name + " of " + pkg + " stays " + now);
     }
 
@@ -242,8 +264,10 @@ final class AppSettings {
         }
     }
 
-    static JSONObject setEnabled(Context c, JSONObject p) throws Exception {
-        String pkg = target(c, p);
+    private static JSONObject setEnabled(Context app, JSONObject p) throws Exception {
+        int user = Profiles.named(app, p);
+        Context c = Profiles.as(app, user);
+        String pkg = target(app, p);
         Object v = p.opt("enabled");
         if (!(v instanceof Boolean)) throw new Server.Failure("bad_params", "enabled must be true or false");
         boolean on = (Boolean) v;
@@ -255,7 +279,7 @@ final class AppSettings {
         }
         pm.setApplicationEnabledSetting(pkg, on ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT : PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER, 0);
         if (on && !enabled(pm, pkg)) pm.setApplicationEnabledSetting(pkg, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, 0);
-        return new JSONObject().put("package", pkg).put("enabled", enabled(pm, pkg));
+        return named(new JSONObject().put("package", pkg).put("enabled", enabled(pm, pkg)), user);
     }
 
     static boolean enabled(PackageManager pm, String pkg) {
@@ -278,12 +302,13 @@ final class AppSettings {
         if (web != null && pkg.equals(web.packageName)) return "the WebView provider";
         ApplicationInfo ai = c.getPackageManager().getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS));
         if ((ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0) return "a persistent app";
-        if (ai.uid < Process.FIRST_APPLICATION_UID) return "a system uid";
+        if (ai.uid % 100000 < Process.FIRST_APPLICATION_UID) return "a system uid";
         return null;
     }
 
-    static JSONObject sizes(Context c, JSONObject p) throws Exception {
-        PackageManager pm = c.getPackageManager();
+    private static JSONObject sizes(Context c, JSONObject p) throws Exception {
+        int user = Profiles.named(c, p);
+        PackageManager pm = Profiles.pm(c, user);
         List<String> pkgs = new ArrayList<>();
         if (p.has("packages")) {
             JSONArray a = Limits.items(p, "packages");
@@ -298,19 +323,20 @@ final class AppSettings {
             if (pkgs.size() > MAX_SIZES) pkgs = pkgs.subList(0, MAX_SIZES);
         }
         StorageStatsManager ssm = c.getSystemService(StorageStatsManager.class);
-        UserHandle user = Process.myUserHandle();
+        UserHandle handle = Profiles.of(user);
         JSONArray out = new JSONArray();
         for (String pkg : pkgs) {
             StorageStats s;
             try {
-                s = ssm.queryStatsForPackage(StorageManager.UUID_DEFAULT, pkg, user);
+                if (user != 0) Apps.packageUid(c, pkg, user);
+                s = ssm.queryStatsForPackage(StorageManager.UUID_DEFAULT, pkg, handle);
             } catch (PackageManager.NameNotFoundException | SecurityException e) {
                 continue;
             }
             out.put(new JSONObject().put("package", pkg).put("app", s.getAppBytes())
                     .put("data", Math.max(0, s.getDataBytes() - s.getCacheBytes())).put("cache", s.getCacheBytes()));
         }
-        return new JSONObject().put("sizes", out);
+        return named(new JSONObject().put("sizes", out), user);
     }
 
     private static int uid(Context c, String pkg) throws Server.Failure {
@@ -321,9 +347,8 @@ final class AppSettings {
         }
     }
 
-    private static boolean requests(Context c, String pkg, String perm) throws Exception {
-        PackageInfo pi = c.getPackageManager().getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS));
-        return pi.requestedPermissions != null && Arrays.asList(pi.requestedPermissions).contains(perm);
+    private static boolean requests(Context c, String pkg, String perm) throws Server.Failure {
+        return asked(c, pkg).contains(perm);
     }
 
     private static boolean opAllowed(Context c, String op, String perm, int uid, String pkg) {
@@ -345,15 +370,43 @@ final class AppSettings {
         return Class.forName("android.net.NetworkPolicyManager").getField("POLICY_REJECT_METERED_BACKGROUND").getInt(null);
     }
 
-    static JSONObject access(Context c, String pkg) throws Exception {
+    private static boolean backgroundData(Context c, int uid) throws Exception {
+        Object npm = policy(c);
+        int pol = (int) npm.getClass().getMethod("getUidPolicy", int.class).invoke(npm, uid);
+        return (pol & rejectMetered()) == 0;
+    }
+
+    private static void setBackgroundData(Context c, int uid, boolean on) throws Exception {
+        Object npm = policy(c);
+        String method = on ? "removeUidPolicy" : "addUidPolicy";
+        long deadline = SystemClock.uptimeMillis() + BG_DATA_SETTLE_MS;
+        for (;;) {
+            call(npm.getClass().getMethod(method, int.class, int.class), npm, uid, rejectMetered());
+            long stableUntil = SystemClock.uptimeMillis() + BG_DATA_STABLE_MS;
+            boolean drifted = false;
+            while (SystemClock.uptimeMillis() < stableUntil) {
+                SystemClock.sleep(50);
+                if (backgroundData(c, uid) != on) {
+                    drifted = true;
+                    break;
+                }
+            }
+            if (!drifted || SystemClock.uptimeMillis() >= deadline) return;
+        }
+    }
+
+    private static JSONObject access(Context app, JSONObject p) throws Exception {
+        int user = Profiles.named(app, p);
+        return named(access(Profiles.as(app, user), Apps.installed(app, p, user)), user);
+    }
+
+    private static JSONObject access(Context c, String pkg) throws Exception {
         int uid = uid(c, pkg);
         boolean exempt = c.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(pkg);
         int run = c.getSystemService(AppOpsManager.class).unsafeCheckOpRawNoThrow(OP_RUN_ANY, uid, pkg);
         String battery = exempt ? "unrestricted" : run == AppOpsManager.MODE_IGNORED ? "restricted" : "optimized";
-        Object npm = policy(c);
-        int pol = (int) npm.getClass().getMethod("getUidPolicy", int.class).invoke(npm, uid);
         JSONObject o = new JSONObject().put("package", pkg).put("battery", battery)
-                .put("backgroundData", (pol & rejectMetered()) == 0)
+                .put("backgroundData", backgroundData(c, uid))
                 .put("overlay", opAllowed(c, OP_OVERLAY, OVERLAY, uid, pkg))
                 .put("installUnknown", opAllowed(c, OP_INSTALL, INSTALL, uid, pkg));
         boolean links = true;
@@ -437,8 +490,10 @@ final class AppSettings {
         return c.getPackageManager().getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0)).targetSdkVersion;
     }
 
-    static JSONObject setAccess(Context c, JSONObject p) throws Exception {
-        String pkg = target(c, p);
+    private static JSONObject setAccess(Context app, JSONObject p) throws Exception {
+        int user = Profiles.named(app, p);
+        Context c = Profiles.as(app, user);
+        String pkg = target(app, p);
         int uid = uid(c, pkg);
         String battery = null;
         if (p.has("battery")) {
@@ -447,6 +502,7 @@ final class AppSettings {
                 throw new Server.Failure("bad_params", "battery must be unrestricted, optimized or restricted");
             }
         }
+        if (battery != null && user != 0) ownBattery(c, pkg, battery);
         Boolean data = bool(p, "backgroundData"), overlay = bool(p, "overlay"), install = bool(p, "installUnknown"), links = bool(p, "openLinks");
         Boolean exact = bool(p, "exactAlarm"), hibernation = bool(p, "hibernation"), full = bool(p, "fullScreen"), files = bool(p, "allFiles");
         Boolean select = bool(p, "links");
@@ -459,10 +515,7 @@ final class AppSettings {
         if (full != null && !requests(c, pkg, PermissionPolicy.FULL_SCREEN)) throw new Server.Failure("rejected", pkg + " doesn't request USE_FULL_SCREEN_INTENT");
         if (files != null && !requests(c, pkg, ALL_FILES)) throw new Server.Failure("rejected", pkg + " doesn't request MANAGE_EXTERNAL_STORAGE");
         if (install != null && !requests(c, pkg, INSTALL)) throw new Server.Failure("rejected", pkg + " doesn't request REQUEST_INSTALL_PACKAGES");
-        if (data != null) {
-            Object npm = policy(c);
-            call(npm.getClass().getMethod(data ? "removeUidPolicy" : "addUidPolicy", int.class, int.class), npm, uid, rejectMetered());
-        }
+        if (data != null) setBackgroundData(c, uid, data);
         if (overlay != null) setOp(c, OP_OVERLAY, uid, pkg, overlay ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
         if (install != null) setOp(c, OP_INSTALL, uid, pkg, install ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
         if (links != null) {
@@ -476,18 +529,25 @@ final class AppSettings {
         if (full != null) chosen.put("fullScreen", full.toString());
         if (files != null) chosen.put("allFiles", files.toString());
         if (battery != null) chosen.put("battery", battery);
-        for (Map.Entry<String, String> e : chosen.entrySet()) applyAccess(c, pkg, e.getKey(), e.getValue());
+        for (Map.Entry<String, String> e : chosen.entrySet()) applyAccess(c, user, pkg, e.getKey(), e.getValue());
         JSONObject now = access(c, pkg);
         boolean stays = battery != null && !battery.equals(now.getString("battery"));
         if (stays) chosen.remove("battery");
-        if (!chosen.isEmpty()) PermissionPolicy.chooseAccess(pkg, chosen);
+        if (!chosen.isEmpty()) PermissionPolicy.chooseAccess(user, pkg, chosen);
         if (stays) {
             throw new Server.Failure("rejected", pkg + " stays " + now.getString("battery") + ": the system keeps it on its allowlist");
         }
         if (!refused.isEmpty()) {
             throw new Server.Failure("rejected", pkg + " can't open " + String.join(", ", refused) + ": another app verified them");
         }
-        return now;
+        return named(now, user);
+    }
+
+    private static void ownBattery(Context c, String pkg, String value) throws Server.Failure {
+        boolean exempt = c.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(pkg);
+        if (exempt == value.equals("unrestricted")) return;
+        throw new Server.Failure("rejected", "Android keeps unrestricted battery use for every user of an app at once: "
+                + (exempt ? "take it from the main user's " : "give it to the main user's ") + pkg);
     }
 
     static boolean accessRequested(Context c, String pkg, String name) throws Exception {
@@ -525,11 +585,16 @@ final class AppSettings {
         return mode == (on ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED);
     }
 
-    static void applyAccess(Context c, String pkg, String name, String value) throws Exception {
+    static void applyAccess(Context c, int user, String pkg, String name, String value) throws Exception {
         int uid = uid(c, pkg);
         boolean on = value.equals("true");
         switch (name) {
             case "battery":
+                if (user != 0) {
+                    ownBattery(c, pkg, value);
+                    if (!value.equals("unrestricted")) setOp(c, OP_RUN_ANY, uid, pkg, value.equals("restricted") ? AppOpsManager.MODE_IGNORED : AppOpsManager.MODE_ALLOWED);
+                    return;
+                }
                 Class<?> pem = Class.forName("android.os.PowerExemptionManager");
                 Object m = c.getSystemService(pem);
                 try {

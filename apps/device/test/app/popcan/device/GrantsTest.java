@@ -40,6 +40,41 @@ public final class GrantsTest {
         return out;
     }
 
+    private static void users() {
+        Grants.Policy p = new Grants.Policy();
+        p.choose(0, "a.b", "camera", "deny");
+        check("a profile of a server that knows no users: no automatic grant of what the main user chose", p.excluded(10, "a.b"), Map.of("camera", "deny"));
+        check("but no choice of its own", p.choices(10, "a.b"), Map.of());
+        p.choose(10, "a.b", "contacts", "allow");
+        p.chooseAccess(10, "a.b", Map.of("exactAlarm", "true"));
+        check("the main user keeps their choice", p.choices(0, "a.b"), Map.of("camera", "deny"));
+        check("the profile has its own", p.choices(10, "a.b"), Map.of("contacts", "allow"));
+        check("nothing of the main user in it", p.excluded(10, "a.b"), Map.of("contacts", "allow"));
+        check("nothing in another profile", p.excluded(11, "a.b"), Map.of());
+        check("access of the main user", p.access(0, "a.b"), Map.of());
+        check("access of the profile", p.access(10, "a.b"), Map.of("exactAlarm", "true"));
+        check("access of another profile", p.access(11, "a.b"), Map.of());
+        check("the install policy keeps the users", Grants.Policy.unconfigured().forInstall().separate, false);
+
+        Grants.Policy old = new Grants.Policy();
+        old.keep(p, false, false, true);
+        check("a policy without users keeps the profiles' choices", old.choices(10, "a.b"), Map.of("contacts", "allow"));
+        check("and they stay separate", old.excluded(11, "a.b"), Map.of());
+        check("its apps replace the main user's", old.choices(0, "a.b"), Map.of());
+        Grants.Policy now = new Grants.Policy();
+        now.separate = true;
+        now.keep(p, true, true, false);
+        check("a policy with users replaces them", now.choices(10, "a.b"), Map.of());
+        check("and keeps the main user's", now.choices(0, "a.b"), Map.of("camera", "deny"));
+
+        check("forget what nobody chose", p.forget(11, "a.b", "contacts"), false);
+        check("the main user's choice is not the profile's to forget", p.forget(10, "a.b", "camera"), false);
+        check("forget", p.forget(10, "a.b", "contacts"), true);
+        check("access stays", p.access(10, "a.b"), Map.of("exactAlarm", "true"));
+        check("the main user's stays", p.choices(0, "a.b"), Map.of("camera", "deny"));
+        check("forget the main user's", p.forget(0, "a.b", "camera") && p.choices.isEmpty(), true);
+    }
+
     public static void main(String[] args) {
         Grants.Policy all = new Grants.Policy();
         Grants.Policy off = new Grants.Policy();
@@ -104,6 +139,7 @@ public final class GrantsTest {
         check("battery not requested", Grants.battery(all, false, false, true, false, false), false);
         check("battery done once", Grants.battery(all, false, true, true, false, true), false);
         check("battery already exempt", Grants.battery(all, false, true, true, true, false), false);
+        users();
         if (failures > 0) {
             System.out.println(failures + " failures");
             System.exit(1);

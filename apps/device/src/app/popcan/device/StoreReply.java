@@ -18,6 +18,11 @@ final class StoreReply {
     private static final int MAX_ACCOUNT = 254;
     private static final int MAX_LINKS = 16;
     private static final int MAX_URL = 2048;
+    static final int MAX_REVIEWS = 20;
+    static final int MAX_LINK = 1024;
+    private static final int MAX_PERMISSIONS = 200;
+    private static final int MAX_DATA_ITEMS = 64;
+    private static final int MAX_METHODS = 64;
 
     static final Set<String> MODES = Set.of("none", "anonymous", "microg", "manual");
     private static final Set<String> SIGN_IN = Set.of("idle", "open", "exchanging", "done", "failed");
@@ -96,11 +101,49 @@ final class StoreReply {
     static Map<String, Object> search(Map<String, Object> in) throws StoreJson.Bad {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("apps", apps(in, null, false));
+        next(in, out);
+        return out;
+    }
+
+    private static void next(Map<String, Object> in, Map<String, Object> out) throws StoreJson.Bad {
         Object next = in.get("next");
-        if (next != null) {
-            if (!(next instanceof String) || ((String) next).isEmpty() || ((String) next).length() > MAX_PAGE) throw new StoreJson.Bad("next");
-            out.put("next", next);
+        if (next == null) return;
+        if (!(next instanceof String) || ((String) next).isEmpty() || ((String) next).length() > MAX_PAGE) throw new StoreJson.Bad("next");
+        out.put("next", next);
+    }
+
+    static Set<String> methods(Map<String, Object> in) throws StoreJson.Bad {
+        Set<String> out = new HashSet<>();
+        for (Object m : optional(in.get("methods"), MAX_METHODS)) {
+            if (!(m instanceof String) || ((String) m).length() > 64) throw new StoreJson.Bad("a method");
+            out.add((String) m);
         }
+        return out;
+    }
+
+    static Map<String, Object> reviews(Map<String, Object> in) throws StoreJson.Bad {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<Object> reviews = new ArrayList<>();
+        for (Object o : list(in.get("reviews"), MAX_REVIEWS)) {
+            Map<String, Object> from = map(o), r = new LinkedHashMap<>();
+            long stars = count(from.get("stars"));
+            if (stars < 1 || stars > 5) throw new StoreJson.Bad("a review's stars");
+            r.put("stars", stars);
+            some(from, r, "author", 120);
+            number(from, r, "time");
+            lines(from, r, "text", 2000);
+            some(from, r, "version", 120);
+            number(from, r, "helpful");
+            if (from.get("reply") != null) {
+                Map<String, Object> reply = map(from.get("reply")), answer = new LinkedHashMap<>();
+                lines(reply, answer, "text", 2000);
+                number(reply, answer, "time");
+                if (answer.containsKey("text")) r.put("reply", answer);
+            }
+            reviews.add(r);
+        }
+        out.put("reviews", reviews);
+        next(in, out);
         return out;
     }
 
@@ -145,6 +188,8 @@ final class StoreReply {
         out.put("updated", line(in.get("updated"), 120));
         out.put("category", line(in.get("category"), 120));
         out.put("summary", line(in.get("summary"), 500));
+        some(in, out, "downloads", 32);
+        number(in, out, "downloadCount");
         if (!details) return out;
         List<Object> certs = new ArrayList<>();
         for (Object c : optional(in.get("certSha256"), MAX_LINKS)) certs.add(hex(c, 64));
@@ -164,6 +209,77 @@ final class StoreReply {
             for (Object s : list(in.get("screenshots"), MAX_LINKS)) if (!image(s).isEmpty()) shots.add(image(s));
             out.put("screenshots", shots);
         }
+        page(in, out);
+        return out;
+    }
+
+    private static void page(Map<String, Object> in, Map<String, Object> out) throws StoreJson.Bad {
+        if (in.get("ads") != null) out.put("ads", bool(in.get("ads")));
+        some(in, out, "inAppPurchases", 120);
+        if (in.get("ageRating") != null) {
+            Map<String, Object> from = map(in.get("ageRating")), age = new LinkedHashMap<>();
+            some(from, age, "title", 120);
+            some(from, age, "reason", 500);
+            some(from, age, "description", 500);
+            if (!age.isEmpty()) out.put("ageRating", age);
+        }
+        if (in.get("stars") != null) {
+            List<Object> stars = new ArrayList<>();
+            for (Object n : list(in.get("stars"), 5)) stars.add(count(n));
+            if (stars.size() != 5) throw new StoreJson.Bad("not five numbers of stars");
+            out.put("stars", stars);
+        }
+        if (in.get("contact") != null) {
+            Map<String, Object> from = map(in.get("contact")), contact = new LinkedHashMap<>();
+            some(from, contact, "email", MAX_ACCOUNT);
+            link(from, contact, "website");
+            lines(from, contact, "address", 500);
+            some(from, contact, "phone", 40);
+            if (!contact.isEmpty()) out.put("contact", contact);
+        }
+        link(in, out, "privacyPolicy");
+        if (in.get("permissions") != null) {
+            List<Object> names = new ArrayList<>();
+            for (Object o : list(in.get("permissions"), MAX_PERMISSIONS)) {
+                String name = line(o, 255);
+                if (!name.isEmpty()) names.add(name);
+            }
+            out.put("permissions", names);
+        }
+        if (in.get("dataSafety") != null) out.put("dataSafety", dataSafety(map(in.get("dataSafety"))));
+    }
+
+    private static Map<String, Object> dataSafety(Map<String, Object> in) throws StoreJson.Bad {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String key : new String[] {"shared", "collected"}) {
+            if (in.get(key) == null) continue;
+            Map<String, Object> from = map(in.get(key)), section = new LinkedHashMap<>();
+            some(from, section, "title", 120);
+            lines(from, section, "description", 500);
+            List<Object> items = new ArrayList<>();
+            for (Object o : optional(from.get("items"), MAX_DATA_ITEMS)) {
+                Map<String, Object> i = map(o), item = new LinkedHashMap<>();
+                some(i, item, "category", 120);
+                some(i, item, "name", 120);
+                some(i, item, "purpose", 300);
+                item.put("optional", i.get("optional") != null && bool(i.get("optional")));
+                items.add(item);
+            }
+            section.put("items", items);
+            out.put(key, section);
+        }
+        if (in.get("security") != null) {
+            List<Object> security = new ArrayList<>();
+            for (Object o : list(in.get("security"), MAX_LINKS)) {
+                Map<String, Object> from = map(o), entry = new LinkedHashMap<>();
+                some(from, entry, "title", 120);
+                lines(from, entry, "description", 500);
+                security.add(entry);
+            }
+            out.put("security", security);
+        }
+        link(in, out, "accountDeletion");
+        link(in, out, "dataDeletion");
         return out;
     }
 
@@ -299,6 +415,42 @@ final class StoreReply {
             if (c <= ' ' || c >= 127 || c == '"' || c == '<' || c == '>' || c == '\\') return "";
         }
         return s;
+    }
+
+    static String link(Object o) {
+        if (!(o instanceof String)) return "";
+        String s = (String) o;
+        int host = s.startsWith("https://") ? 8 : s.startsWith("http://") ? 7 : 0;
+        if (host == 0 || s.length() == host || s.length() > MAX_LINK) return "";
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c <= ' ' || c >= 127 || c == '"' || c == '<' || c == '>' || c == '\\') return "";
+        }
+        return s;
+    }
+
+    private static void link(Map<String, Object> in, Map<String, Object> out, String key) {
+        String s = link(in.get(key));
+        if (!s.isEmpty()) out.put(key, s);
+    }
+
+    private static void some(Map<String, Object> in, Map<String, Object> out, String key, int max) {
+        String s = line(in.get(key), max);
+        if (!s.isEmpty()) out.put(key, s);
+    }
+
+    private static void lines(Map<String, Object> in, Map<String, Object> out, String key, int max) {
+        String s = text(in.get(key), max);
+        if (!s.isEmpty()) out.put(key, s);
+    }
+
+    private static void number(Map<String, Object> in, Map<String, Object> out, String key) throws StoreJson.Bad {
+        if (in.get(key) != null) out.put(key, count(in.get(key)));
+    }
+
+    private static boolean bool(Object o) throws StoreJson.Bad {
+        if (!(o instanceof Boolean)) throw new StoreJson.Bad("not true or false");
+        return (Boolean) o;
     }
 
     private static String line(Object o, int max) {

@@ -267,6 +267,7 @@ final class Profiles {
             throw new Server.Failure("rejected", "cannot create clone profile");
         }
         int id = userId(created);
+        PermissionPolicy.forgetUser(id);
         startUser(um, id);
         Signatures.reconcileUser(id);
         touch(id);
@@ -296,6 +297,7 @@ final class Profiles {
         boolean ok = (Boolean) UserManager.class.getMethod("removeUser", int.class).invoke(um, userId);
         if (!ok) throw new Server.Failure("rejected", "cannot remove user " + userId);
         lastUsedMs.remove(userId);
+        PermissionPolicy.forgetUser(userId);
         Network.packagesChanged();
         setMcsStandby(userId, false);
         return new JSONObject().put("user", userId).put("removed", true);
@@ -400,8 +402,18 @@ final class Profiles {
     }
 
     static PackageManager pm(Context c, int userId) throws Exception {
-        if (userId == 0) return c.getPackageManager();
-        return ((Context) Context.class.getMethod("createContextAsUser", UserHandle.class, int.class).invoke(c, of(userId), 0)).getPackageManager();
+        return as(c, userId).getPackageManager();
+    }
+
+    static Context as(Context c, int userId) throws Exception {
+        if (userId == 0) return c;
+        return (Context) Context.class.getMethod("createContextAsUser", UserHandle.class, int.class).invoke(c, of(userId), 0);
+    }
+
+    static int named(Context c, JSONObject p) throws Server.Failure {
+        int userId = Apps.user(p);
+        if (userId != 0 && !cloneUsers(c).contains(userId)) throw new Server.Failure("not_found", "no profile user " + userId);
+        return userId;
     }
 
     static List<Integer> userIds(Context c) {
@@ -414,6 +426,15 @@ final class Profiles {
             ids.add(0);
         }
         if (ids.isEmpty()) ids.add(0);
+        return ids;
+    }
+
+    static List<Integer> withRemoved(Context c) throws Exception {
+        List<Integer> ids = new ArrayList<>();
+        for (Object u : (List<?>) UserManager.class.getMethod("getUsers", boolean.class, boolean.class, boolean.class)
+                .invoke(c.getSystemService(UserManager.class), false, false, true)) {
+            ids.add(userId(u));
+        }
         return ids;
     }
 

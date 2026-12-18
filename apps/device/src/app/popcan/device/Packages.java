@@ -143,7 +143,8 @@ final class Packages {
 
     static JSONObject list(JSONObject p) throws Exception {
         boolean thirdParty = p.optBoolean("thirdParty", true);
-        Map<String, List<Integer>> holders = p.optBoolean("allUsers", false) ? holders(false) : null;
+        Map<String, List<Integer>> disabled = new java.util.HashMap<>();
+        Map<String, List<Integer>> holders = p.optBoolean("allUsers", false) ? holders(false, disabled) : null;
         PackageManager pm = ctx.getPackageManager();
         List<PackageInfo> all = new ArrayList<>(pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(
                 PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.MATCH_DISABLED_COMPONENTS)));
@@ -168,6 +169,7 @@ final class Packages {
             String installer = installer(in.contains(0) ? pm : Profiles.pm(ctx, in.get(0)), i.packageName);
             if (installer != null) o.put("installer", installer);
             if (holders != null) o.put("users", new JSONArray(holders.getOrDefault(i.packageName, List.of())));
+            if (disabled.containsKey(i.packageName)) o.put("disabledUsers", new JSONArray(disabled.get(i.packageName)));
             Export.signers(o, i.signingInfo);
             out.put(o);
         }
@@ -192,6 +194,7 @@ final class Packages {
             Intent r = f.get(UNINSTALL_SECONDS, TimeUnit.SECONDS);
             int status = r.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (status != PackageInstaller.STATUS_SUCCESS) throw new Server.Failure(code(status, 0), message(r));
+            PermissionPolicy.uninstalled(user, pkg);
             Network.packagesChanged();
             JSONObject out = new JSONObject().put("package", pkg).put("keptData", keep);
             return user == 0 ? out : out.put("user", user);
@@ -269,7 +272,7 @@ final class Packages {
         synchronized (DEPLOYING) {
             Network.joining(pkg, shared, true);
             try {
-                List<String> grants = PermissionPolicy.atInstall(plan.info, o.grant);
+                List<String> grants = PermissionPolicy.atInstall(plan.info, o.grant, o.user);
                 holding = true;
                 if (o.user != 0 && o.old != null && o.old.requestedPermissions != null) grants.removeAll(Arrays.asList(o.old.requestedPermissions));
                 Intent r = commit(plan, o, grants, w);
@@ -277,7 +280,7 @@ final class Packages {
                 if (status != PackageInstaller.STATUS_SUCCESS) throw new Bundles.Fail(code(status, r.getIntExtra(LEGACY_STATUS, 0)), message(r));
                 Network.packagesChanged();
                 holding = false;
-                PermissionPolicy.installed(pkg, grants);
+                PermissionPolicy.installed(pkg, grants, o.user);
             } finally {
                 if (holding) PermissionPolicy.installFailed(pkg);
                 Network.joining(pkg, shared, false);
@@ -528,14 +531,20 @@ final class Packages {
     }
 
     static Map<String, List<Integer>> holders(boolean thirdParty) throws Exception {
+        return holders(thirdParty, new java.util.HashMap<>());
+    }
+
+    private static Map<String, List<Integer>> holders(boolean thirdParty, Map<String, List<Integer>> disabled) throws Exception {
         Map<String, List<Integer>> out = new java.util.TreeMap<>();
         for (int user : Profiles.userIds(ctx)) {
             for (PackageInfo i : Profiles.pm(ctx, user).getInstalledPackages(PackageManager.PackageInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS))) {
                 if (thirdParty && i.applicationInfo != null && (i.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
                 out.computeIfAbsent(i.packageName, k -> new ArrayList<>()).add(user);
+                if (i.applicationInfo != null && !i.applicationInfo.enabled) disabled.computeIfAbsent(i.packageName, k -> new ArrayList<>()).add(user);
             }
         }
         for (List<Integer> users : out.values()) users.sort(null);
+        for (List<Integer> users : disabled.values()) users.sort(null);
         return out;
     }
 

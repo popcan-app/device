@@ -75,6 +75,44 @@ func TestPlayLookups(t *testing.T) {
 	}
 }
 
+func TestPlayPage(t *testing.T) {
+	playStore(t)
+	ctx := ctxFor(t, 5*time.Minute)
+	app := offer(t, splitPkg)
+	if !dev.Hello().Has(proto.FeatureStorePage) {
+		if app.Ads != nil || app.Stars != nil || app.DataSafety != nil {
+			t.Errorf("an older store gave %+v", app)
+		}
+		if _, err := dev.StoreReviews(ctx, proto.StoreReviews{Package: splitPkg}); !proto.IsCode(err, proto.CodeUnsupported) {
+			t.Errorf("reviews of an older store: %v", err)
+		}
+		t.Skip("the store of this image has no pages and reviews")
+	}
+	if app.DownloadCount == nil || *app.DownloadCount < 1 || app.Downloads == "" || app.Ads == nil || len(app.Stars) != 5 || len(app.Permissions) == 0 || app.DataSafety == nil || app.Contact == nil || app.PrivacyPolicy == "" {
+		t.Errorf("the page of %s: %+v", splitPkg, app)
+	}
+	var seen, firsts []proto.StoreReview
+	p := proto.StoreReviews{Package: splitPkg, Sort: proto.ReviewsNewest}
+	for range 2 {
+		r, err := dev.StoreReviews(ctx, p)
+		if err != nil || r.Package != splitPkg || len(r.Reviews) == 0 || r.Next == "" {
+			t.Fatalf("store.reviews: %d reviews, next %t, %v", len(r.Reviews), r.Next != "", err)
+		}
+		seen, firsts, p.Page = append(seen, r.Reviews...), append(firsts, r.Reviews[0]), r.Next
+	}
+	for _, r := range seen {
+		if r.Stars < 1 || r.Stars > 5 {
+			t.Errorf("%d stars", r.Stars)
+		}
+	}
+	if firsts[0].Author == firsts[1].Author && firsts[0].Time == firsts[1].Time && firsts[0].Text == firsts[1].Text {
+		t.Error("the second page repeats the first")
+	}
+	if r, err := dev.StoreReviews(ctx, proto.StoreReviews{Package: "app.popcan.no.such.app"}); err != nil || len(r.Reviews) != 0 || r.Next != "" {
+		t.Errorf("reviews of an unknown app: %+v %v", r, err)
+	}
+}
+
 func TestPlaySplits(t *testing.T) {
 	playStore(t)
 	remove(t, splitPkg)
@@ -119,7 +157,44 @@ func TestPlayProfileOnly(t *testing.T) {
 	if p := packageOf(t, splitPkg, true); p == nil || !slices.Equal(p.Users, []int{user}) || p.Installer != vendingPkg {
 		t.Errorf("packages.list allUsers: %+v", p)
 	}
-	ctx := ctxFor(t, 2*time.Minute)
+	ctx := ctxFor(t, 3*time.Minute)
+	for name, f := range map[string]func(proto.PackageRef) error{
+		"apps.permissions": func(p proto.PackageRef) error { _, err := dev.AppsPermissions(ctx, p); return err },
+		"apps.permissions.set": func(p proto.PackageRef) error {
+			_, err := dev.AppsPermissionsSet(ctx, proto.AppPermissionSet{Package: p.Package, User: p.User, Group: "camera", Level: proto.PermissionDeny})
+			return err
+		},
+		"apps.access": func(p proto.PackageRef) error { _, err := dev.AppsAccess(ctx, p); return err },
+		"apps.icon":   func(p proto.PackageRef) error { _, err := dev.AppsIcon(ctx, p); return err },
+		"apps.colors": func(p proto.PackageRef) error { _, err := dev.AppsColors(ctx, p); return err },
+		"packages.export": func(p proto.PackageRef) error {
+			d, err := dev.PackagesExport(ctx, p)
+			if err == nil && len(d.Files) != len(r.Splits) {
+				t.Errorf("packages.export: %d files of %v", len(d.Files), r.Splits)
+			}
+			return err
+		},
+		"apps.freeze": func(p proto.PackageRef) error {
+			no := false
+			_, err := dev.AppsFreeze(ctx, proto.AppFreeze{Package: p.Package, User: p.User, Frozen: &no})
+			return err
+		},
+		"apps.clearCache": func(p proto.PackageRef) error { _, err := dev.AppsClearCache(ctx, p); return err },
+		"apps.stop":       func(p proto.PackageRef) error { _, err := dev.AppsStop(ctx, p); return err },
+	} {
+		if err := f(proto.PackageRef{Package: splitPkg, User: user}); err != nil {
+			t.Errorf("%s in the profile: %v", name, err)
+		}
+		if err := f(proto.PackageRef{Package: splitPkg}); !proto.IsCode(err, proto.CodeNotFound) {
+			t.Errorf("%s for the main user: %v, want not_found", name, err)
+		}
+	}
+	if s, err := dev.AppsSizes(ctx, proto.AppsSizes{Packages: []string{splitPkg}, User: user}); err != nil || len(s.Sizes) != 1 || s.Sizes[0].App <= 0 {
+		t.Errorf("apps.sizes: %+v %v", s, err)
+	}
+	if s, err := dev.AppsSizes(ctx, proto.AppsSizes{Packages: []string{splitPkg}}); err != nil || len(s.Sizes) != 0 {
+		t.Errorf("apps.sizes for the main user: %+v %v", s, err)
+	}
 	if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: splitPkg, User: 0}); err == nil {
 		t.Error("it starts for the main user")
 	}

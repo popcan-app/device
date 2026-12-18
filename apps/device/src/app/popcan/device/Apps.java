@@ -17,6 +17,10 @@ import android.util.Base64;
 import android.util.Log;
 import android.util.TypedValue;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -48,6 +52,10 @@ final class Apps {
         return u;
     }
 
+    private static JSONObject of(int user, JSONObject out) throws Exception {
+        return user == 0 ? out : out.put("user", user);
+    }
+
     static int packageUid(Context c, String pkg, int user) throws PackageManager.NameNotFoundException {
         if (user == 0) return c.getPackageManager().getPackageUid(pkg, 0);
         try {
@@ -63,18 +71,20 @@ final class Apps {
         }
     }
 
-    private static List<ResolveInfo> launchable(Context c, String pkg) {
+    private static List<ResolveInfo> launchable(PackageManager pm, int user, String pkg) {
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         if (pkg != null) i.setPackage(pkg);
-        return c.getPackageManager().queryIntentActivities(i, 0);
+        return pm.queryIntentActivities(i, user == 0 ? 0 : PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE);
     }
 
     static JSONObject list(Context c, JSONObject p) throws Exception {
         boolean all = p.optBoolean("includeHidden", false);
-        PackageManager pm = c.getPackageManager();
+        int user = Profiles.named(c, p);
+        PackageManager pm = Profiles.pm(c, user);
         List<JSONObject> apps = new ArrayList<>();
-        Set<String> running = runningPackages(c);
-        for (ResolveInfo ri : launchable(c, null)) {
+        Set<String> running = runningPackages(c, user);
+        for (ResolveInfo ri : launchable(pm, user, null)) {
+            if (user != 0 && Intents.leaves(ri)) continue;
             String pkg = ri.activityInfo.packageName;
             boolean hidden = HIDDEN.contains(pkg);
             if (hidden && !all) continue;
@@ -91,15 +101,18 @@ final class Apps {
             int k = x.optString("package").compareTo(y.optString("package"));
             return k != 0 ? k : x.optString("activity").compareTo(y.optString("activity"));
         });
-        return new JSONObject().put("apps", new JSONArray(apps));
+        return of(user, new JSONObject().put("apps", new JSONArray(apps)));
     }
 
     static JSONObject icon(Context c, JSONObject p) throws Exception {
         String pkg = p.getString("package");
-        List<ResolveInfo> l = launchable(c, pkg);
+        int user = Profiles.named(c, p);
+        if (user != 0) installed(c, p, user);
+        PackageManager pm = Profiles.pm(c, user);
+        List<ResolveInfo> l = launchable(pm, user, pkg);
         Drawable d;
         try {
-            d = l.isEmpty() ? c.getPackageManager().getApplicationIcon(pkg) : l.get(0).loadIcon(c.getPackageManager());
+            d = l.isEmpty() ? pm.getApplicationIcon(pkg) : l.get(0).loadIcon(pm);
         } catch (PackageManager.NameNotFoundException e) {
             throw new Server.Failure("not_found", "no such package");
         }
@@ -110,14 +123,15 @@ final class Apps {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         b.compress(Bitmap.CompressFormat.PNG, 100, out);
         b.recycle();
-        return new JSONObject().put("package", pkg).put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+        return of(user, new JSONObject().put("package", pkg).put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)));
     }
 
     static JSONObject colors(Context c, JSONObject p) throws Exception {
-        String pkg = installed(c, p);
-        PackageManager pm = c.getPackageManager();
-        List<ResolveInfo> l = launchable(c, pkg);
-        JSONObject out = new JSONObject().put("package", pkg);
+        int user = Profiles.named(c, p);
+        String pkg = installed(c, p, user);
+        PackageManager pm = Profiles.pm(c, user);
+        List<ResolveInfo> l = launchable(pm, user, pkg);
+        JSONObject out = of(user, new JSONObject().put("package", pkg));
         Drawable icon;
         int theme;
         try {
@@ -129,7 +143,7 @@ final class Apps {
         }
         if (theme != 0) {
             try {
-                Resources r = c.createPackageContext(pkg, 0).getResources();
+                Resources r = Profiles.as(c, user).createPackageContext(pkg, 0).getResources();
                 Resources.Theme t = r.newTheme();
                 t.applyStyle(theme, true);
                 putColor(out, "primary", declared(r, t, pkg, "colorPrimary", android.R.attr.colorPrimary));
@@ -210,7 +224,7 @@ final class Apps {
             if (user == 0) {
                 ActivityManager.class.getMethod("forceStopPackage", String.class).invoke(c.getSystemService(ActivityManager.class), pkg);
             } else {
-                ActivityManager.class.getMethod("forceStopPackageAsUser", String.class, int.class)
+                ActivityManager.class.getMethod("forceStopPackageAsUserEvenWhenStopping", String.class, int.class)
                         .invoke(c.getSystemService(ActivityManager.class), pkg, user);
             }
         } catch (ReflectiveOperationException e) {
@@ -271,11 +285,22 @@ final class Apps {
         return out;
     }
 
-    private static Set<String> runningPackages(Context c) {
+    private static Set<String> runningPackages(Context c, int user) {
         Set<String> out = new HashSet<>();
         List<ActivityManager.RunningAppProcessInfo> l = c.getSystemService(ActivityManager.class).getRunningAppProcesses();
-        if (l != null) for (ActivityManager.RunningAppProcessInfo i : l) if (i.pkgList != null) out.addAll(Arrays.asList(i.pkgList));
+        if (l != null) for (ActivityManager.RunningAppProcessInfo i : l) if (i.pkgList != null && i.uid / 100000 == user) out.addAll(Arrays.asList(i.pkgList));
         return out;
+    }
+
+    private static boolean frozen(int uid, int pid) {
+        for (String parent : new String[] {"/sys/fs/cgroup/apps/", "/sys/fs/cgroup/"}) {
+            try {
+                return new String(Files.readAllBytes(Paths.get(parent + "uid_" + uid + "/pid_" + pid + "/cgroup.freeze")), StandardCharsets.US_ASCII).trim().equals("1");
+            } catch (IOException e) {
+                continue;
+            }
+        }
+        return false;
     }
 
     static JSONObject running(Context c, JSONObject p) throws Exception {
@@ -293,6 +318,7 @@ final class Apps {
                 JSONObject row = new JSONObject().put("process", i.processName).put("pid", i.pid).put("uid", i.uid)
                         .put("packages", new JSONArray(pkgs)).put("importance", i.importance);
                 if (u != 0) row.put("user", u);
+                if (frozen(i.uid, i.pid)) row.put("frozen", true);
                 out.add(row);
             }
         }

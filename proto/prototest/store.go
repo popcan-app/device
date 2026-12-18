@@ -1,8 +1,10 @@
 package prototest
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/popcan-app/device/proto"
@@ -11,6 +13,7 @@ import (
 type Store struct {
 	Auth     proto.StoreAuth
 	Apps     []proto.StoreApp
+	Reviews  map[string][]proto.StoreReview
 	Action   string
 	Failures map[string]string
 	Hold     bool
@@ -95,6 +98,11 @@ func (s *Server) store() {
 		for _, a := range s.st.Store.Apps {
 			if strings.Contains(strings.ToLower(a.Name+" "+a.Package), strings.ToLower(p.Query)) {
 				a.CertSHA256, a.Libraries, a.Screenshots, a.Description, a.Changes = nil, nil, nil, "", ""
+				downloads, count := a.Downloads, a.DownloadCount
+				a = withoutPage(a)
+				if s.st.Hello.Has(proto.FeatureStorePage) {
+					a.Downloads, a.DownloadCount = downloads, count
+				}
 				out.Apps = append(out.Apps, a)
 			}
 		}
@@ -111,6 +119,14 @@ func (s *Server) store() {
 		out := proto.StoreDetails{Apps: []proto.StoreApp{}, Missing: []string{}}
 		for _, pkg := range p.Packages {
 			if a, ok := s.storeApp(pkg); ok {
+				if len(p.Packages) > 1 {
+					downloads, count := a.Downloads, a.DownloadCount
+					a = withoutPage(a)
+					a.Downloads, a.DownloadCount, a.Screenshots, a.Description, a.Changes = downloads, count, nil, "", ""
+				}
+				if !s.st.Hello.Has(proto.FeatureStorePage) {
+					a = withoutPage(a)
+				}
 				out.Apps = append(out.Apps, a)
 			} else {
 				out.Missing = append(out.Missing, pkg)
@@ -118,6 +134,7 @@ func (s *Server) store() {
 		}
 		return out, nil
 	})
+	h["store.reviews"] = locked(s.storeLookup, s.storeReviews)
 	h["store.updates"] = locked(s.storeLookup, s.storeUpdates)
 	h["store.install"] = locked(s.storeOn, s.storeInstall)
 	h["store.installs"] = locked(s.storeOn, func(*Call) (any, error) {
@@ -138,6 +155,44 @@ func (s *Server) store() {
 		c.After(func() { s.Emit(proto.EventStoreFailed, failed) })
 		return p, nil
 	})
+}
+
+func withoutPage(a proto.StoreApp) proto.StoreApp {
+	a.Downloads, a.DownloadCount, a.Ads, a.InAppPurchases, a.AgeRating = "", nil, nil, "", nil
+	a.Stars, a.Contact, a.PrivacyPolicy, a.Permissions, a.DataSafety = nil, nil, "", nil, nil
+	return a
+}
+
+const reviewsPerPage = 20
+
+func (s *Server) storeReviews(c *Call) (any, error) {
+	var p proto.StoreReviews
+	if err := c.Decode(&p); err != nil {
+		return nil, err
+	}
+	if !strings.Contains(p.Package, ".") || !slices.Contains([]string{"", proto.ReviewsHelpful, proto.ReviewsNewest}, p.Sort) {
+		return nil, bad()
+	}
+	if !s.st.Hello.Has(proto.FeatureStorePage) {
+		return nil, unsupported()
+	}
+	all := slices.Clone(s.st.Store.Reviews[p.Package])
+	if p.Sort == proto.ReviewsNewest {
+		slices.SortStableFunc(all, func(a, b proto.StoreReview) int { return cmp.Compare(b.Time, a.Time) })
+	}
+	from := 0
+	if p.Page != "" {
+		n, err := strconv.Atoi(p.Page)
+		if err != nil || n < 0 || n > len(all) {
+			return nil, bad()
+		}
+		from = n
+	}
+	out := proto.StoreReviewed{Package: p.Package, Reviews: append([]proto.StoreReview{}, all[from:min(len(all), from+reviewsPerPage)]...)}
+	if from+reviewsPerPage < len(all) {
+		out.Next = strconv.Itoa(from + reviewsPerPage)
+	}
+	return out, nil
 }
 
 func (s *Server) storeOff(c *Call) {
