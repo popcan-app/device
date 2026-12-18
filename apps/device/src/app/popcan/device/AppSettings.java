@@ -51,7 +51,8 @@ final class AppSettings {
     private static final String USE_EXACT_ALARM = "android.permission.USE_EXACT_ALARM";
     private static final String INSTALL = "android.permission.REQUEST_INSTALL_PACKAGES";
     private static final int MAX_SIZES = 1000;
-    private static final long BG_DATA_SETTLE_MS = 2000;
+    private static final long BG_DATA_SETTLE_MS = 8000;
+    private static final long BG_DATA_STABLE_MS = 1500;
 
     private AppSettings() {}
 
@@ -381,8 +382,16 @@ final class AppSettings {
         long deadline = SystemClock.uptimeMillis() + BG_DATA_SETTLE_MS;
         for (;;) {
             call(npm.getClass().getMethod(method, int.class, int.class), npm, uid, rejectMetered());
-            if (backgroundData(c, uid) == on || SystemClock.uptimeMillis() >= deadline) return;
-            SystemClock.sleep(50);
+            long stableUntil = SystemClock.uptimeMillis() + BG_DATA_STABLE_MS;
+            boolean drifted = false;
+            while (SystemClock.uptimeMillis() < stableUntil) {
+                SystemClock.sleep(50);
+                if (backgroundData(c, uid) != on) {
+                    drifted = true;
+                    break;
+                }
+            }
+            if (!drifted || SystemClock.uptimeMillis() >= deadline) return;
         }
     }
 
