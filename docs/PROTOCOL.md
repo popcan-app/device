@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -152,6 +152,7 @@ Features and what they bring, beyond the methods named after them:
 | `mitmWindows` | `net.mitm.window`, `decrypt` and `mitmUntil` in `net.apps.set`, the decryption fields of `NetState` and `net.owner` ([Decryption windows](#decryption-windows)) |
 | `caCerts` | `ca.*` ([Runtime CAs](#runtime-cas)) |
 | `web` | `web.*`, events `web.evaluated` and `web.evalPolicy` ([Web content](#web-content)) |
+| `autofill` | `autofill.*` and the events `autofill.query`, `autofill.get`, `autofill.save` and `autofill.cancel`: the device is the autofill provider, the portal keeps the credentials; listed only once the system `AutofillService` is active ([Autofill](#autofill)) |
 | `peerUid` | `uid` in `hello`, to pin the server of every socket ([Transport](#transport)) |
 | `isolationSubnets` | `subnets` in `net.isolation.set`, `extraSubnets` in `Isolation`, `169.254.0.0/16` guarded ([App isolation](#app-isolation)) |
 | `browserClosed` | event `browser.closed` ([Browser per display](#browser-per-display)) |
@@ -241,6 +242,9 @@ may change.
 | `passkeys.sync` | `{passkeys:[{id, rpId, userName, userDisplayName?, userHandle, lastUsed?}]}` | `{count}`: replaces the passkeys the device offers; no private keys |
 | `passkeys.list` | | `{passkeys:[…]}`: what the device offers now, with passkeys created since the last sync |
 | `passkey.respond` | `{requestId, …}` | `{answered}`: answers `passkey.create` or `passkey.get` |
+| `autofill.offer` | `{requestId, entries:[{id, label, username?}]}` | `{}`: the entries the device shows for an `autofill.query`; without a connected client it offers nothing |
+| `autofill.respond` | `{requestId, username?, password?, otp?, error?}` | `{answered}`: answers `autofill.query` or `autofill.get`; `error` refuses it |
+| `autofill.fill` | `{display, entryId, user?=0}` | `{filled}`: fills a saved entry into the focused fields of the display's top app |
 | `compose.list` | | `{requests:[ComposeRequest]}`: requests not answered yet, kept 10 minutes |
 | `compose.attachment` | `{requestId, index}` | `{requestId, index, size, data}`: an attachment's bytes, base64 |
 | `compose.respond` | `{requestId, result?="sent"\|"cancelled"}` | `{answered}`: returns the result to an app waiting for one and forgets the request |
@@ -399,6 +403,10 @@ as the current input method; otherwise they fail with `no_editor`.
 | `passkey.create` | `{requestId, rp, user, origin, package, clientDataHash, pubKeyCredParams, excludeCredentials, authenticatorSelection, attestation}` |
 | `passkey.get` | `{requestId, credentialId, rpId, origin, package, clientDataHash, userVerification}` |
 | `passkey.cancel` | `{requestId}`: the app gave up or 120 s passed |
+| `autofill.query` | `{requestId, package, signers, user?, webDomain?, fields:[{hint?, type?, value?}]}`: an app's fillable fields; answer with `autofill.respond` |
+| `autofill.get` | `{requestId, entryId}`: the user picked an offered entry; answer with `autofill.respond` |
+| `autofill.save` | `{requestId, package, signers, webDomain?, username, password}`: the user agreed to save what an app submitted |
+| `autofill.cancel` | `{requestId}`: the app gave up or 120 s passed |
 | `compose.request` | `ComposeRequest`: an app asked to write an email, send an SMS or dial a number |
 | `compose.cancel` | `{requestId}`: the app waiting for a result went away, or 5 minutes passed |
 | `camera.opened` | `{camera, width, height, fps}`: an app started streaming from that camera; feed it now |
@@ -648,6 +656,32 @@ which is what the relying party checks against its `assetlinks.json`.
 `devicectl authenticator keys.json` is a reference portal side: ES256 keys
 in a file, flags UP, UV, BE and BS, `none` attestation, a sign counter per
 key; it approves every request (`-deny` refuses them).
+
+## Autofill
+
+The portal keeps the credentials; the device is Android's autofill provider
+(a system `AutofillService`), so an app or a web page with a fillable field
+gets Popcan's entries in the autofill sheet.
+
+1. A field focuses. The device sends `autofill.query` with the app's
+   `package` and `signers` (the SHA-256 of its signing certificates,
+   base64url) or, for a page in a WebView, its `webDomain`, and the
+   `fields` it found (`hint` is Android's autofill hint, `type` the field's
+   input type, `value` any text already there). `package`, `webDomain` and
+   the field text are untrusted display text.
+2. The portal answers `autofill.respond {requestId, entries}` indirectly:
+   it calls `autofill.offer {requestId, entries}` with the entries to show
+   (an `id`, a `label` and an optional `username`), then `autofill.respond`
+   to close the request; `error` refuses it. Without a connected client the
+   device offers nothing.
+3. The user picks an entry; the device sends `autofill.get {requestId,
+   entryId}`. The portal answers with `autofill.respond {requestId,
+   username?, password?, otp?}` and the device fills the fields.
+4. The portal may also fill on its own with `autofill.fill {display,
+   entryId}`, which fills the focused fields of the display's top app.
+5. When the user submits new or changed credentials the device sends
+   `autofill.save`; the portal stores them. `autofill.cancel` ends a request
+   the app gave up or that went 120 s unanswered.
 
 ## Notifications
 

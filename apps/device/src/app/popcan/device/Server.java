@@ -411,6 +411,12 @@ final class Server {
                 return p -> Passkeys.list(app);
             case "passkey.respond":
                 return Passkeys::respond;
+            case "autofill.offer":
+                return Autofill::offer;
+            case "autofill.respond":
+                return Autofill::respond;
+            case "autofill.fill":
+                return Autofill::fill;
             case "packages.install":
                 return Packages::install;
             case "packages.info":

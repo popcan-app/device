@@ -13,6 +13,7 @@ const (
 	FeatureContacts           = "contacts"
 	FeatureCalendar           = "calendar"
 	FeaturePasskeys           = "passkeys"
+	FeatureAutofill           = "autofill"
 	FeatureNotifications      = "notifications"
 	FeatureDisplays           = "displays"
 	FeatureInput              = "input"
@@ -101,6 +102,7 @@ var Features = []string{
 	FeatureServices, FeatureGoogleAccounts, FeatureStore,
 	FeaturePackageUsers,
 	FeatureStorePage, FeatureAppUsers, FeatureAppFrozen,
+	FeatureAutofill,
 }
 
 type Image struct {

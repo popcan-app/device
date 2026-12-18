@@ -70,6 +70,7 @@ type State struct {
 	Services       proto.ServicesState
 	GoogleAccounts []proto.GoogleAccount
 	Store          Store
+	Autofill       Autofill
 }
 
 type Call struct {
@@ -196,6 +197,7 @@ func New(st State) *Server {
 	s.manage()
 	s.services()
 	s.store()
+	s.autofill()
 	return s
 }
 

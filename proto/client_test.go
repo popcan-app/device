@@ -214,6 +214,83 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestAutofillRoundTrip(t *testing.T) {
+	srv, c := dial(t, prototest.Default())
+	x := ctx(t)
+
+	if _, err := c.AutofillOffer(x, proto.AutofillOffer{RequestID: "r1", Entries: []proto.AutofillEntry{
+		{ID: "e1", Label: "example.com", Username: "alice@example.com"},
+	}}); err != nil {
+		t.Fatalf("autofill.offer %v", err)
+	}
+	if a, err := c.AutofillRespond(x, proto.AutofillResponse{RequestID: "r1", Username: "alice@example.com", Password: "s3cret", OTP: "123456"}); err != nil || !a.Answered {
+		t.Fatalf("autofill.respond %+v %v", a, err)
+	}
+	if f, err := c.AutofillFill(x, proto.AutofillFill{Display: 0, EntryID: "e1"}); err != nil || !f.Filled {
+		t.Fatalf("autofill.fill %+v %v", f, err)
+	}
+	if f, err := c.AutofillFill(x, proto.AutofillFill{Display: 0, EntryID: "nope"}); err != nil || f.Filled {
+		t.Fatalf("autofill.fill unknown %+v %v", f, err)
+	}
+	if _, err := c.AutofillOffer(x, proto.AutofillOffer{Entries: []proto.AutofillEntry{}}); !proto.IsCode(err, proto.CodeBadParams) {
+		t.Fatalf("autofill.offer without requestId: %v", err)
+	}
+
+	events := []struct {
+		name string
+		data any
+	}{
+		{proto.EventAutofillQuery, proto.AutofillQuery{RequestID: "r2", Package: "app.example", Signers: []string{"ab12"}, WebDomain: "example.com",
+			Fields: []proto.AutofillField{{Hint: "username", Type: "text", Value: "alice"}, {Hint: "password", Type: "password"}}}},
+		{proto.EventAutofillGet, proto.AutofillGet{RequestID: "r2", EntryID: "e1"}},
+		{proto.EventAutofillSave, proto.AutofillSave{RequestID: "r3", Package: "app.example", Signers: []string{"ab12"}, WebDomain: "example.com", Username: "bob", Password: "p4ss"}},
+		{proto.EventAutofillCancel, proto.RequestRef{RequestID: "r2"}},
+	}
+	sub := c.Subscribe(16, "autofill.*")
+	for c.Connected() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	for _, e := range events {
+		srv.Emit(e.name, e.data)
+	}
+	for i, want := range events {
+		select {
+		case got := <-sub.C:
+			if got.Name != want.name {
+				t.Fatalf("event %d name %q, want %q", i, got.Name, want.name)
+			}
+			v, err := got.Typed()
+			if err != nil {
+				t.Fatalf("event %d typed %v", i, err)
+			}
+			switch want.name {
+			case proto.EventAutofillQuery:
+				q := v.(*proto.AutofillQuery)
+				if q.RequestID != "r2" || len(q.Fields) != 2 || q.Fields[1].Hint != "password" {
+					t.Fatalf("query %+v", q)
+				}
+			case proto.EventAutofillGet:
+				g := v.(*proto.AutofillGet)
+				if g.RequestID != "r2" || g.EntryID != "e1" {
+					t.Fatalf("get %+v", g)
+				}
+			case proto.EventAutofillSave:
+				sv := v.(*proto.AutofillSave)
+				if sv.Username != "bob" || sv.Password != "p4ss" || sv.WebDomain != "example.com" {
+					t.Fatalf("save %+v", sv)
+				}
+			case proto.EventAutofillCancel:
+				r := v.(*proto.RequestRef)
+				if r.RequestID != "r2" {
+					t.Fatalf("cancel %+v", r)
+				}
+			}
+		case <-x.Done():
+			t.Fatalf("no %s", want.name)
+		}
+	}
+}
+
 func TestEventsFromOneConnection(t *testing.T) {
 	srv, c := dial(t, prototest.Default())
 	sub := c.Subscribe(16, proto.EventClipboardChanged)
