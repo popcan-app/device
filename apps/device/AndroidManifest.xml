@@ -186,6 +186,15 @@
         </activity-alias>
         <activity android:name=".Passkeys$Prompt" android:exported="false" android:theme="@style/Invisible"
             android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" />
+        <service android:name=".Autofill$Service" android:exported="true" android:label="@string/device_autofill_name"
+            android:icon="@drawable/logo" android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/autofill_service" />
+        </service>
+        <activity android:name=".Autofill$Pick" android:exported="false" android:theme="@style/Invisible"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" />
         <activity android:name=".CalendarActivity" android:exported="true" android:theme="@style/Invisible"
             android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity=""
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode">

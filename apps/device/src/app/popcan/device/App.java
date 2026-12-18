@@ -36,6 +36,7 @@ public class App extends Application {
         applyDeviceName();
         DeviceState.start(this);
         ensureKeyboard();
+        Autofill.ensure(this);
         biometrics = new Biometrics(this);
         server = new Server(this);
         server.start();

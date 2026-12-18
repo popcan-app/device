@@ -126,6 +126,7 @@ final class Server {
                 hello.put("version", VERSION);
                 hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser").put("net").put("packages").put("systemPackages").put("signatures"));
                 if (Nfc.available(app)) hello.getJSONArray("features").put("nfc");
+                if (Autofill.active(app)) hello.getJSONArray("features").put("autofill");
                 hello.getJSONArray("features").put("clipboard").put("isolation").put("screenshots").put("launchUri").put("uiWatchDisplays");
                 hello.put("image", Version.describe());
                 hello.put("uid", Process.myUid());

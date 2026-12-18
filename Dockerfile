@@ -247,12 +247,17 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/src/app/popcan/device/Occlusion.java /w/app/src/app/popcan/device/ServicesWord.java \
       /w/app/src/app/popcan/device/StoreJson.java /w/app/src/app/popcan/device/StoreReply.java /w/app/src/app/popcan/device/StoreSigners.java \
       /w/app/src/app/popcan/device/StoreJobs.java /w/app/src/app/popcan/device/TrustedChromium.java \
+      /w/app/src/app/popcan/device/AutofillIdentity.java /w/app/src/app/popcan/device/AutofillFields.java \
+      /w/app/src/app/popcan/device/AutofillEntries.java /w/app/src/app/popcan/device/AutofillPending.java \
       /w/app/test/app/popcan/device/SplitsTest.java /w/app/test/app/popcan/device/PointersTest.java /w/app/test/app/popcan/device/PcmTest.java \
       /w/app/test/app/popcan/device/LevelsTest.java /w/app/test/app/popcan/device/NetChoiceTest.java /w/app/test/app/popcan/device/FrameSizeTest.java \
       /w/app/test/app/popcan/device/GrantsTest.java /w/app/test/app/popcan/device/OcclusionTest.java \
       /w/app/test/app/popcan/device/ServicesWordTest.java /w/app/test/app/popcan/device/StoreReplyTest.java \
       /w/app/test/app/popcan/device/StoreReplyFuzz.java /w/app/test/app/popcan/device/StoreSignersTest.java \
-      /w/app/test/app/popcan/device/StoreJobsTest.java /w/app/test/app/popcan/device/TrustedChromiumTest.java; \
+      /w/app/test/app/popcan/device/StoreJobsTest.java /w/app/test/app/popcan/device/TrustedChromiumTest.java \
+      /w/app/test/app/popcan/device/AutofillIdentityTest.java /w/app/test/app/popcan/device/AutofillFieldsTest.java \
+      /w/app/test/app/popcan/device/AutofillEntriesTest.java /w/app/test/app/popcan/device/AutofillPendingTest.java \
+      /w/app/test/app/popcan/device/AutofillEntriesFuzz.java; \
     java -cp /w/test-classes app.popcan.device.SplitsTest; \
     java -cp /w/test-classes app.popcan.device.PointersTest; \
     java -cp /w/test-classes app.popcan.device.PcmTest; \
@@ -267,6 +272,11 @@ RUN set -eux; mkdir /w/test-classes; \
     java -cp /w/test-classes app.popcan.device.StoreSignersTest; \
     java -cp /w/test-classes app.popcan.device.StoreJobsTest; \
     java -cp /w/test-classes app.popcan.device.TrustedChromiumTest; \
+    java -cp /w/test-classes app.popcan.device.AutofillIdentityTest; \
+    java -cp /w/test-classes app.popcan.device.AutofillFieldsTest; \
+    java -cp /w/test-classes app.popcan.device.AutofillEntriesTest; \
+    java -cp /w/test-classes app.popcan.device.AutofillPendingTest; \
+    java -cp /w/test-classes app.popcan.device.AutofillEntriesFuzz 20000; \
     rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \
     [ "$(aapt2 dump packagename /out/device.apk)" = app.popcan.device ]; \

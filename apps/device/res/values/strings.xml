@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name" translatable="false">Popcan</string>
+    <string name="device_autofill_name" translatable="false">Popcan autofill</string>
 </resources>

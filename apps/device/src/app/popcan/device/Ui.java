@@ -757,6 +757,21 @@ final class Ui {
         return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
     }
 
+    static boolean setFocusedText(int display, String text) throws Exception {
+        List<AccessibilityWindowInfo> ws = windows(new JSONObject().put("display", display));
+        for (AccessibilityWindowInfo w : ws) {
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null) continue;
+            AccessibilityNodeInfo f = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (f != null && f.isEditable()) {
+                Bundle b = new Bundle();
+                b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+                return f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+            }
+        }
+        return false;
+    }
+
     static JSONObject scrollTo(JSONObject p) throws Exception {
         if (!selector(p)) throw new Server.Failure("bad_params", "give a selector");
         int max = Math.min(p.optInt("maxScrolls", 20), 100);

@@ -661,27 +661,33 @@ key; it approves every request (`-deny` refuses them).
 
 The portal keeps the credentials; the device is Android's autofill provider
 (a system `AutofillService`), so an app or a web page with a fillable field
-gets Popcan's entries in the autofill sheet.
+gets Popcan's entries in the autofill sheet. The `autofill` feature appears
+in `hello` only when Popcan is the device's selected autofill service.
 
 1. A field focuses. The device sends `autofill.query` with the app's
    `package` and `signers` (the SHA-256 of its signing certificates,
-   base64url) or, for a page in a WebView, its `webDomain`, and the
+   base64url) or, for a page in the pinned Chromium, its `webDomain`, and the
    `fields` it found (`hint` is Android's autofill hint, `type` the field's
    input type, `value` any text already there). `package`, `webDomain` and
-   the field text are untrusted display text.
-2. The portal answers `autofill.respond {requestId, entries}` indirectly:
-   it calls `autofill.offer {requestId, entries}` with the entries to show
-   (an `id`, a `label` and an optional `username`), then `autofill.respond`
-   to close the request; `error` refuses it. Without a connected client the
-   device offers nothing.
+   the field text are untrusted display text; `webDomain` is kept only for
+   the trusted Chromium and dropped for every other caller.
+2. The portal calls `autofill.offer {requestId, entries}` with the entries to
+   show (an `id`, a `label` and an optional `username`); that resolves the
+   query and the sheet appears. An `autofill.respond {requestId, error}`
+   instead refuses the query. Without a connected client, or if nothing
+   arrives within the sheet deadline, the device offers nothing.
 3. The user picks an entry; the device sends `autofill.get {requestId,
    entryId}`. The portal answers with `autofill.respond {requestId,
-   username?, password?, otp?}` and the device fills the fields.
+   username?, password?, otp?}` and the device fills the fields. The secret
+   travels only in this exchange, at pick time.
 4. The portal may also fill on its own with `autofill.fill {display,
-   entryId}`, which fills the focused fields of the display's top app.
-5. When the user submits new or changed credentials the device sends
-   `autofill.save`; the portal stores them. `autofill.cancel` ends a request
-   the app gave up or that went 120 s unanswered.
+   entryId, user?}`, which sends its own `autofill.get`, awaits the matching
+   `autofill.respond`, and sets the secret on the focused field of the
+   display's top app. It returns `{filled}`.
+5. `autofill.cancel {requestId}` ends a request the app gave up, that the
+   framework cancelled, or that went unanswered. Saving new or changed
+   credentials (`autofill.save`) is not implemented yet; the service
+   acknowledges Android's save request and stores nothing.
 
 ## Notifications
 
