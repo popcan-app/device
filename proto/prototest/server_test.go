@@ -18,9 +18,18 @@ func TestServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	s.Update(func(st *State) {
-		st.Notifications = append(st.Notifications, proto.Notification{Key: "n1", Package: "app.example"})
-	})
+	posted := c.Subscribe(2, proto.EventNotificationPosted)
+	call := proto.Notification{Key: "n1", Package: "app.example", Importance: 4, Category: "call", FullScreen: true,
+		Channel: &proto.NotificationChannel{ID: "calls", Importance: 4}}
+	s.PostNotification(proto.Notification{Key: "n1", Package: "app.example"})
+	s.PostNotification(call)
+	<-posted.C
+	if n, err := proto.DecodeEvent[proto.Notification](<-posted.C); err != nil || n.Importance != 4 || !n.FullScreen || n.Category != "call" || n.Channel.Importance != 4 {
+		t.Fatalf("%+v %v", n, err)
+	}
+	if l, err := c.NotificationsList(ctx); err != nil || len(l.Notifications) != 1 || !l.Notifications[0].FullScreen {
+		t.Fatalf("%+v %v", l, err)
+	}
 	removed := c.Subscribe(1, proto.EventNotificationRemoved)
 	if err := c.NotificationsDismiss(ctx, proto.NotificationDismiss{Key: "n1"}); err != nil {
 		t.Fatal(err)
@@ -36,7 +45,7 @@ func TestServer(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	calls := s.Calls()
-	if len(calls) != 3 || calls[2] != "ime.commit" {
+	if len(calls) != 4 || calls[3] != "ime.commit" {
 		t.Fatalf("calls %v", calls)
 	}
 	if _, err := c.FilesMkdir(ctx, proto.FilePath{Path: "/a/b"}); err != nil {

@@ -246,6 +246,17 @@ func (s *Server) Emit(name string, data any) {
 	}
 }
 
+func (s *Server) PostNotification(n proto.Notification) {
+	s.mu.Lock()
+	if i := slices.IndexFunc(s.st.Notifications, func(x proto.Notification) bool { return x.Key == n.Key }); i >= 0 {
+		s.st.Notifications[i] = n
+	} else {
+		s.st.Notifications = append(s.st.Notifications, n)
+	}
+	s.mu.Unlock()
+	s.Emit(proto.EventNotificationPosted, n)
+}
+
 func (s *Server) SetReady() {
 	s.mu.Lock()
 	if s.st.Hello.Ready {

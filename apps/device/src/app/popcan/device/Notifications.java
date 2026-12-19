@@ -32,6 +32,7 @@ final class Notifications {
     private static final int DISABLE_NOTIFICATION_ALERTS = 0x00040000;
     private static final int DISABLE2_NOTIFICATION_SHADE = 1 << 2;
     private static final int ICON_MAX = 512;
+    private static final int FLAG_FSI_REQUESTED_BUT_DENIED = 0x00004000;
     private static volatile Listener listener;
 
     static void start(Context c) {
@@ -90,7 +91,7 @@ final class Notifications {
         JSONArray out = new JSONArray();
         StatusBarNotification[] all = l.getActiveNotifications();
         if (all != null) {
-            for (StatusBarNotification s : all) out.put(describe(l, s));
+            for (StatusBarNotification s : all) out.put(describe(l, s, l.getCurrentRanking()));
         }
         return new JSONObject().put("notifications", out);
     }
@@ -205,7 +206,8 @@ final class Notifications {
         if (v != null && v.length() > 0) o.put(key, v.toString());
     }
 
-    static JSONObject describe(NotificationListenerService l, StatusBarNotification s) throws Exception {
+    static JSONObject describe(NotificationListenerService l, StatusBarNotification s, NotificationListenerService.RankingMap ranking)
+            throws Exception {
         Notification n = s.getNotification();
         Bundle x = n.extras;
         JSONObject o = new JSONObject();
@@ -219,7 +221,8 @@ final class Notifications {
         } catch (PackageManager.NameNotFoundException ignored) {
         }
         NotificationListenerService.Ranking r = new NotificationListenerService.Ranking();
-        if (l.getCurrentRanking() != null && l.getCurrentRanking().getRanking(s.getKey(), r)) {
+        if (ranking == null) ranking = l.getCurrentRanking();
+        if (ranking != null && ranking.getRanking(s.getKey(), r)) {
             NotificationChannel ch = r.getChannel();
             if (ch != null) {
                 JSONObject c = new JSONObject().put("id", ch.getId()).put("importance", ch.getImportance());
@@ -233,7 +236,7 @@ final class Notifications {
         o.put("groupSummary", (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0);
         o.put("ongoing", s.isOngoing()).put("clearable", s.isClearable());
         o.put("foregroundService", (n.flags & Notification.FLAG_FOREGROUND_SERVICE) != 0);
-        o.put("fullScreen", n.fullScreenIntent != null);
+        o.put("fullScreen", n.fullScreenIntent != null || (n.flags & FLAG_FSI_REQUESTED_BUT_DENIED) != 0);
         o.put("visibility", n.visibility);
         if (n.color != 0) o.put("color", String.format("#%06X", n.color & 0xFFFFFF));
         text(o, "style", x.getString(Notification.EXTRA_TEMPLATE));
@@ -322,7 +325,7 @@ final class Notifications {
         @Override
         public void onNotificationPosted(StatusBarNotification s, RankingMap ranking) {
             try {
-                emit("notification.posted", describe(this, s));
+                emit("notification.posted", describe(this, s, ranking));
             } catch (Exception e) {
                 Log.w(App.TAG, "notification posted: " + e);
             }
