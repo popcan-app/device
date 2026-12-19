@@ -501,7 +501,7 @@ RUN set -eux; \
     echo 'ro.adb.secure=1' >> /out/vendor/build.prop; \
     printf 'ro.logd.kernel=false\nro.logd.auditd=false\nro.camera.enableLazyHal=true\n' >> /out/vendor/build.prop; \
     sh /boot-props.sh /out/vendor/build.prop /in/system.prop; \
-    sh /lmkd.sh /lmkd.prop /out/vendor/build.prop /in/system.prop
+    sh /lmkd.sh /lmkd.prop /out/vendor/build.prop /out/system/build.prop /out/odm/etc/build.prop /out/system/product/etc/build.prop
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS rc
 COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /vendor/etc/init/rild.rc /vendor/etc/init/android.hardware.bluetooth@1.1-service.sim.rc /in/

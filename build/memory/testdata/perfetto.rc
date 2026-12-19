@@ -27,8 +27,11 @@ on property:persist.traced.enable=2
     start traced_probes
 
 on perfetto_maybe_trace_on_boot && property:persist.debug.perfetto.boottrace=1 && property:persist.traced.enable=1
+    setprop persist.debug.perfetto.boottrace ""
+    rm /data/misc/perfetto-traces/boottrace.perfetto-trace
     wait_for_prop sys.trace.traced_started 1
     start perfetto_trace_on_boot
 
 on property:persist.debug.perfetto.persistent_sysui_tracing_for_bugreport=1 && property:persist.traced.enable=1 && property:ro.debuggable=1
+    wait_for_prop sys.trace.traced_started 1
     start perfetto_persistent_sysui_tracing_for_bugreport
