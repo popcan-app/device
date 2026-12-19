@@ -77,6 +77,13 @@ final class Screen {
         return new JSONObject().put("display", id).put("streams", n);
     }
 
+    static boolean streaming(int display) {
+        for (Stream s : streams) {
+            if (s.display == display) return true;
+        }
+        return false;
+    }
+
     private static int fastest() {
         int f = 0;
         for (Stream s : streams) f = Math.max(f, s.maxFps);

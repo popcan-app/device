@@ -766,3 +766,10 @@ Measured on a 2-vCPU server with Chromium scrolling under an open stream, the ph
 
 - **`streams <count> <fps>`.** The system app now tells the HWC wrapper the highest `maxFps` among the open streams with their count; the wrapper's stream period is the longer of that and the base period (at most 30 a second, 108). An old wrapper reads only the count, as before.
 - **Boost still wins.** Input, launches and screenshots boost the compositor to 20 Hz for 400 ms (85) even under a slower stream, so what an agent does settles at the same speed and its screenshot shows the result, whatever the owner chose for the live screen.
+
+## 112. Queued input under an open stream doesn't boost the compositor (2026-12-19, amends 111)
+
+Measured again after 111 on the same 2-vCPU server, scrolling Chromium through the stream at 10 frames a second still took about 1.3 cores. The swipes themselves boosted the compositor to 20 Hz for 400 ms each (85), and a person scrolling sends input more often than that, so the stream's rate never applied while anyone touched the screen.
+
+- **Who boosts.** Input sent with `wait:false` on a display that has an open screen stream is the person watching it (Popcan's live screen sends its input that way), and the stream's `maxFps` is what they chose, so it doesn't boost. Every other input does, as before: agents send with `wait:true`, and so do tools that act on a display nobody watches, so their actions are drawn at 20 Hz and a screenshot right after shows them (85, 95).
+- **Screenshots still boost.** `Screenshots` boosts as before whatever streams are open.

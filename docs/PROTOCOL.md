@@ -761,6 +761,12 @@ client that drives several displays in parallel sends `wait:false` (the
 reply `{queued:true}` comes at once and errors are not reported) or uses
 one connection per display. A gesture longer than 60 s is cut there.
 
+A gesture briefly speeds the compositor up (20 frames a second for 0.4 s)
+so that its result is drawn and a screenshot taken next shows it. A
+`wait:false` gesture on a display with an open screen stream doesn't: the
+person watching that stream sends it, and the stream's `maxFps` already
+sets how fast the display is drawn.
+
 With `wait:true` the reply comes once the gesture is done: its down and up
 events each reached a window (the motion in between is not waited for),
 or `rejected` when nothing on the display took one, such as a tap on an
