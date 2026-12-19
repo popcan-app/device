@@ -100,24 +100,25 @@ func TestChromiumRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for release, ok := range map[string]bool{
-		"160.0.8195.35":  true,
-		"v1.0.0":         true,
-		"v0.0.0":         true,
-		"v12.34.567":     true,
-		"":               false,
-		"1.0.0":          false,
-		"v1.0":           false,
-		"v1.0.0.0":       false,
-		"v01.0.0":        false,
-		"V1.0.0":         false,
-		"v1.0.0-rc.1":    false,
-		"160.0.8195":     false,
-		"160.0.8195.35a": false,
-		"v1.0.0/../x":    false,
-		"latest":         false,
-		"'v1.0.0'":       false,
-	} {
+	cases := map[string]bool{
+		parsed.Chromium.Version: true,
+		"v1.0.0":                true,
+		"v0.0.0":                true,
+		"v12.34.567":            true,
+		"":                      false,
+		"1.0.0":                 false,
+		"v1.0":                  false,
+		"v1.0.0.0":              false,
+		"v01.0.0":               false,
+		"V1.0.0":                false,
+		"v1.0.0-rc.1":           false,
+		"160.0.8195":            false,
+		"160.0.8195.35a":        false,
+		"v1.0.0/../x":           false,
+		"latest":                false,
+		"'v1.0.0'":              false,
+	}
+	for release, ok := range cases {
 		t.Run(release, func(t *testing.T) {
 			text := strings.Replace(string(good), "release: "+parsed.Chromium.Release+"\n", "release: \""+release+"\"\n", 1)
 			p, err := parse([]byte(text))
