@@ -9,6 +9,7 @@ import android.os.SystemClock;
 import android.os.SystemProperties;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.function.IntSupplier;
 
 final class Hwc {
     private static final String SOCKET = "popcan.hwc";
@@ -51,10 +52,8 @@ final class Hwc {
         } while (SystemClock.uptimeMillis() < end);
     }
 
-    static void streams(int count, int fps) {
-        int n = Math.max(0, count);
-        int f = Math.max(0, fps);
-        handler().post(() -> send("streams " + n + " " + f + "\n"));
+    static void streams(IntSupplier count) {
+        handler().post(StreamCount.notice(count, Hwc::send));
     }
 
     private static void send(String msg) {

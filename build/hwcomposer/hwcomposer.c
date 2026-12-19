@@ -84,7 +84,6 @@ struct device {
     int64_t base_ns;
     int64_t boost_until_ns;
     int streams;
-    int64_t stream_ns;
     int vsync_on;
     int stop;
     int listen_fd;
@@ -170,7 +169,7 @@ static void* vsync_main(void* arg) {
         }
         int64_t now = mono_ns();
         update_idle_prop(d, now);
-        int64_t period = popcan_vsync_period(d->base_ns, d->streams, d->stream_ns, now, d->boost_until_ns);
+        int64_t period = popcan_vsync_period(d->base_ns, d->streams, now, d->boost_until_ns);
         if (next_ns > now + period) next_ns = now + period;
         if (now < next_ns) {
             struct timespec ts = {.tv_sec = next_ns / 1000000000LL, .tv_nsec = next_ns % 1000000000LL};
@@ -195,13 +194,10 @@ static void handle_client(struct device* d, int fd) {
     buf[n] = 0;
     pthread_mutex_lock(&d->mu);
     if (strncmp(buf, "streams ", 8) == 0) {
-        char* rest = NULL;
-        long s = strtol(buf + 8, &rest, 10);
+        int s = atoi(buf + 8);
         if (s < 0) s = 0;
         if (s > 64) s = 64;
-        d->streams = (int)s;
-        long fps = rest && *rest == ' ' ? strtol(rest + 1, NULL, 10) : 0;
-        d->stream_ns = popcan_stream_period(fps > 0 && fps <= 1000 ? (int)fps : 0);
+        d->streams = s;
         update_idle_prop(d, mono_ns());
         pthread_cond_broadcast(&d->cond);
     } else if (strncmp(buf, "boost", 5) == 0) {

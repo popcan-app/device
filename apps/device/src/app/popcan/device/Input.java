@@ -97,7 +97,7 @@ final class Input {
     }
 
     private static JSONObject schedule(JSONObject p, int display, Gesture g) throws Exception {
-        if (p.optBoolean("wait", true) || !Screen.streaming(display)) Hwc.boost();
+        Hwc.boost();
         ExecutorService w = workers.computeIfAbsent(display, d -> Executors.newSingleThreadExecutor());
         Future<?> f = w.submit(() -> {
             g.run();
