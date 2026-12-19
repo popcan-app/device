@@ -120,7 +120,8 @@ The system app's user-visible texts live in popcan-app/translations (`locales/en
 
 On 2026-12-04 the arm64 image was built and booted in a Lima VM (Ubuntu, kernel 7.0, 6 vCPU on Apple Silicon) with `scripts/boot.sh` and that seccomp profile, unprivileged, then checked over adb:
 
-- `sys.boot_completed=1` 8 s after `docker run` on a fresh volume; about 830 MiB of memory once idle. Image 848 MB compressed.
+- `sys.boot_completed=1` 8 s after `docker run` on a fresh volume. Image 848 MB compressed.
+- Idle memory, measured again on 2026-12-19 on an amd64 Alpine host with Podman (8 GiB, zram), 8 minutes after a boot on a fresh volume with nothing launched: 860-1020 MiB of PSS in `dumpsys meminfo` (system_server alone differs by 70 MiB between boots) and 1180-1190 MiB in the container's cgroup (`memory.current`), 725-730 MiB of it anonymous, nothing swapped. Turning off the tracing daemons (DECISIONS 107) is within that spread. A phone in use for an hour held about 1.5 GiB of PSS.
 - Launcher3, LatinIME, Provision, ManagedProvisioning, Browser2, Calendar, Music, QuickSearchBox, Traceur, BasicDreams, EasterEgg, WallpaperCropper, MtpService, DynamicSystemInstallationService and PrintRecommendationService absent (`pm path`).
 - `dumpsys webviewupdate`: current provider `com.android.webview` 159.0.8154.58. Role holders: browser `org.chromium.chrome` (159.0.8154.58), home `app.popcan.device`. Opening `http://example.com` starts `ChromeTabbedActivity`. Recents component `app.popcan.device/.RecentsActivity`, and `recents.show` and the home key switch between recents and home.
 - `cmd wifi status`: connected to `FizzBuzz` (and to `CanOfWorms` with `POPCAN_WIFI_SSID`), the network is `WIFI CONNECTED` in `dumpsys connectivity`; `WifiInfo` MAC equals `POPCAN_WIFI_MAC`.
