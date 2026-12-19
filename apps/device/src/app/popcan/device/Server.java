@@ -136,6 +136,7 @@ final class Server {
                 hello.getJSONArray("features").put("audioOut");
                 AppSettings.features(hello.getJSONArray("features"));
                 hello.getJSONArray("features").put("pendingChoices").put("guardedBinds");
+                hello.getJSONArray("features").put("a11yMode").put("uiBridge");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -370,6 +371,14 @@ final class Server {
                 return Ui::scrollTo;
             case "ui.watch":
                 return Ui::watch;
+            case "ui.subscribe":
+                return UiStream::subscribe;
+            case "ui.global":
+                return Ui::global;
+            case "a11y.state":
+                return p -> Reach.state();
+            case "a11y.set":
+                return Reach::set;
             case "browser.open":
                 return p -> Browser.openCall(app, p);
             case "browser.close":

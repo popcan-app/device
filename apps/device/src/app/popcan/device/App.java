@@ -50,6 +50,7 @@ public class App extends Application {
         Nfc.start(this);
         DeviceControl.start(this);
         Ui.start(this);
+        Reach.start(this);
         Browser.start(this);
         Network.start(this);
         Packages.start(this);

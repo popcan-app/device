@@ -1,5 +1,6 @@
 package app.popcan.device;
 
+import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
 import android.content.ComponentName;
@@ -16,6 +17,8 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.SparseArray;
+import android.view.KeyEvent;
+import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -56,33 +59,34 @@ final class Ui {
         setWeb(false);
     }
 
-    private static String marker() {
-        return new ComponentName(context, WebAccessibility.class).flattenToString();
+    private static void setWeb(boolean on) {
+        enable(new ComponentName(context, WebAccessibility.class), on);
+        web = on;
     }
 
-    private static synchronized void setWeb(boolean on) {
+    static synchronized void enable(ComponentName component, boolean on) {
+        String me = component.flattenToString();
         ContentResolver cr = context.getContentResolver();
         String current = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         StringBuilder next = new StringBuilder();
         if (current != null) {
             for (String s : current.split(":")) {
-                if (s.isEmpty() || s.equals(marker())) continue;
+                if (s.isEmpty() || s.equals(me)) continue;
                 if (next.length() > 0) next.append(':');
                 next.append(s);
             }
         }
         boolean others = next.length() > 0;
-        if (on) next.append(others ? ":" : "").append(marker());
+        if (on) next.append(others ? ":" : "").append(me);
         String value = next.toString();
         if (!value.equals(current == null ? "" : current)) {
             Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, value);
             if (on) Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1);
         }
-        web = on;
     }
 
-    private static void sawNode(AccessibilityNodeInfo n) {
-        if (web || n.getChildCount() != 0) return;
+    static void sawNode(AccessibilityNodeInfo n) {
+        if (web || n.getChildCount() != 0 || Reach.bridge() != null) return;
         CharSequence c = n.getClassName();
         CharSequence d = n.getContentDescription();
         if ((c != null && "android.webkit.WebView".contentEquals(c)) || (d != null && "Web View".contentEquals(d))) {
@@ -97,7 +101,7 @@ final class Ui {
 
     private static synchronized UiAutomation ui() throws Exception {
         handler.removeCallbacks(idle);
-        if (!watching) handler.postDelayed(idle, IDLE_MS);
+        if (!held()) handler.postDelayed(idle, IDLE_MS);
         if (automation != null) return automation;
         Class<?> iconn = Class.forName("android.app.IUiAutomationConnection");
         Object conn = Class.forName("android.app.UiAutomationConnection").getConstructor().newInstance();
@@ -113,7 +117,7 @@ final class Ui {
                 | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
         info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
         u.setServiceInfo(info);
-        u.setOnAccessibilityEventListener(Ui::onEvent);
+        u.setOnAccessibilityEventListener(e -> onEvent(e, false));
         long until = SystemClock.uptimeMillis() + 3000;
         while (u.getWindowsOnAllDisplays().size() == 0 && SystemClock.uptimeMillis() < until) SystemClock.sleep(50);
         automation = u;
@@ -133,8 +137,27 @@ final class Ui {
         }
     }
 
+    private static boolean held() {
+        return watching || (UiStream.holds() && Reach.bridge() == null);
+    }
+
+    static void holdChanged() {
+        if (handler == null) return;
+        handler.post(() -> {
+            if (held()) {
+                try {
+                    ui();
+                } catch (Exception ignored) {
+                }
+            } else {
+                handler.removeCallbacks(idle);
+                handler.postDelayed(idle, IDLE_MS);
+            }
+        });
+    }
+
     private static synchronized void disconnectIfIdle() {
-        if (watching || automation == null) return;
+        if (held() || automation == null) return;
         try {
             UiAutomation.class.getMethod("disconnect").invoke(automation);
         } catch (Exception ignored) {
@@ -177,7 +200,20 @@ final class Ui {
         return r;
     }
 
-    private static void onEvent(AccessibilityEvent e) {
+    static void onEvent(AccessibilityEvent e, boolean reach) {
+        if (handler == null || reach == (Reach.bridge() == null)) return;
+        AccessibilityEvent copy = new AccessibilityEvent(e);
+        handler.post(() -> handle(copy));
+    }
+
+    private static void handle(AccessibilityEvent e) {
+        int t = e.getEventType();
+        if (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED) Reach.foregroundMayHaveChanged();
+        UiStream.onEvent(e);
+        changed(e);
+    }
+
+    private static void changed(AccessibilityEvent e) {
         int t = e.getEventType();
         if (t != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && t != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
                 && t != AccessibilityEvent.TYPE_WINDOWS_CHANGED && t != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
@@ -211,10 +247,19 @@ final class Ui {
         if (d != null) Server.emit("ui.changed", d);
     }
 
+    private static SparseArray<List<AccessibilityWindowInfo>> allWindows() throws Exception {
+        ReachService r = Reach.bridge();
+        if (r != null) return r.getWindowsOnAllDisplays();
+        return ui().getWindowsOnAllDisplays();
+    }
+
+    static List<AccessibilityWindowInfo> windowsOn(int display) throws Exception {
+        return windows(new JSONObject().put("display", display));
+    }
+
     private static List<AccessibilityWindowInfo> windows(JSONObject p) throws Exception {
-        UiAutomation u = ui();
         List<AccessibilityWindowInfo> out = new ArrayList<>();
-        SparseArray<List<AccessibilityWindowInfo>> all = u.getWindowsOnAllDisplays();
+        SparseArray<List<AccessibilityWindowInfo>> all = allWindows();
         boolean one = p.has("display");
         int want = p.optInt("display", 0);
         for (int i = 0; i < all.size(); i++) {
@@ -239,7 +284,8 @@ final class Ui {
             JSONObject o = window(w);
             if (root != null) {
                 JSONArray nodes = new JSONArray();
-                node(root, "w" + w.getId() + ":", compact, budget, nodes);
+                Walk k = new Walk(w.getId(), w.getDisplayId());
+                node(root, "w" + w.getId() + ":", k.id(root, null, 0), k, compact, budget, nodes);
                 o.put("nodes", nodes);
             }
             ws.put(o);
@@ -247,7 +293,74 @@ final class Ui {
         return new JSONObject().put("windows", ws).put("truncated", budget[0] <= 0);
     }
 
-    private static JSONObject window(AccessibilityWindowInfo w) throws Exception {
+    static final class Walk {
+        final int windowId, display;
+        final java.util.Set<String> seen = new java.util.HashSet<>();
+
+        Walk(int windowId, int display) {
+            this.windowId = windowId;
+            this.display = display;
+        }
+
+        String id(AccessibilityNodeInfo n, String parent, int ordinal) {
+            String s = UiIds.source(windowId, sourceNodeId(n));
+            if (s == null) s = UiIds.fallback(windowId, parent, UiIds.sibling(str(n.getClassName()), n.getViewIdResourceName()), ordinal);
+            return UiIds.unique(s, seen);
+        }
+
+        List<String> kids(AccessibilityNodeInfo n, String id, List<AccessibilityNodeInfo> out, List<Integer> at) {
+            List<String> ids = new ArrayList<>();
+            java.util.Map<String, Integer> ordinals = new java.util.HashMap<>();
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c == null) continue;
+                String key = UiIds.sibling(str(c.getClassName()), c.getViewIdResourceName());
+                int o = ordinals.merge(key, 1, Integer::sum) - 1;
+                out.add(c);
+                if (at != null) at.add(i);
+                ids.add(id(c, id, o));
+            }
+            return ids;
+        }
+    }
+
+    private static java.lang.reflect.Method sourceNodeId;
+    private static boolean noSourceNodeId;
+
+    private static long sourceNodeId(AccessibilityNodeInfo n) {
+        if (noSourceNodeId) return -1;
+        try {
+            if (sourceNodeId == null) sourceNodeId = AccessibilityNodeInfo.class.getMethod("getSourceNodeId");
+            return (long) sourceNodeId.invoke(n);
+        } catch (Exception e) {
+            noSourceNodeId = true;
+            return -1;
+        }
+    }
+
+    static String nodeId(AccessibilityNodeInfo n) {
+        String s = UiIds.source(n.getWindowId(), sourceNodeId(n));
+        if (s != null) return s;
+        List<AccessibilityNodeInfo> chain = new ArrayList<>();
+        for (AccessibilityNodeInfo c = n; c != null && chain.size() < 200; c = c.getParent()) chain.add(0, c);
+        Walk k = new Walk(n.getWindowId(), -1);
+        String id = k.id(chain.get(0), null, 0);
+        for (int i = 1; i < chain.size(); i++) {
+            AccessibilityNodeInfo parent = chain.get(i - 1), want = chain.get(i);
+            List<AccessibilityNodeInfo> kids = new ArrayList<>();
+            List<String> ids = k.kids(parent, id, kids, null);
+            int at = kids.indexOf(want);
+            if (at < 0) return id;
+            id = ids.get(at);
+        }
+        return id;
+    }
+
+    static String str(CharSequence s) {
+        return s == null ? null : s.toString();
+    }
+
+    static JSONObject window(AccessibilityWindowInfo w) throws Exception {
         Rect r = new Rect();
         w.getBoundsInScreen(r);
         JSONObject o = new JSONObject().put("windowId", w.getId()).put("display", w.getDisplayId()).put("type", windowType(w.getType()))
@@ -279,17 +392,19 @@ final class Ui {
         }
     }
 
-    private static void node(AccessibilityNodeInfo n, String path, boolean compact, int[] budget, JSONArray out) throws Exception {
+    private static void node(AccessibilityNodeInfo n, String path, String id, Walk k, boolean compact, int[] budget, JSONArray out) throws Exception {
         if (budget[0]-- <= 0) return;
         sawNode(n);
         boolean keep = !compact || meaningful(n);
         JSONArray kids = keep ? new JSONArray() : out;
-        for (int i = 0; i < n.getChildCount(); i++) {
-            AccessibilityNodeInfo c = n.getChild(i);
-            if (c != null) node(c, path + (path.endsWith(":") ? "" : ".") + i, compact, budget, kids);
+        List<AccessibilityNodeInfo> cs = new ArrayList<>();
+        List<Integer> at = new ArrayList<>();
+        List<String> ids = k.kids(n, id, cs, at);
+        for (int i = 0; i < cs.size(); i++) {
+            node(cs.get(i), path + (path.endsWith(":") ? "" : ".") + at.get(i), ids.get(i), k, compact, budget, kids);
         }
         if (!keep) return;
-        JSONObject o = describe(n, path);
+        JSONObject o = describe(n, path, id, k.display);
         if (kids.length() > 0) o.put("children", kids);
         out.put(o);
     }
@@ -304,15 +419,28 @@ final class Ui {
     }
 
     private static JSONObject describe(AccessibilityNodeInfo n, String ref) throws Exception {
-        JSONObject o = new JSONObject().put("ref", ref).put("role", role(n));
+        return describe(n, ref, nodeId(n), -1);
+    }
+
+    static JSONObject describe(AccessibilityNodeInfo n, String ref, String id, int display) throws Exception {
+        JSONObject o = new JSONObject();
+        if (ref != null) o.put("ref", ref);
+        if (id != null) o.put("nodeId", id);
+        o.put("role", role(n));
+        boolean secret = secret(n);
         if (n.getClassName() != null) o.put("class", n.getClassName().toString());
         String name = name(n);
         if (!name.isEmpty()) o.put("name", name);
-        if (!empty(n.getText())) o.put("text", n.getText().toString());
+        if (!empty(n.getText())) {
+            if (secret) o.put("textLength", n.getText().length());
+            else o.put("text", n.getText().toString());
+        }
         if (!empty(n.getContentDescription())) o.put("desc", n.getContentDescription().toString());
         if (!empty(n.getHintText())) o.put("hint", n.getHintText().toString());
         if (n.getViewIdResourceName() != null) o.put("id", n.getViewIdResourceName());
         if (n.getPackageName() != null) o.put("package", n.getPackageName().toString());
+        if (display < 0 && n.getWindow() != null) display = n.getWindow().getDisplayId();
+        if (display >= 0) o.put("display", display);
         Rect r = new Rect();
         n.getBoundsInScreen(r);
         o.put("bounds", bounds(r));
@@ -326,7 +454,174 @@ final class Ui {
         if (n.isEditable()) o.put("editable", true);
         if (n.isPassword()) o.put("password", true);
         if (!n.isVisibleToUser()) o.put("visible", false);
+        semantics(n, o, secret);
         return o;
+    }
+
+    private static boolean secret(AccessibilityNodeInfo n) {
+        return n.isPassword() || InputTypes.secret(n.getInputType());
+    }
+
+    private static void semantics(AccessibilityNodeInfo n, JSONObject o, boolean secret) throws Exception {
+        JSONArray actions = new JSONArray(), custom = new JSONArray();
+        JSONObject labels = new JSONObject();
+        boolean canExpand = false, canCollapse = false;
+        for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) {
+            String an = ACTION_NAMES.get(a.getId());
+            if (an == null) {
+                JSONObject c = new JSONObject().put("id", a.getId());
+                if (a.getLabel() != null) c.put("label", a.getLabel().toString());
+                custom.put(c);
+                continue;
+            }
+            actions.put(an);
+            if (a.getLabel() != null && a.getLabel().length() > 0) labels.put(an, a.getLabel().toString());
+            canExpand |= an.equals("expand");
+            canCollapse |= an.equals("collapse");
+        }
+        if (actions.length() > 0) o.put("actions", actions);
+        if (labels.length() > 0) o.put("actionLabels", labels);
+        if (custom.length() > 0) o.put("customActions", custom);
+        if (!empty(n.getStateDescription())) o.put("stateDescription", n.getStateDescription().toString());
+        CharSequence supplemental = optional(n::getSupplementalDescription);
+        if (!empty(supplemental)) o.put("supplementalDescription", supplemental.toString());
+        if (!empty(n.getTooltipText())) o.put("tooltip", n.getTooltipText().toString());
+        if (!empty(n.getContainerTitle())) o.put("containerTitle", n.getContainerTitle().toString());
+        if (n.isHeading()) o.put("heading", true);
+        if (!empty(n.getPaneTitle())) o.put("paneTitle", n.getPaneTitle().toString());
+        if (n.isContentInvalid() || !empty(n.getError())) {
+            o.put("invalid", true);
+            if (!empty(n.getError())) o.put("error", n.getError().toString());
+        }
+        if (n.getLiveRegion() == View.ACCESSIBILITY_LIVE_REGION_POLITE) o.put("liveRegion", "polite");
+        else if (n.getLiveRegion() == View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE) o.put("liveRegion", "assertive");
+        String input = InputTypes.name(n.getInputType());
+        if (input != null) o.put("inputType", input);
+        if (InputTypes.multiLine(n.getInputType()) || n.isMultiLine()) o.put("multiLine", true);
+        Boolean required = optional(n::isFieldRequired);
+        if (required != null && required) o.put("required", true);
+        Integer expanded = optional(n::getExpandedState);
+        if (expanded != null && expanded != AccessibilityNodeInfo.EXPANDED_STATE_UNDEFINED) {
+            o.put("expanded", expanded != AccessibilityNodeInfo.EXPANDED_STATE_COLLAPSED);
+        } else if (canExpand != canCollapse) {
+            o.put("expanded", canCollapse);
+        }
+        Integer checked = optional(n::getChecked);
+        if (checked != null && checked == AccessibilityNodeInfo.CHECKED_STATE_PARTIAL) o.put("checkedState", "mixed");
+        else if (n.isCheckable()) o.put("checkedState", n.isChecked() ? "true" : "false");
+        if (n.isAccessibilityFocused()) o.put("accessibilityFocused", true);
+        if (!n.isImportantForAccessibility()) o.put("important", false);
+        if (n.isEditable() && !secret && n.getTextSelectionStart() >= 0) {
+            o.put("selection", new JSONArray().put(n.getTextSelectionStart()).put(n.getTextSelectionEnd()));
+        }
+        AccessibilityNodeInfo.RangeInfo range = n.getRangeInfo();
+        if (range != null) {
+            JSONObject g = new JSONObject().put("type", RANGE_TYPES[Math.max(0, Math.min(RANGE_TYPES.length - 1, range.getType()))]);
+            if (range.getType() != AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_INDETERMINATE) {
+                g.put("min", (double) range.getMin()).put("max", (double) range.getMax()).put("current", (double) range.getCurrent());
+            }
+            o.put("range", g);
+        }
+        AccessibilityNodeInfo.CollectionInfo coll = n.getCollectionInfo();
+        if (coll != null) {
+            JSONObject c = new JSONObject().put("rows", coll.getRowCount()).put("columns", coll.getColumnCount())
+                    .put("selectionMode", SELECTION_MODES[Math.max(0, Math.min(SELECTION_MODES.length - 1, coll.getSelectionMode()))]);
+            if (coll.isHierarchical()) c.put("hierarchical", true);
+            if (coll.getItemCount() != AccessibilityNodeInfo.CollectionInfo.UNDEFINED) c.put("itemCount", coll.getItemCount());
+            o.put("collection", c);
+        }
+        AccessibilityNodeInfo.CollectionItemInfo item = n.getCollectionItemInfo();
+        if (item != null) {
+            JSONObject c = new JSONObject().put("row", item.getRowIndex()).put("rowSpan", item.getRowSpan())
+                    .put("column", item.getColumnIndex()).put("columnSpan", item.getColumnSpan());
+            if (item.isHeading()) c.put("heading", true);
+            if (item.isSelected()) c.put("selected", true);
+            if (item.getRowTitle() != null) c.put("rowTitle", item.getRowTitle());
+            if (item.getColumnTitle() != null) c.put("columnTitle", item.getColumnTitle());
+            o.put("collectionItem", c);
+        }
+        List<AccessibilityNodeInfo> labeledBy = optional(n::getLabeledByList);
+        if (labeledBy == null) {
+            AccessibilityNodeInfo one = n.getLabeledBy();
+            labeledBy = one == null ? java.util.Collections.emptyList() : java.util.Collections.singletonList(one);
+        }
+        if (!labeledBy.isEmpty()) {
+            JSONArray ids = new JSONArray();
+            for (AccessibilityNodeInfo l : labeledBy) if (l != null) ids.put(nodeId(l));
+            if (ids.length() > 0) o.put("labeledBy", ids);
+        }
+        AccessibilityNodeInfo before = n.getTraversalBefore(), after = n.getTraversalAfter();
+        if (before != null) o.put("traversalBefore", nodeId(before));
+        if (after != null) o.put("traversalAfter", nodeId(after));
+    }
+
+    private interface Getter<T> {
+        T get();
+    }
+
+    private static <T> T optional(Getter<T> g) {
+        try {
+            return g.get();
+        } catch (LinkageError | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static final String[] RANGE_TYPES = {"int", "float", "percent", "indeterminate"};
+    private static final String[] SELECTION_MODES = {"none", "single", "multiple"};
+    private static final java.util.Map<Integer, String> ACTION_NAMES = new java.util.HashMap<>();
+    private static final java.util.Map<String, AccessibilityNodeInfo.AccessibilityAction> ACTIONS = new java.util.HashMap<>();
+
+    private static void action(AccessibilityNodeInfo.AccessibilityAction a, String name) {
+        ACTION_NAMES.put(a.getId(), name);
+        ACTIONS.put(name, a);
+    }
+
+    static {
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_FOCUS, "focus");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_FOCUS, "clearFocus");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SELECT, "select");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_SELECTION, "clearSelection");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK, "click");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK, "longClick");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS, "accessibilityFocus");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS, "clearAccessibilityFocus");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_NEXT_AT_MOVEMENT_GRANULARITY, "nextAtGranularity");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY, "previousAtGranularity");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_NEXT_HTML_ELEMENT, "nextHtmlElement");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_PREVIOUS_HTML_ELEMENT, "previousHtmlElement");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD, "scrollForward");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD, "scrollBackward");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_COPY, "copy");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE, "paste");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_CUT, "cut");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_SELECTION, "setSelection");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND, "expand");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_COLLAPSE, "collapse");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS, "dismiss");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT, "setText");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN, "showOnScreen");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_TO_POSITION, "scrollToPosition");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP, "scrollUp");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN, "scrollDown");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT, "scrollLeft");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT, "scrollRight");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_IN_DIRECTION, "scrollInDirection");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_UP, "pageUp");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_DOWN, "pageDown");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_LEFT, "pageLeft");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_PAGE_RIGHT, "pageRight");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK, "contextClick");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS, "setProgress");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_MOVE_WINDOW, "moveWindow");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_TOOLTIP, "showTooltip");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_HIDE_TOOLTIP, "hideTooltip");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_PRESS_AND_HOLD, "pressAndHold");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER, "imeEnter");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_DRAG_START, "dragStart");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_DRAG_DROP, "dragDrop");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_DRAG_CANCEL, "dragCancel");
+        action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_TEXT_SUGGESTIONS, "showTextSuggestions");
     }
 
     private static JSONArray bounds(Rect r) {
@@ -337,8 +632,8 @@ final class Ui {
         if (!empty(n.getContentDescription())) return n.getContentDescription().toString();
         if (n.isEditable() && !empty(n.getHintText())) return n.getHintText().toString();
         AccessibilityNodeInfo label = n.getLabeledBy();
-        if (label != null && !empty(label.getText())) return label.getText().toString().trim();
-        if (!empty(n.getText())) return n.getText().toString();
+        if (label != null && !empty(label.getText()) && !secret(label)) return label.getText().toString().trim();
+        if (!empty(n.getText()) && !secret(n)) return n.getText().toString();
         if (!empty(n.getHintText())) return n.getHintText().toString();
         return "";
     }
@@ -507,7 +802,7 @@ final class Ui {
         boolean exact = q.optBoolean("exact", false);
         if (q.has("role") && !q.optString("role").equals(role(n))) return false;
         if (q.has("name") && !same(name(n), q.optString("name"), exact)) return false;
-        if (q.has("text") && !same(n.getText() == null ? "" : n.getText().toString(), q.optString("text"), exact)) return false;
+        if (q.has("text") && !same(n.getText() == null || secret(n) ? "" : n.getText().toString(), q.optString("text"), exact)) return false;
         if (q.has("desc") && !same(n.getContentDescription() == null ? "" : n.getContentDescription().toString(), q.optString("desc"), exact)) return false;
         if (q.has("id")) {
             String id = n.getViewIdResourceName();
@@ -614,9 +909,45 @@ final class Ui {
         return new JSONObject().put("matches", a);
     }
 
+    private static Match resolveId(String id) throws Exception {
+        int window = UiIds.window(id);
+        if (window < 0) throw new Server.Failure("bad_params", "nodeId: as ui.tree, ui.find or ui.subscribe gave it");
+        AccessibilityNodeInfo cached = UiStream.lookup(id);
+        if (cached != null && cached.refresh()) return new Match(cached, null);
+        for (AccessibilityWindowInfo w : windows(new JSONObject())) {
+            if (w.getId() != window) continue;
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null) break;
+            Walk k = new Walk(window, w.getDisplayId());
+            List<AccessibilityNodeInfo> stack = new ArrayList<>();
+            List<String> ids = new ArrayList<>();
+            List<String> refs = new ArrayList<>();
+            stack.add(root);
+            ids.add(k.id(root, null, 0));
+            refs.add("w" + window + ":");
+            int budget = MAX_NODES;
+            while (!stack.isEmpty() && budget-- > 0) {
+                int last = stack.size() - 1;
+                AccessibilityNodeInfo n = stack.remove(last);
+                String nid = ids.remove(last), ref = refs.remove(last);
+                if (nid.equals(id)) return new Match(n, ref);
+                List<AccessibilityNodeInfo> cs = new ArrayList<>();
+                List<Integer> at = new ArrayList<>();
+                List<String> cids = k.kids(n, nid, cs, at);
+                for (int i = cs.size() - 1; i >= 0; i--) {
+                    stack.add(cs.get(i));
+                    ids.add(cids.get(i));
+                    refs.add(ref + (ref.endsWith(":") ? "" : ".") + at.get(i));
+                }
+            }
+        }
+        throw new Server.Failure("not_found", "the element " + id + " is gone");
+    }
+
     private static Match ready(JSONObject p, long deadline) throws Exception {
+        if (p.has("nodeId")) return resolveId(p.getString("nodeId"));
         if (p.has("ref")) return resolve(p.getString("ref"));
-        if (!selector(p)) throw new Server.Failure("bad_params", "give ref or a selector");
+        if (!selector(p)) throw new Server.Failure("bad_params", "give nodeId, ref or a selector");
         int index = p.optInt("index", 0);
         Rect last = null;
         for (;;) {
@@ -695,11 +1026,102 @@ final class Ui {
             case "showOnScreen":
                 ok = n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
                 break;
+            case "accessibilityFocus":
+            case "clearAccessibilityFocus":
+            case "select":
+            case "expand":
+            case "collapse":
+            case "dismiss":
+            case "copy":
+            case "cut":
+            case "paste":
+            case "contextClick":
+            case "imeEnter":
+                ok = n.performAction(ACTIONS.get(action).getId());
+                break;
+            case "setProgress": {
+                if (!(p.opt("progress") instanceof Number)) throw new Server.Failure("bad_params", "progress: a number");
+                Bundle b = new Bundle();
+                b.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, (float) p.getDouble("progress"));
+                ok = n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(), b);
+                break;
+            }
+            case "setSelection": {
+                if (!p.has("start")) throw new Server.Failure("bad_params", "start: required");
+                Bundle b = new Bundle();
+                b.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, p.getInt("start"));
+                b.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, p.optInt("end", p.getInt("start")));
+                ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, b);
+                break;
+            }
+            case "nextAtGranularity":
+            case "previousAtGranularity": {
+                Integer g = GRANULARITIES.get(p.optString("granularity", ""));
+                if (g == null) throw new Server.Failure("bad_params", "granularity: character, word, line, paragraph or page");
+                Bundle b = new Bundle();
+                b.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT, g);
+                b.putBoolean(AccessibilityNodeInfo.ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN, p.optBoolean("extendSelection", false));
+                ok = n.performAction(action.equals("nextAtGranularity") ? AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY
+                        : AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY, b);
+                break;
+            }
+            case "custom": {
+                if (!(p.opt("customId") instanceof Number)) throw new Server.Failure("bad_params", "customId: an id from customActions");
+                int id = p.getInt("customId");
+                boolean offered = false;
+                for (AccessibilityNodeInfo.AccessibilityAction a : n.getActionList()) offered |= a.getId() == id && !ACTION_NAMES.containsKey(id);
+                if (!offered) throw new Server.Failure("bad_params", "customId: the element offers no such custom action");
+                ok = n.performAction(id);
+                break;
+            }
             default:
-                throw new Server.Failure("bad_params", "action: click, longClick, tap, setText, clear, focus, scrollForward, scrollBackward, showOnScreen");
+                throw new Server.Failure("bad_params", "action: click, longClick, tap, setText, clear, focus, scrollForward, scrollBackward, showOnScreen, "
+                        + "accessibilityFocus, clearAccessibilityFocus, select, expand, collapse, dismiss, copy, cut, paste, contextClick, imeEnter, "
+                        + "setProgress, setSelection, nextAtGranularity, previousAtGranularity, custom");
         }
         if (!ok) throw new Server.Failure("rejected", "the element refused " + action);
-        return new JSONObject().put("ref", m.ref).put("via", via);
+        JSONObject r = new JSONObject().put("via", via).put("nodeId", p.has("nodeId") ? p.getString("nodeId") : nodeId(n));
+        if (m.ref != null) r.put("ref", m.ref);
+        return r;
+    }
+
+    private static final java.util.Map<String, Integer> GRANULARITIES = new java.util.HashMap<>();
+
+    static {
+        GRANULARITIES.put("character", AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER);
+        GRANULARITIES.put("word", AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD);
+        GRANULARITIES.put("line", AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE);
+        GRANULARITIES.put("paragraph", AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH);
+        GRANULARITIES.put("page", AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PAGE);
+    }
+
+    private static final String[] GLOBAL = {"back", "home", "recents", "notifications", "quickSettings", "powerDialog", "lockScreen"};
+    private static final int[] GLOBAL_ACTIONS = {
+        AccessibilityService.GLOBAL_ACTION_BACK, AccessibilityService.GLOBAL_ACTION_HOME, AccessibilityService.GLOBAL_ACTION_RECENTS,
+        AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS,
+        AccessibilityService.GLOBAL_ACTION_POWER_DIALOG, AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN,
+    };
+    private static final int[] GLOBAL_KEYS = {KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_APP_SWITCH, KeyEvent.KEYCODE_NOTIFICATION};
+
+    static JSONObject global(JSONObject p) throws Exception {
+        String action = p.optString("action", "");
+        int i = java.util.Arrays.asList(GLOBAL).indexOf(action);
+        if (i < 0) throw new Server.Failure("bad_params", "action: " + String.join(", ", GLOBAL));
+        int display = p.optInt("display", 0);
+        if (display < 0) throw new Server.Failure("bad_params", "display must be a display id");
+        Hwc.boost();
+        ReachService r = Reach.bridge();
+        if (r != null && display == 0) {
+            if (!r.performGlobalAction(GLOBAL_ACTIONS[i])) throw new Server.Failure("rejected", "Android refused " + action);
+            return new JSONObject().put("via", "accessibility");
+        }
+        if (i < GLOBAL_KEYS.length) {
+            Input.key(new JSONObject().put("code", GLOBAL_KEYS[i]).put("display", display));
+            return new JSONObject().put("via", "key");
+        }
+        if (display != 0) throw new Server.Failure("unsupported", action + " exists only on display 0");
+        if (!ui().performGlobalAction(GLOBAL_ACTIONS[i])) throw new Server.Failure("rejected", "Android refused " + action);
+        return new JSONObject().put("via", "accessibility");
     }
 
     private static void tap(AccessibilityNodeInfo n, int ms) throws Exception {
