@@ -24,7 +24,8 @@ var Methods = []string{
 	"sensors.list", "sensors.set", "location.set", "location.clear",
 	"device.state", "device.rotation", "device.battery", "device.batteryReset", "device.locale", "device.time", "device.theme", "device.network", "device.animations", "device.sim", "device.gcm",
 	"nfc.state", "nfc.enable", "nfc.tag", "nfc.card", "nfc.respond", "nfc.reader", "nfc.transceive", "nfc.remove",
-	"ui.tree", "ui.find", "ui.act", "ui.wait", "ui.scrollTo", "ui.watch", "ui.capture", "ui.views",
+	"ui.tree", "ui.find", "ui.act", "ui.wait", "ui.scrollTo", "ui.watch", "ui.capture", "ui.views", "ui.subscribe", "ui.global",
+	"a11y.state", "a11y.set",
 	"input.tap", "input.swipe", "input.touch", "input.key",
 	"net.state", "net.routes.set", "net.default.set", "net.apps.set", "net.apps.clear", "net.reset", "net.owner", "net.uids", "net.mitm.window", "net.dns.set",
 	"net.isolation.state", "net.isolation.set",
@@ -102,6 +103,13 @@ const (
 	EventAppDataAudit          = "appdata.audit"
 	EventDeviceReady           = "device.ready"
 	EventPermissionsReconciled = "permissions.reconciled"
+	EventUISnapshot            = "ui.snapshot"
+	EventUIDelta               = "ui.delta"
+	EventUIAnnounce            = "ui.announce"
+	EventUIFocus               = "ui.focus"
+	EventUIScrolled            = "ui.scrolled"
+	EventUIPaneTitle           = "ui.paneTitle"
+	EventA11yChanged           = "a11y.changed"
 )
 
 type ImeSelection struct {
@@ -333,6 +341,13 @@ var eventTypes = map[string]func() any{
 	EventAppDataAudit:          func() any { return new(AppDataAudit) },
 	EventDeviceReady:           func() any { return new(Empty) },
 	EventPermissionsReconciled: func() any { return new(PermissionsReconciled) },
+	EventUISnapshot:            func() any { return new(UISnapshot) },
+	EventUIDelta:               func() any { return new(UIDelta) },
+	EventUIAnnounce:            func() any { return new(UIAnnounce) },
+	EventUIFocus:               func() any { return new(UIFocus) },
+	EventUIScrolled:            func() any { return new(UIScrollEvent) },
+	EventUIPaneTitle:           func() any { return new(UIPaneTitle) },
+	EventA11yChanged:           func() any { return new(A11yMode) },
 }
 
 func Events() []string { return slices.Sorted(maps.Keys(eventTypes)) }

@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -183,6 +183,8 @@ Features and what they bring, beyond the methods named after them:
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 | `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
 | `linkSelection` | `links`, `domains`, `selectedDomains` and `takenDomains` in `AppAccess`, `links` in `apps.access.set` ([App settings](#app-settings)) |
+| `a11yMode` | `a11y.state`, `a11y.set`, event `a11y.changed`: Accessibility mode, Popcan's own accessibility service turned on for the device or for listed apps and off while an excluded app is in front ([Accessibility mode](#accessibility-mode)) |
+| `uiBridge` | `ui.subscribe`, `ui.global`, the events `ui.snapshot`, `ui.delta`, `ui.announce`, `ui.focus`, `ui.scrolled` and `ui.paneTitle`, `nodeId` and `display` on every `Node`, the node semantics (`actions`, `customActions`, `stateDescription`, `heading`, `collection`, `range`, `expanded`, `checkedState`, …), `nodeId` in `ui.act` and `ui.capture`, the `ui.act` actions after `showOnScreen`, and password values left out of the tree ([UI bridge](#ui-bridge)) |
 | `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 
 ## Requests and replies
@@ -291,12 +293,16 @@ may change.
 | `nfc.remove` | `{id?}` | takes the tag, card or reader away |
 | `ui.tree` | `{display?, compact?=false}` | `{windows:[Window], truncated}`: every window of every display (or one) with its nodes |
 | `ui.find` | `Selector & {limit?=20}` | `{matches:[Node]}` |
-| `ui.act` | `(Selector \| {ref}) & {action?="click", value?, timeoutMs?=5000}` | `{ref, via:"accessibility"\|"tap"}` |
+| `ui.act` | `(Selector \| {ref} \| {nodeId}) & {action?="click", value?, progress?, start?, end?, granularity?, extendSelection?, customId?, timeoutMs?=5000}` | `{ref, nodeId?, via:"accessibility"\|"tap"}`; `nodeId`, the actions after `showOnScreen` and their parameters: feature `uiBridge` |
 | `ui.wait` | `Selector & {gone?=false, timeoutMs?=5000}` | `{match?}` |
 | `ui.scrollTo` | `Selector & {container?, maxScrolls?=20}` | `{match, scrolls}` |
 | `ui.watch` | `{on?=true, display?}` | `{watching, displays?}`: `ui.changed` events while on. Without `display` it watches every display (or stops); with it, it adds or removes that display (`displays` lists them), and removing one while every display is watched is `bad_params`. Global, not per connection. `display`: feature `uiWatchDisplays` |
-| `ui.capture` | `(Selector \| {ref}) & {pad?=0, maxSize?, timeoutMs?=5000}` | `{ref, display, bounds, width, height, png}`: the screen cropped to the element (base64 PNG) |
+| `ui.capture` | `(Selector \| {ref} \| {nodeId}) & {pad?=0, maxSize?, timeoutMs?=5000}` | `{ref, display, bounds, width, height, png}`: the screen cropped to the element (base64 PNG) |
 | `ui.views` | | `{text}`: the focused activity's View hierarchy (`dumpsys activity top`) |
+| `ui.subscribe` | `{display, on?=true, throttleMs?=200}` | `{displays, throttleMs?, paused?}`: `ui.snapshot` of that display, then `ui.delta` and the other bridge events while on; `throttleMs` is kept between 100 and 300. Global, not per connection; subscribing again sends a fresh snapshot. Feature `uiBridge` ([UI bridge](#ui-bridge)) |
+| `ui.global` | `{action, display?=0}` | `{via:"accessibility"\|"key"}`: `action` is `back`, `home`, `recents`, `notifications`, `quickSettings`, `powerDialog` or `lockScreen`. Feature `uiBridge` ([UI bridge](#ui-bridge)) |
+| `a11y.state` | | `A11yState` ([Accessibility mode](#accessibility-mode)) |
+| `a11y.set` | `{mode?, packages?, excludePackages?}` | `A11yState`: omitted keys keep their value; kept across restarts. Feature `a11yMode` |
 | `input.tap` | `{display?=0, x, y, ms?=50, wait?=true}` | |
 | `input.swipe` | `{display?=0, x1, y1, x2, y2, ms?=300, wait?=true}` | |
 | `input.touch` | `{display?=0, events:[{type:"down"\|"move"\|"up"\|"cancel", pointers:[{id, x, y}], pointer?, delayMs?}], wait?=true}` | any gesture, up to 10 pointers |
@@ -429,6 +435,13 @@ as the current input method; otherwise they fail with `no_editor`.
 | `nfc.apdu` | `{id, seq, data}`: a command APDU for the card; answer with `nfc.respond` |
 | `nfc.tag.written` | `{id, ndef, records}`: an app wrote the tag's NDEF message |
 | `ui.changed` | `{display, windowId, package?, kind:"window"\|"content"}`: per display at most one per 300 ms, sent 300 ms after the first change it covers (a `window` change wins over `content` ones), while `ui.watch` covers that display |
+| `ui.snapshot` | `{display, seq, windows:[Window], nodes:[Node], truncated, paused?}`: the whole display, flat, after `ui.subscribe`, after a pause and whenever a delta would be larger ([UI bridge](#ui-bridge)) |
+| `ui.delta` | `{display, seq, windows?, added:[Node], removed:[nodeId], changed:[Node], truncated}`: what changed since the last `ui.snapshot` or `ui.delta` of that display, at most one per `throttleMs` |
+| `ui.announce` | `{display, kind:"announcement"\|"liveRegion"\|"toast", politeness:"polite"\|"assertive", text, windowId?, nodeId?, package?}` |
+| `ui.focus` | `{display, kind:"input"\|"accessibility", windowId, nodeId, node}`: input or accessibility focus moved to that node |
+| `ui.scrolled` | `{display, windowId, nodeId, scrollX, scrollY, deltaX, deltaY, itemCount?, from?, to?}`: the last scroll of each node, sent just before the `ui.delta` that shows it |
+| `ui.paneTitle` | `{display, windowId, nodeId?, change:"appeared"\|"disappeared"\|"title", title, package?}` |
+| `a11y.changed` | `A11yState`: the mode, the lists, the bridge or the service changed |
 | `browser.opened` | `{display, taskId, created, url, from?}`: a link was routed to a display's Chromium window ([Browser per display](#browser-per-display)); `url` and `from` come from the app and are untrusted |
 | `browser.closed` | `{display, taskId, reason:"closed"\|"gone"}`: a display's routed Chromium window went away, closed by `browser.close` or `display.remove` (`closed`) or by anything else (`gone`), such as Chromium restarting itself after `device.locale`; checked once a second |
 | `clipboard.changed` | `Clip`: the primary clip changed, from an app or from `clipboard.set` |
@@ -1298,7 +1311,9 @@ The system app reads screens through Android's accessibility tree, the
 one UiAutomator, Appium and Maestro read, connected the way `uiautomator`
 connects (a `UiAutomation` client, not an accessibility service in the
 enabled list). It connects on the first `ui.*` call and disconnects after
-15 seconds without one, unless `ui.watch` is on. Chromium and WebView
+15 seconds without one, unless `ui.watch` is on or `ui.subscribe` holds it.
+While [Accessibility mode](#accessibility-mode) has Popcan's accessibility
+service on, every `ui.*` call reads through that service instead. Chromium and WebView
 build the page's tree only while an accessibility service is enabled, so
 when a call meets an empty web view the app also enables its own empty
 service (`app.popcan.device/.WebAccessibility`) and waits for the page;
@@ -1316,6 +1331,9 @@ button and a web button alike.
 - `ref` is the window id and the child path from its root. It stays valid
   while the window's structure does; when it doesn't, calls fail with
   `not_found` and the element has to be found again.
+- `nodeId` (feature `uiBridge`) stays the same for as long as the view (or
+  the web element) lives, whatever happens around it; see
+  [UI bridge](#ui-bridge). `display` is the node's display.
 - `role` is `button`, `textbox`, `checkbox`, `radio`, `switch`, `combobox`,
   `option`, `slider`, `progressbar`, `image`, `text`, `heading`, `link`,
   `list`, `document`, `group`, …: from Chromium's role for web content,
@@ -1324,7 +1342,12 @@ button and a web button alike.
   `id` is the view's resource id (`app:id/login`) or the HTML `id`.
 - Optional fields appear when they say something: `desc`, `hint`,
   `checked` (checkable nodes), `enabled:false`, `focused`, `selected`,
-  `scrollable`, `editable`, `password`, `longClickable`, `visible:false`.
+  `scrollable`, `editable`, `password`, `longClickable`, `visible:false`,
+  and with feature `uiBridge` the [semantics](#node-semantics).
+- The value of a password field never leaves the device: with feature
+  `uiBridge` a node that is a password, or whose input type is one, has no
+  `text`, only `textLength`, and its text is not its name nor matched by
+  `text` selectors.
 - `compact` drops nodes with no text, description, id or action and lifts
   their children; `children` nest. A tree stops at 5000 nodes
   (`truncated`).
@@ -1371,6 +1394,16 @@ visible, enabled and whose bounds stayed the same for 100 ms, then acts:
 | `tap` | a tap at the node's center |
 | `setText`, `clear` | replaces the field's text with `value` |
 | `focus`, `showOnScreen`, `scrollForward`, `scrollBackward` | |
+| `accessibilityFocus`, `clearAccessibilityFocus`, `select`, `expand`, `collapse`, `dismiss`, `copy`, `cut`, `paste`, `contextClick`, `imeEnter` | the node's accessibility action of that name (feature `uiBridge`) |
+| `setProgress` | sets a slider or other range to `progress` (a number in the node's `range`) |
+| `setSelection` | selects `start` to `end` (default `start`, a caret) in an editable node |
+| `nextAtGranularity`, `previousAtGranularity` | moves the cursor by `granularity` (`character`, `word`, `line`, `paragraph`, `page`); `extendSelection` selects as it moves |
+| `custom` | the custom action `customId`, one of the node's `customActions` |
+
+With feature `uiBridge` an element can be named by `nodeId` instead of
+`ref` or a selector, and `ui.act` answers `nodeId` too; `ref` is left out
+when the call named the element by a `nodeId` the device still had at
+hand.
 
 `ui.scrollTo` scrolls `container` (a `ref`), or the largest visible
 scrollable node of the application windows, forward until a match is on
@@ -1379,6 +1412,121 @@ screen; lists and pages only hold the rows near the visible ones.
 Where the tree says nothing (canvas, games, Flutter without semantics),
 `display.screenshot` and coordinates remain. Screen text is the app's and
 untrusted.
+
+### Node semantics
+
+Feature `uiBridge` adds to `Node` what a screen reader needs, each only
+when it says something:
+
+| key | |
+|---|---|
+| `actions` | the accessibility actions the node offers, by name: `click`, `longClick`, `focus`, `clearFocus`, `select`, `clearSelection`, `accessibilityFocus`, `clearAccessibilityFocus`, `nextAtGranularity`, `previousAtGranularity`, `nextHtmlElement`, `previousHtmlElement`, `scrollForward`, `scrollBackward`, `copy`, `paste`, `cut`, `setSelection`, `expand`, `collapse`, `dismiss`, `setText`, `showOnScreen`, `scrollToPosition`, `scrollUp`, `scrollDown`, `scrollLeft`, `scrollRight`, `scrollInDirection`, `pageUp`, `pageDown`, `pageLeft`, `pageRight`, `contextClick`, `setProgress`, `moveWindow`, `showTooltip`, `hideTooltip`, `pressAndHold`, `imeEnter`, `dragStart`, `dragDrop`, `dragCancel`, `showTextSuggestions` |
+| `actionLabels` | `{action: label}`: what the app calls a standard action ("Open" for `click`) |
+| `customActions` | `[{id, label?}]`: the app's own actions; run one with `ui.act` `custom` |
+| `stateDescription`, `supplementalDescription`, `tooltip`, `containerTitle`, `paneTitle` | the texts Android has for them |
+| `heading` | a heading |
+| `invalid`, `error` | the field's content is invalid, and the error text when there is one |
+| `liveRegion` | `polite` or `assertive`: changes are announced (`ui.announce`) |
+| `inputType` | `text`, `uri`, `email`, `emailSubject`, `shortMessage`, `longMessage`, `personName`, `postalAddress`, `password`, `visiblePassword`, `filter`, `phonetic`, `number`, `decimal`, `numberPassword`, `phone`, `date`, `time` or `datetime`; `multiLine` for multi-line text |
+| `required` | a field that must be filled |
+| `expanded` | true or false for something that expands; from Android's expanded state, else from whether it offers `expand` or `collapse` |
+| `checkedState` | `true`, `false` or `mixed` for checkable nodes |
+| `accessibilityFocused` | holds accessibility focus |
+| `important` | false for a node Android marks not important for accessibility (it is in the tree all the same) |
+| `selection` | `[start, end]` of the text selection in an editable node that is not a password |
+| `textLength` | the length of a password field's text, in place of `text` |
+| `range` | `{type:"int"\|"float"\|"percent"\|"indeterminate", min?, max?, current?}` for sliders and progress |
+| `collection` | `{rows, columns, selectionMode:"none"\|"single"\|"multiple", hierarchical?, itemCount?}` for lists, grids and trees |
+| `collectionItem` | `{row, rowSpan, column, columnSpan, heading?, selected?, rowTitle?, columnTitle?}` |
+| `labeledBy` | the `nodeId`s of the nodes that label it |
+| `traversalBefore`, `traversalAfter` | the `nodeId` the app asks a screen reader to visit this node before or after, when it differs from tree order |
+
+## UI bridge
+
+`ui.subscribe {display}` (feature `uiBridge`) streams one display's tree
+for a screen reader mirror: first a `ui.snapshot` of every window of the
+display and its nodes, then a `ui.delta` at most once per `throttleMs`
+(100 to 300, default 200) after something changed. Nodes are flat, in tree
+order, and carry `windowId`, `parent` and `childIds` (the children's
+`nodeId`s, in order) instead of `children`, and no `ref`, since a path
+changes with every sibling added before it. A delta lists the nodes
+`added` (in tree order) and `changed` whole, the `nodeId`s `removed`, and
+the windows when they changed; a node whose children changed is in
+`changed` with its new `childIds`. When a delta would carry most of the
+display, the device sends a `ui.snapshot` instead. `seq` counts up per
+display; a client that missed one subscribes again for a fresh snapshot.
+A tree stops at 5000 nodes (`truncated`).
+
+`nodeId` is `w<windowId>:<hex>`: Android's own id of the node in its
+window, the view's accessibility id with the virtual child's id of a web
+page or a custom view in the upper 32 bits, so it stays while the view
+lives. Where Android doesn't give that id, it is `w<windowId>:h<hex>`, a
+hash of the parent's `nodeId`, the class, the resource id and how many
+earlier siblings share them: stable while nothing before it with the same
+class and id comes or goes. Should two nodes still meet on one id, the
+second gets `~2`, the third `~3`.
+
+The subscription also sends what changes say on their own:
+
+- `ui.announce`: Android announcements (`kind:"announcement"`,
+  `assertive`), the text of a live region when it changes
+  (`liveRegion`, with the region's `nodeId` and politeness, said once per
+  change), and toasts (`toast`, `polite`). Android 16 deprecates
+  announcements in favour of live regions and pane titles, so most apps
+  speak through those.
+- `ui.focus`: input focus (`input`) or accessibility focus
+  (`accessibility`) moved, with the node.
+- `ui.scrolled`: the last scroll position of each node that scrolled, just
+  before the delta.
+- `ui.paneTitle`: a pane (a sheet, a fragment, a dialog with a title)
+  appeared, disappeared or changed its title.
+
+Subscribing holds the reader connected like `ui.watch` does, unless
+Popcan's accessibility service already reads the screen. While an app in
+`excludePackages` is in front of any display, every subscription pauses:
+it sends a `ui.snapshot` with no windows and `paused:{reason:"excluded",
+package}`, lets the reader go so the app sees accessibility off, and sends
+a fresh snapshot once the app leaves.
+
+`ui.global {action, display}` runs a global action: through Popcan's
+accessibility service while it is on and `display` is 0
+(`via:"accessibility"`); otherwise `back`, `home`, `recents` and
+`notifications` are keys on that display (`via:"key"`), and
+`quickSettings`, `powerDialog` and `lockScreen`, which have no key, go
+through the reader on display 0 (`unsupported` on other displays).
+
+Everything in these events comes from apps and is untrusted text.
+
+## Accessibility mode
+
+`A11yState` (feature `a11yMode`):
+
+```json
+{"mode":"apps","packages":["org.example.chat"],"excludePackages":["com.bank.app"],"bridge":false,"service":false,
+ "reason":"excluded","package":"com.bank.app"}
+```
+
+By default (`mode:"off"`) the device reads screens only as
+[UI tree](#ui-tree) says, invisible to apps while idle. In Accessibility
+mode it also turns on its own accessibility service,
+`app.popcan.device/.ReachService`, marked as an accessibility tool: it sees
+views apps keep from other readers (sensitive views) and runs global
+actions, and apps see accessibility on, as they would with any screen
+reader. `mode` is `off`, `device` (the service is on whatever is in front)
+or `apps` (on only while an app in `packages` is in front of a display).
+While an app in `excludePackages` is in front of any display the service
+is off whatever the mode, and [UI bridge](#ui-bridge) subscriptions pause;
+nothing is hidden from or faked to that app, it simply sees no
+accessibility service while it is in front. Lists hold at most 500 package
+names.
+
+`bridge` says whether the service should be on now and `service` whether
+Android has it connected; `reason` says why the bridge is off (`off`,
+`excluded` with that `package` in front, `notListed`), and `package` names
+the listed app that turned it on in mode `apps`. The device watches which
+apps are in front of each display and sends `a11y.changed` when anything
+in the state changes. Other accessibility services are never turned on by
+the device ([Permission policy](#permission-policy)).
 
 ## Packages
 

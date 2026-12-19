@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	docName    = regexp.MustCompile("`([a-z][A-Za-z]*(?:\\.[A-Za-z]+)*)`")
+	docName    = regexp.MustCompile("`([a-z][A-Za-z0-9]*(?:\\.[A-Za-z0-9]+)*)`")
 	docSocket  = regexp.MustCompile("`@(popcan\\.[a-z.]+)`")
 	docSection = regexp.MustCompile(`^## `)
 )

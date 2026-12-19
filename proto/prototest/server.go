@@ -71,6 +71,7 @@ type State struct {
 	GoogleAccounts []proto.GoogleAccount
 	Store          Store
 	Autofill       Autofill
+	A11y           proto.A11yMode
 }
 
 type Call struct {
@@ -91,17 +92,18 @@ func (c *Call) Decode(v any) error {
 type Handler func(c *Call) (any, error)
 
 type Server struct {
-	mu        sync.Mutex
-	st        State
-	handlers  map[string]Handler
-	conns     map[*conn]struct{}
-	calls     []string
-	uploads   map[string]proto.UploadEntry
-	keyframes int
-	dnsOff    map[string]bool
-	nextID    int
-	closed    bool
-	ready     chan struct{}
+	mu         sync.Mutex
+	st         State
+	handlers   map[string]Handler
+	conns      map[*conn]struct{}
+	calls      []string
+	uploads    map[string]proto.UploadEntry
+	keyframes  int
+	dnsOff     map[string]bool
+	nextID     int
+	closed     bool
+	ready      chan struct{}
+	subscribed []int
 }
 
 type conn struct {
@@ -166,9 +168,9 @@ func Default() State {
 			Image: &proto.Image{Version: "test", Android: "16", SDK: 36}, Ready: true},
 		Displays: []proto.Display{{ID: 0, Name: "Built-in Screen", Width: 1080, Height: 2400, DPI: 420, State: 2}},
 		Windows: []proto.Window{{WindowID: 1, Display: 0, Type: "application", Bounds: [4]int{0, 0, 1080, 2400}, Package: "app.example", Focused: true,
-			Nodes: []proto.Node{{Ref: "w1:0", Role: "group", Bounds: [4]int{0, 0, 1080, 2400}, Package: "app.example", Children: []proto.Node{
-				{Ref: "w1:0.0", Role: "textbox", Name: "Message", Editable: true, Bounds: [4]int{40, 300, 1040, 420}, Package: "app.example"},
-				{Ref: "w1:0.1", Role: "button", Name: "Send", Text: "Send", Clickable: true, Bounds: [4]int{40, 460, 1040, 580}, Package: "app.example"},
+			Nodes: []proto.Node{{Ref: "w1:0", NodeID: "w1:1", Role: "group", Bounds: [4]int{0, 0, 1080, 2400}, Package: "app.example", Children: []proto.Node{
+				{Ref: "w1:0.0", NodeID: "w1:2", Role: "textbox", Name: "Message", Editable: true, Bounds: [4]int{40, 300, 1040, 420}, Package: "app.example"},
+				{Ref: "w1:0.1", NodeID: "w1:3", Role: "button", Name: "Send", Text: "Send", Clickable: true, Bounds: [4]int{40, 460, 1040, 580}, Package: "app.example"},
 			}}}}},
 		Apps:     []proto.App{{Package: "app.example", Activity: "app.example.Main", Label: "Example"}},
 		Packages: []proto.InstalledPackage{{Package: "app.example", VersionCode: 1, VersionName: "1.0", Splits: []string{}, Enabled: true}},
@@ -198,6 +200,7 @@ func New(st State) *Server {
 	s.services()
 	s.store()
 	s.autofill()
+	s.a11y()
 	return s
 }
 
@@ -940,6 +943,12 @@ func (s *Server) builtin() {
 			return nil, err
 		}
 		ref := p.Ref
+		if p.NodeID != "" {
+			if ref = s.byNodeID(p.NodeID); ref == "" {
+				return nil, notFound()
+			}
+			return proto.UIActed{Ref: ref, NodeID: p.NodeID, Via: "accessibility"}, nil
+		}
 		if ref == "" {
 			m := s.find(p.Selector, 1)
 			if len(m) == 0 {

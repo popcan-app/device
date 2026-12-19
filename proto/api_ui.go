@@ -3,7 +3,8 @@ package proto
 import "context"
 
 type Node struct {
-	Ref           string `json:"ref"`
+	Ref           string `json:"ref,omitempty"`
+	NodeID        string `json:"nodeId,omitempty"`
 	Role          string `json:"role"`
 	Class         string `json:"class,omitempty"`
 	Name          string `json:"name,omitempty"`
@@ -25,6 +26,71 @@ type Node struct {
 	Password      bool   `json:"password,omitempty"`
 	Visible       *bool  `json:"visible,omitempty"`
 	Children      []Node `json:"children,omitempty"`
+	NodeSemantics
+}
+
+type NodeSemantics struct {
+	WindowID                *int              `json:"windowId,omitempty"`
+	Parent                  string            `json:"parent,omitempty"`
+	ChildIDs                []string          `json:"childIds,omitempty"`
+	TextLength              *int              `json:"textLength,omitempty"`
+	Actions                 []string          `json:"actions,omitempty"`
+	ActionLabels            map[string]string `json:"actionLabels,omitempty"`
+	CustomActions           []CustomAction    `json:"customActions,omitempty"`
+	StateDescription        string            `json:"stateDescription,omitempty"`
+	SupplementalDescription string            `json:"supplementalDescription,omitempty"`
+	Tooltip                 string            `json:"tooltip,omitempty"`
+	ContainerTitle          string            `json:"containerTitle,omitempty"`
+	Heading                 bool              `json:"heading,omitempty"`
+	PaneTitle               string            `json:"paneTitle,omitempty"`
+	Invalid                 bool              `json:"invalid,omitempty"`
+	Error                   string            `json:"error,omitempty"`
+	LiveRegion              string            `json:"liveRegion,omitempty"`
+	InputType               string            `json:"inputType,omitempty"`
+	MultiLine               bool              `json:"multiLine,omitempty"`
+	Required                bool              `json:"required,omitempty"`
+	Expanded                *bool             `json:"expanded,omitempty"`
+	CheckedState            string            `json:"checkedState,omitempty"`
+	AccessibilityFocused    bool              `json:"accessibilityFocused,omitempty"`
+	Important               *bool             `json:"important,omitempty"`
+	Selection               *[2]int           `json:"selection,omitempty"`
+	Range                   *Range            `json:"range,omitempty"`
+	Collection              *Collection       `json:"collection,omitempty"`
+	CollectionItem          *CollectionItem   `json:"collectionItem,omitempty"`
+	LabeledBy               []string          `json:"labeledBy,omitempty"`
+	TraversalBefore         string            `json:"traversalBefore,omitempty"`
+	TraversalAfter          string            `json:"traversalAfter,omitempty"`
+}
+
+type CustomAction struct {
+	ID    int    `json:"id"`
+	Label string `json:"label,omitempty"`
+}
+
+type Range struct {
+	Type    string   `json:"type"`
+	Min     *float64 `json:"min,omitempty"`
+	Max     *float64 `json:"max,omitempty"`
+	Current *float64 `json:"current,omitempty"`
+}
+
+type Collection struct {
+	Rows          int    `json:"rows"`
+	Columns       int    `json:"columns"`
+	SelectionMode string `json:"selectionMode"`
+	Hierarchical  bool   `json:"hierarchical,omitempty"`
+	ItemCount     *int   `json:"itemCount,omitempty"`
+}
+
+type CollectionItem struct {
+	Row         int    `json:"row"`
+	RowSpan     int    `json:"rowSpan"`
+	Column      int    `json:"column"`
+	ColumnSpan  int    `json:"columnSpan"`
+	Heading     bool   `json:"heading,omitempty"`
+	Selected    bool   `json:"selected,omitempty"`
+	RowTitle    string `json:"rowTitle,omitempty"`
+	ColumnTitle string `json:"columnTitle,omitempty"`
 }
 
 type Window struct {
@@ -112,15 +178,23 @@ type Matches struct {
 
 type UIAct struct {
 	Selector
-	Ref       string `json:"ref,omitempty"`
-	Action    string `json:"action,omitempty"`
-	Value     string `json:"value,omitempty"`
-	TimeoutMs int    `json:"timeoutMs,omitempty"`
+	Ref             string   `json:"ref,omitempty"`
+	NodeID          string   `json:"nodeId,omitempty"`
+	Action          string   `json:"action,omitempty"`
+	Value           string   `json:"value,omitempty"`
+	Progress        *float64 `json:"progress,omitempty"`
+	Start           *int     `json:"start,omitempty"`
+	End             *int     `json:"end,omitempty"`
+	Granularity     string   `json:"granularity,omitempty"`
+	ExtendSelection bool     `json:"extendSelection,omitempty"`
+	CustomID        *int     `json:"customId,omitempty"`
+	TimeoutMs       int      `json:"timeoutMs,omitempty"`
 }
 
 type UIActed struct {
-	Ref string `json:"ref"`
-	Via string `json:"via"`
+	Ref    string `json:"ref,omitempty"`
+	NodeID string `json:"nodeId,omitempty"`
+	Via    string `json:"via"`
 }
 
 type UIWait struct {
@@ -157,18 +231,120 @@ type UIWatching struct {
 type UICapture struct {
 	Selector
 	Ref       string `json:"ref,omitempty"`
+	NodeID    string `json:"nodeId,omitempty"`
 	Pad       int    `json:"pad,omitempty"`
 	MaxSize   int    `json:"maxSize,omitempty"`
 	TimeoutMs int    `json:"timeoutMs,omitempty"`
 }
 
 type UICaptured struct {
-	Ref     string `json:"ref"`
+	Ref     string `json:"ref,omitempty"`
 	Display int    `json:"display"`
 	Bounds  [4]int `json:"bounds"`
 	Width   int    `json:"width"`
 	Height  int    `json:"height"`
 	PNG     []byte `json:"png"`
+}
+
+type UISubscribe struct {
+	Display    int   `json:"display"`
+	On         *bool `json:"on,omitempty"`
+	ThrottleMs int   `json:"throttleMs,omitempty"`
+}
+
+type UISubscribed struct {
+	Displays   []int    `json:"displays"`
+	ThrottleMs int      `json:"throttleMs,omitempty"`
+	Paused     *UIPause `json:"paused,omitempty"`
+}
+
+type UIPause struct {
+	Reason  string `json:"reason"`
+	Package string `json:"package,omitempty"`
+}
+
+type UISnapshot struct {
+	Display   int      `json:"display"`
+	Seq       int64    `json:"seq"`
+	Windows   []Window `json:"windows"`
+	Nodes     []Node   `json:"nodes"`
+	Truncated bool     `json:"truncated"`
+	Paused    *UIPause `json:"paused,omitempty"`
+}
+
+type UIDelta struct {
+	Display   int      `json:"display"`
+	Seq       int64    `json:"seq"`
+	Windows   []Window `json:"windows,omitempty"`
+	Added     []Node   `json:"added"`
+	Removed   []string `json:"removed"`
+	Changed   []Node   `json:"changed"`
+	Truncated bool     `json:"truncated"`
+}
+
+type UIAnnounce struct {
+	Display    int    `json:"display"`
+	Kind       string `json:"kind"`
+	Politeness string `json:"politeness"`
+	Text       string `json:"text"`
+	WindowID   *int   `json:"windowId,omitempty"`
+	NodeID     string `json:"nodeId,omitempty"`
+	Package    string `json:"package,omitempty"`
+}
+
+type UIFocus struct {
+	Display  int    `json:"display"`
+	Kind     string `json:"kind"`
+	WindowID int    `json:"windowId"`
+	NodeID   string `json:"nodeId"`
+	Node     Node   `json:"node"`
+}
+
+type UIScrollEvent struct {
+	Display   int    `json:"display"`
+	WindowID  int    `json:"windowId"`
+	NodeID    string `json:"nodeId"`
+	ScrollX   int    `json:"scrollX"`
+	ScrollY   int    `json:"scrollY"`
+	DeltaX    int    `json:"deltaX"`
+	DeltaY    int    `json:"deltaY"`
+	ItemCount *int   `json:"itemCount,omitempty"`
+	From      *int   `json:"from,omitempty"`
+	To        *int   `json:"to,omitempty"`
+}
+
+type UIPaneTitle struct {
+	Display  int    `json:"display"`
+	WindowID int    `json:"windowId"`
+	NodeID   string `json:"nodeId,omitempty"`
+	Change   string `json:"change"`
+	Title    string `json:"title"`
+	Package  string `json:"package,omitempty"`
+}
+
+type UIGlobal struct {
+	Action  string `json:"action"`
+	Display *int   `json:"display,omitempty"`
+}
+
+type UIGlobalDone struct {
+	Via string `json:"via"`
+}
+
+type A11yMode struct {
+	Mode            string   `json:"mode"`
+	Packages        []string `json:"packages"`
+	ExcludePackages []string `json:"excludePackages"`
+	Bridge          bool     `json:"bridge"`
+	Service         bool     `json:"service"`
+	Reason          string   `json:"reason,omitempty"`
+	Package         string   `json:"package,omitempty"`
+}
+
+type A11yConfig struct {
+	Mode            string    `json:"mode,omitempty"`
+	Packages        *[]string `json:"packages,omitempty"`
+	ExcludePackages *[]string `json:"excludePackages,omitempty"`
 }
 
 type Text struct {
@@ -227,6 +403,25 @@ func (a API) UiCapture(ctx context.Context, p UICapture) (UICaptured, error) {
 
 func (a API) UiViews(ctx context.Context) (Text, error) {
 	return call[Text](ctx, a, "ui.views", nil)
+}
+
+func (a API) UiSubscribe(ctx context.Context, p UISubscribe) (UISubscribed, error) {
+	if p.Display < 0 {
+		return UISubscribed{}, ErrInvalid
+	}
+	return call[UISubscribed](ctx, a, "ui.subscribe", p)
+}
+
+func (a API) UiGlobal(ctx context.Context, p UIGlobal) (UIGlobalDone, error) {
+	return call[UIGlobalDone](ctx, a, "ui.global", p)
+}
+
+func (a API) A11yState(ctx context.Context) (A11yMode, error) {
+	return call[A11yMode](ctx, a, "a11y.state", nil)
+}
+
+func (a API) A11ySet(ctx context.Context, p A11yConfig) (A11yMode, error) {
+	return call[A11yMode](ctx, a, "a11y.set", p)
 }
 
 type NdefRecord struct {
