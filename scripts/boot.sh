@@ -40,7 +40,7 @@ docker rm -f "$name" >/dev/null 2>&1 || true
 [ -z "$mgmt" ] || args+=(--network "$mgmt")
 docker create --name "$name" "${args[@]}" "$image" \
   qemu=1 androidboot.hardware=redroid androidboot.redroid_gpu_mode=guest androidboot.use_memfd=true \
-  androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420 androidboot.redroid_fps=60 "$@"
+  androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420 androidboot.redroid_fps=30 "$@"
 uplink=${UPLINK_NETWORK:-}
 if [ -z "$uplink" ]; then
   if docker network inspect bridge >/dev/null 2>&1; then

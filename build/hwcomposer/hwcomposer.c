@@ -120,7 +120,7 @@ static int64_t read_base_period(void) {
         int fps = atoi(buf);
         if (fps >= 1 && fps <= 120) return 1000000000LL / fps;
     }
-    return 1000000000LL / 60;
+    return 1000000000LL / 30;
 }
 
 static uid_t device_app_uid(void) {

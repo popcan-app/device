@@ -41,7 +41,7 @@ func screen(addr string, args []string) error {
 	display := fs.Int("display", 0, "display id")
 	maxSize := fs.Int("max-size", 0, "longest side in pixels, 0 for the display's own")
 	bitRate := fs.Int("bit-rate", 8000000, "bits per second")
-	maxFps := fs.Int("max-fps", 60, "frames per second at most")
+	maxFps := fs.Int("max-fps", 30, "frames per second at most")
 	duration := fs.Duration("duration", 10*time.Second, "how long to record")
 	every := fs.Duration("keyframe-every", 0, "ask for a keyframe this often")
 	if err := fs.Parse(args); err != nil {

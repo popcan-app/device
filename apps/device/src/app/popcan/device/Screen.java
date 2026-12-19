@@ -113,7 +113,7 @@ final class Screen {
             DisplayManager dm = app.getSystemService(DisplayManager.class);
             if (!Displays.exists(app, id)) throw new Server.Failure("not_found", "no display " + id);
             st = new Stream(id, range(h, "maxSize", 0, 0, 4096), range(h, "bitRate", 8_000_000, 100_000, 100_000_000),
-                    range(h, "maxFps", 60, 1, 120), range(h, "iFrameInterval", 10, 1, 3600));
+                    range(h, "maxFps", 30, 1, 120), range(h, "iFrameInterval", 10, 1, 3600));
             streams.add(st);
             Hwc.streams(streams.size());
             sock.setSoTimeout(0);
@@ -217,9 +217,8 @@ final class Screen {
                 MediaFormat f = MediaFormat.createVideoFormat(MIME, wh[0], wh[1]);
                 f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
                 f.setInteger(MediaFormat.KEY_BIT_RATE, s.bitRate);
-                f.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
+                f.setInteger(MediaFormat.KEY_FRAME_RATE, Math.min(s.maxFps, 30));
                 f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, s.iframe);
-                f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);
                 f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, s.maxFps);
                 f.setInteger(MediaFormat.KEY_PRIORITY, 0);
                 f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);

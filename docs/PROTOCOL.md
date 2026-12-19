@@ -1724,7 +1724,7 @@ Same peer rule as `@popcan.device` (root, shell, system). The client sends one J
 | `display` | 0 | a display id from `display.list` |
 | `maxSize` | 0 | the longest side in pixels (0 to 4096); 0 keeps the display's size |
 | `bitRate` | 8000000 | bits per second, 100000 to 100000000 |
-| `maxFps` | 60 | 1 to 120; frames come only when the display changes (see below) |
+| `maxFps` | 30 | 1 to 120; frames come only when the display changes (see below), and never faster than the compositor's 30 a second |
 | `iFrameInterval` | 10 | seconds between keyframes, 1 to 3600 |
 | `codec` | `h264` | the only codec |
 
@@ -1736,13 +1736,13 @@ The device answers with one JSON line, `{"ok":false,"error":{code,message}}` and
 
 followed by raw H.264 in Annex B byte-stream form (start codes, no length prefixes, no other framing): SPS and PPS first, then a keyframe, then frames as the encoder produces them. Width and height are multiples of 8 within the encoder's limits (the software encoder may scale a large display down further): of the sizes within 5% of the largest, the one closest to the display's aspect ratio, so the picture has no black edges (1080 × 2400 streams as 904 × 2008). The profile is Constrained Baseline.
 
-Frames follow what the display draws. Android's software encoder ignores the request to repeat the last frame, so a still screen sends almost nothing (about two frames a second on an idle home screen) and the last frame stays valid; a virtual display nothing has drawn on yet sends no bytes at all after the JSON line, not even SPS and PPS, until something appears on it. A client must not treat silence as a stalled stream.
+Frames follow what the display draws. The encoder is not asked to repeat the last frame (Android's software encoder ignored that request anyway), so a still screen sends almost nothing (about two frames a second on an idle home screen) and the last frame stays valid; a virtual display nothing has drawn on yet sends no bytes at all after the JSON line, not even SPS and PPS, until something appears on it. A client must not treat silence as a stalled stream.
 
 When the display changes size (the main screen rotates, a display is resized), the device restarts the encoder and the stream goes on with a new SPS, PPS and keyframe of the new size; no JSON line is sent again, so clients take sizes from the SPS (WebCodecs and ffmpeg do). When the display is removed the stream ends.
 
 While streaming, the client may send JSON lines on the same connection: `{"keyframe":true}` makes the encoder emit a keyframe next (after a decoder reset or a dropped frame). `display.keyframe {display}` on the control socket does the same for every stream of the display. Closing the connection stops the stream and its encoder.
 
-The mirror is a virtual display Android has while the stream runs (named `popcan-screen`). It has no windows, so the device keeps it out of `display.list` and answers `not_found` for it to streams, input, screenshots, `display.launch` and `browser.open` (DECISIONS 82). Protected (`FLAG_SECURE`) windows show black in streams, as in screenshots. The encoder is software (Codec2's `c2.android.avc.encoder`); a 1080 × 2400 display at 60 fps uses about one CPU core, so lower `maxSize` and `maxFps` for many streams.
+The mirror is a virtual display Android has while the stream runs (named `popcan-screen`). It has no windows, so the device keeps it out of `display.list` and answers `not_found` for it to streams, input, screenshots, `display.launch` and `browser.open` (DECISIONS 82). Protected (`FLAG_SECURE`) windows show black in streams, as in screenshots. The encoder is software (Codec2's `c2.android.avc.encoder`); a 1080 × 2400 display at 60 fps used about one CPU core, so lower `maxSize` and `maxFps` for many streams. The compositor draws at most 30 frames a second, whatever `androidboot.redroid_fps` asks for (DECISIONS 108).
 
 ## Shared storage
 
