@@ -25,7 +25,7 @@ final class Ops {
     }
 
     static void features(JSONArray f) {
-        f.put("screen").put("files").put("logs").put("appdata").put("appImages").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze").put("packageUsers");
+        f.put("screen").put("files").put("logs").put("appdata").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze").put("packageUsers");
         Services.features(f);
     }
 
@@ -103,10 +103,6 @@ final class Ops {
                 return p -> AppData.databases(app, p);
             case "appdata.query":
                 return p -> AppData.query(app, p);
-            case "appdata.images":
-                return p -> AppData.images(app, p);
-            case "appdata.image":
-                return p -> AppData.image(app, p);
             case "appdata.list":
                 return p -> AppData.list(app, p);
             case "appdata.stat":

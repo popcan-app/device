@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","appImages","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -119,11 +119,19 @@ else is a new feature flag.
   parameter required or changing its default; a different framing,
   transport or peer rule; a different error code for a failure that already
   had one.
+- **Retiring a feature, same `version`:** a device may stop listing a
+  feature together with everything it brings, because clients use it only
+  while `hello` lists it, as with an image that never had it. The name is
+  never used again in this version and the feature is listed below as
+  retired.
 - **Clients** ignore fields and events they don't know, use a method only
   when its feature is in `hello`, and refuse a `version` they don't support
   (close the connection without sending anything, report the device as
   incompatible). A device answers one `version`; there is no negotiation.
 - **Devices** never send a field or event of a feature they don't list.
+
+Retired features: `appImages` (`appdata.images` and `appdata.image`,
+pictures in an app's caches; DECISIONS 109).
 
 Features and what they bring, beyond the methods named after them:
 
@@ -173,7 +181,6 @@ Features and what they bring, beyond the methods named after them:
 | `deviceStorage` | `device.storage` ([App settings](#app-settings)) |
 | `pendingChoices` | `net.apps.set` takes packages that aren't installed, `newApps` in `NetState`, a package joining a shared uid keeps the stricter choice, apps are steered from their first packet, and the rest of the fail-closed rules of [Network routes](#network-routes): connections of a moved app are closed, protocols a route can't carry are refused |
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
-| `appImages` | `appdata.images` and `appdata.image`: pictures in an app's caches, read without stopping it ([App data](#app-data)) |
 | `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
 | `linkSelection` | `links`, `domains`, `selectedDomains` and `takenDomains` in `AppAccess`, `links` in `apps.access.set` ([App settings](#app-settings)) |
 | `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
@@ -355,8 +362,6 @@ may change.
 | `logs.read` | `{package?, uid?, pid?, since?, max?=500, level?="V", tag?\|tags?, buffers?}` | `{entries:[LogEntry], truncated}`: see [Logs](#logs) |
 | `appdata.databases` | `{package, user?=0}` | `{package, user?, databases:[{path, size, mtime, wal}]}`: see [App data](#app-data) |
 | `appdata.query` | `{package, user?=0, db, sql, readOnly?=true, maxRows?=500, maxBytes?=1048576, timeoutMs?=5000}` | `{columns, rows, truncated, immutable?}` |
-| `appdata.images` | `{package, user?=0, since?=0, max?=2000}` | `{package, user?, images:[{path, size, mtime, probed, format?, width?, height?, offset?}], truncated}`: see [App data](#app-data) |
-| `appdata.image` | `{package, user?=0, path, offset?=0}` | `{package, user?, path, size, data}`: `data` is base64 |
 | `appdata.list` | `{package, user?=0, part?="data", path?="/", offset?=0, limit?=500}` | `{package, user?, part, path, entries:[{name, type, size, mtime}], total}`: live access without stopping the app |
 | `appdata.stat` | `{package, user?=0, part?="data", path}` | `{package, user?, part, path, type, size, mtime}` |
 | `appdata.mkdir` | `{package, user?=0, part?="data", path}` | `{package, user?, part, path, created}` |
@@ -440,7 +445,7 @@ as the current input method; otherwise they fail with `no_editor`.
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 | `device.ready` | `{}`: the device finished booting; calls held for it are answered now ([Readiness](#readiness)) |
 | `permissions.reconciled` | `{package, user?, granted:[permission], special:[name], applied:[{group, level}], skipped:[{permission, reason}]}` (`applied` also lists access choices, `group` naming the access and `level` its value): the permission policy changed something for an app or failed to ([Permission policy](#permission-policy)) |
-| `appdata.audit` | `{op:"databases"\|"query"\|"images"\|"image"\|"list"\|"stat"\|"mkdir"\|"move"\|"delete"\|"read"\|"write"\|"export"\|"import", package?, user?, part?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, path?, peerUid?}`: after every app data operation, successful or not |
+| `appdata.audit` | `{op:"databases"\|"query"\|"list"\|"stat"\|"mkdir"\|"move"\|"delete"\|"read"\|"write"\|"export"\|"import", package?, user?, part?, ok, code?, ms, db?, sql?, rows?, parts?, bytes?, entries?, path?, peerUid?}`: after every app data operation, successful or not |
 
 Editor fields such as `hint` and `label` come from the app in focus and are
 untrusted display text.
@@ -1783,10 +1788,6 @@ An app's private data can be listed, queried and copied out or replaced without 
 
 `appdata.query` runs `sql` on one of them with `sqlite3` as the app: `db` is a `path` from `appdata.databases` or a bare file name in `data/databases/`. The database is opened read-only with `PRAGMA query_only`, in sqlite3's safe mode (no `ATTACH`, no file functions, no extensions), and no dot commands: a write fails with `rejected`, and the app's file is never modified. Readers don't block a WAL database's writer; a database in rollback-journal mode is locked against writes for as long as the query runs (at most `timeoutMs`, 30 s), and a query waits up to 2 s for the app's own lock. `rows` are arrays in `columns` order (the columns of the first row); several statements append their rows. BLOBs come out as raw text, so select `hex(col)` instead. `truncated` when `maxRows` (at most 10000) or `maxBytes` (at most 8 MiB) cut it. A WAL database whose `-shm` file is missing (the app closed it cleanly) can't be opened read-only, and one the app holds with an exclusive lock (Chromium does while it runs) can't be read at all; both are then read with `immutable=1` and `immutable:true` in the reply, which reads the main file as it is: complete unless a `-wal` file holds unmerged changes, and possibly mid-write while the app runs (stop it with `apps.stop` for a consistent read). Errors: `not_found`, `rejected` (sqlite3's message), `timeout`.
 
-`appdata.images` (feature `appImages`) lists the pictures image libraries and the WebView keep in an app's caches, so a client can find the original of a picture it saw on screen. It walks `data/cache`, `data/app_webview` and `data/files` eight levels deep, never following a symlink, looks at no more than 20000 entries and keeps regular files of 64 bytes to 16 MiB. A file whose `mtime` (Unix milliseconds) is at least `since` is probed: its first 8 KiB are searched for a PNG, JPEG, GIF or WebP signature (cache formats put a header before the picture, at `offset`), and the picture's header is read for `width` and `height`; a file that holds no picture is left out. Older files are listed with `probed:false` and only `path`, `size` and `mtime`, so a client that keeps what it learned asks again with the time of its last listing and the device reads nothing it already read. The newest `max` (at most 5000) come first; `truncated` when more were found or the walk stopped. The app keeps running.
-
-`appdata.image` reads one picture: `path` must be a file under `data/cache`, `data/app_webview` or `data/files`, `offset` at most 8192, at most 6 MiB from `offset` to the end, and the bytes at `offset` must start with a picture's signature, so the method never hands out anything but pictures (`rejected` otherwise, `not_found` for a missing file or a path through a symlink). Bytes after the picture (a cache entry's trailer) come along; decoders stop at the picture's end.
-
 `appdata.list`, `appdata.stat`, `appdata.mkdir`, `appdata.move` and `appdata.delete` inspect and modify files inside one app part (`data`, `user_de`, `external`, `obb`; default `data`) directly as the app's own uid, without stopping the app. Paths are relative to that part's root; `..` and symlinks are refused (`bad_params` / `rejected`). Modifying an open database, WAL journal or cached preference file while the app runs does not flush the app's in-memory state (`apps.stop` for quiesced edits, `apps.freeze` / backup for consistent snapshots).
 
 ### Socket: `@popcan.appdata`
@@ -1811,7 +1812,6 @@ Backups, clones and live file transfers run over their own socket (the peer rule
 ## App control
 
 `apps.launch` starts an app's launcher activity (or `activity`) on a display, the main screen by default, exactly as `display.launch`. `apps.stop` force-stops it. `apps.freeze` freezes or thaws an app's processes with Android's sticky freezer so idle background agents hold zero CPU without closing the task. `apps.clearData` wipes its data and `apps.clearCache` only its caches, as Settings would; both act on installed apps and refuse the system app. `apps.list` items carry `running` when a process of that user's copy runs; `apps.running` lists processes with their packages and `importance` (Android's `RunningAppProcessInfo` values: 100 foreground, 125 foreground service, 200 visible, 300 service, 400 cached), with `user` for a profile's process and `frozen:true` (feature `appFrozen`) while the process's freezer cgroup holds it frozen, whether `apps.freeze` or Android's cached-app freezer froze it; a process Android froze thaws by itself when it is needed again, one frozen with `apps.freeze` only with `frozen:false`. `profiles.*` creates and manages Android `PROFILE_CLONE` users (`user > 0`) sharing the primary user's APK binary while keeping app storage, clipboard, and per-UID location overrides isolated per user ID. Installing, updating (an install over the installed app) and uninstalling are [Packages](#packages).
-
 
 ### Profiles
 

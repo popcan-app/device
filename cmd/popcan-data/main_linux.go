@@ -178,7 +178,7 @@ func (s *session) serve() {
 			return
 		}
 		_ = s.reply(ok(map[string]any{"pids": pids}))
-	case "databases", "query", "images", "image", "list", "stat", "mkdir", "move", "delete":
+	case "databases", "query", "list", "stat", "mkdir", "move", "delete":
 		out, _, f := s.work(job{Req: req, UID: target.UID}, target, nil, nil)
 		if f != nil {
 			s.failed(f)

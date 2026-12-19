@@ -41,7 +41,8 @@ type request struct {
 	Watch     bool     `json:"watch,omitempty"`
 	queryRequest
 	logQuery
-	imageRequest
+	Path   string `json:"path,omitempty"`
+	Offset int64  `json:"offset,omitempty"`
 }
 
 type failure struct {
@@ -125,14 +126,6 @@ func decodeRequest(line []byte) (request, *failure) {
 			return r, fail("bad_params", "%v", err)
 		}
 	case "databases", "freeze":
-	case "images":
-		if r.Since < 0 || r.Max < 0 {
-			return r, fail("bad_params", "since and max must not be negative")
-		}
-	case "image":
-		if err := r.imageRequest.validate(r.Op); err != nil {
-			return r, fail("bad_params", "%v", err)
-		}
 	case "query":
 		if err := r.queryRequest.validate(); err != nil {
 			return r, fail("bad_params", "%v", err)
@@ -191,18 +184,6 @@ func runJob(ctx context.Context, j job, l layout, in io.Reader, out io.Writer) (
 	case "query":
 		res, f := runQuery(ctx, l, a.Package, j.Req.queryRequest)
 		return res, nil, f
-	case "images":
-		list, err := findImages(l, a.Package, j.Req.Since, j.Req.Max)
-		if err != nil {
-			return nil, nil, fail("internal", "%v", err)
-		}
-		return list, nil, nil
-	case "image":
-		img, f := readImage(l, a.Package, j.Req.Path, j.Req.Offset)
-		if f != nil {
-			return nil, nil, f
-		}
-		return img, nil, nil
 	case "list":
 		res, f := listAppFiles(l, a.Package, j.Req.Part, j.Req.Path, int(j.Req.Offset), j.Req.Limit)
 		if f != nil {

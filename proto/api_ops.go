@@ -140,52 +140,6 @@ func (a API) AppdataQuery(ctx context.Context, p AppDataQuery) (QueryResult, err
 	return callWait[QueryResult](ctx, a, "appdata.query", p, timeoutOr(p.TimeoutMs, 5000))
 }
 
-type AppImagesQuery struct {
-	Package string `json:"package"`
-	User    int    `json:"user,omitempty"`
-	Since   int64  `json:"since,omitempty"`
-	Max     int    `json:"max,omitempty"`
-}
-
-type AppImage struct {
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	Mtime  int64  `json:"mtime"`
-	Probed bool   `json:"probed"`
-	Format string `json:"format,omitempty"`
-	Width  int    `json:"width,omitempty"`
-	Height int    `json:"height,omitempty"`
-	Offset int64  `json:"offset,omitempty"`
-}
-
-type AppImages struct {
-	Package   string     `json:"package"`
-	Images    []AppImage `json:"images"`
-	Truncated bool       `json:"truncated"`
-}
-
-type AppImageRef struct {
-	Package string `json:"package"`
-	User    int    `json:"user,omitempty"`
-	Path    string `json:"path"`
-	Offset  int64  `json:"offset,omitempty"`
-}
-
-type AppImageData struct {
-	Package string `json:"package"`
-	Path    string `json:"path"`
-	Size    int64  `json:"size"`
-	Data    []byte `json:"data"`
-}
-
-func (a API) AppdataImages(ctx context.Context, p AppImagesQuery) (AppImages, error) {
-	return callWait[AppImages](ctx, a, "appdata.images", p, 30000)
-}
-
-func (a API) AppdataImage(ctx context.Context, p AppImageRef) (AppImageData, error) {
-	return callWait[AppImageData](ctx, a, "appdata.image", p, 20000)
-}
-
 type AppFileList struct {
 	Package string `json:"package"`
 	User    int    `json:"user,omitempty"`

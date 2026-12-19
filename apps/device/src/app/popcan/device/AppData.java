@@ -103,60 +103,6 @@ final class AppData {
         }
     }
 
-    static JSONObject images(Context c, JSONObject p) throws Exception {
-        long t0 = SystemClock.elapsedRealtime();
-        JSONObject a = new JSONObject().put("op", "images");
-        Server.Failure fail = null;
-        try {
-            int user = Apps.user(p);
-            String pkg = target(c, p, user);
-            a.put("package", pkg);
-            if (user != 0) a.put("user", user);
-            JSONObject req = new JSONObject().put("op", "images").put("package", pkg);
-            if (user != 0) req.put("user", user);
-            if (p.has("since")) req.put("since", Math.max(0L, p.optLong("since", 0)));
-            if (p.has("max")) req.put("max", Math.max(1, p.optInt("max", 0)));
-            JSONObject r = DataHelper.call(req, 25000);
-            JSONArray list = r.optJSONArray("images");
-            a.put("entries", list != null ? list.length() : 0);
-            r.put("package", pkg);
-            if (user != 0) r.put("user", user);
-            return r;
-        } catch (Server.Failure f) {
-            fail = f;
-            throw f;
-        } finally {
-            audit(a, t0, fail);
-        }
-    }
-
-    static JSONObject image(Context c, JSONObject p) throws Exception {
-        long t0 = SystemClock.elapsedRealtime();
-        JSONObject a = new JSONObject().put("op", "image");
-        Server.Failure fail = null;
-        try {
-            int user = Apps.user(p);
-            String pkg = target(c, p, user);
-            a.put("package", pkg);
-            if (user != 0) a.put("user", user);
-            Object path = p.opt("path");
-            if (!(path instanceof String)) throw new Server.Failure("bad_params", "path must be a string");
-            a.put("path", path);
-            JSONObject req = new JSONObject().put("op", "image").put("package", pkg).put("path", path).put("offset", Math.max(0L, p.optLong("offset", 0)));
-            if (user != 0) req.put("user", user);
-            JSONObject r = DataHelper.call(req, 15000);
-            a.put("bytes", r.optLong("size", 0));
-            r.put("package", pkg);
-            if (user != 0) r.put("user", user);
-            return r;
-        } catch (Server.Failure f) {
-            fail = f;
-            throw f;
-        } finally {
-            audit(a, t0, fail);
-        }
-    }
-
     static JSONObject list(Context c, JSONObject p) throws Exception {
         long t0 = SystemClock.elapsedRealtime();
         JSONObject a = new JSONObject().put("op", "list");

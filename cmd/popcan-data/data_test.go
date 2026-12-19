@@ -269,10 +269,8 @@ func TestDecodeRequest(t *testing.T) {
 		`{"op":"export","package":"app.popcan.device"}`,
 		`{"op":"shell"}`,
 		`{"op":"images","package":"com.example.app","since":-1}`,
-		`{"op":"image","package":"com.example.app","path":"data/databases/x.db"}`,
-		`{"op":"image","package":"com.example.app","path":"data/cache/../shared_prefs/a.xml"}`,
-		`{"op":"image","package":"com.example.app","path":"data/cache/a","offset":9000}`,
-		`{"op":"images","package":"app.popcan.device"}`,
+		`{"op":"image","package":"com.example.app","path":"data/cache/img/a.0","offset":12}`,
+		`{"op":"images","package":"com.example.app","since":1700000000000,"max":100}`,
 		`{"op":"export","package":"com.example.app","user":1000}`,
 		`{"op":"clone","package":"com.example.app","user":0,"toUser":0}`,
 		`{"op":"clone","package":"com.example.app","user":2,"toUser":2}`,
@@ -289,14 +287,6 @@ func TestDecodeRequest(t *testing.T) {
 	r, f := decodeRequest([]byte(`{"op":"export","package":"com.example.app","user":256,"parts":["obb","data"]}`))
 	if f != nil || r.User != 256 || !slices.Equal(r.Parts, []string{"data", "obb"}) {
 		t.Fatal(r.User, r.Parts, f)
-	}
-	r, f = decodeRequest([]byte(`{"op":"image","package":"com.example.app","path":"data/cache/img/a.0","offset":12}`))
-	if f != nil || r.Path != "data/cache/img/a.0" || r.Offset != 12 {
-		t.Fatal(r.imageRequest, f)
-	}
-	r, f = decodeRequest([]byte(`{"op":"images","package":"com.example.app","since":1700000000000,"max":100}`))
-	if f != nil || r.Since != 1700000000000 || r.Max != 100 {
-		t.Fatal(r.logQuery, f)
 	}
 	r, f = decodeRequest([]byte(`{"op":"clone","package":"com.example.app","user":0,"toUser":10}`))
 	if f != nil || r.User != 0 || r.ToUser != 10 || !slices.Equal(r.Parts, []string{"data", "user_de", "keystore"}) {
@@ -372,8 +362,6 @@ func TestWorkerGroups(t *testing.T) {
 	}{
 		{"query", nil, "", []uint32{20075}},
 		{"databases", nil, "", []uint32{20075}},
-		{"images", nil, "", []uint32{20075}},
-		{"image", nil, "", []uint32{20075}},
 		{"export", []string{"data", "user_de"}, "", []uint32{20075}},
 		{"import", []string{"data", "external"}, "", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
 		{"clone_import", []string{"obb"}, "", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},

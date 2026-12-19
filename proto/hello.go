@@ -64,7 +64,6 @@ const (
 	FeaturePendingChoices     = "pendingChoices"
 	FeatureGuardedBinds       = "guardedBinds"
 	FeatureAppColors          = "appColors"
-	FeatureAppImages          = "appImages"
 	FeaturePermissionPolicy   = "permissionPolicy"
 	FeatureInputSettle        = "inputSettle"
 	FeatureLinkSelection      = "linkSelection"
@@ -93,7 +92,6 @@ var Features = []string{
 	FeatureAppPermissions, FeatureAppEnabled, FeatureAppSizes, FeatureAppAccess, FeaturePackageExport, FeaturePackageSigners,
 	FeatureImeSuppress, FeatureDeviceStorage,
 	FeaturePendingChoices, FeatureGuardedBinds, FeatureAppColors,
-	FeatureAppImages,
 	FeaturePermissionPolicy,
 	FeatureInputSettle,
 	FeatureLinkSelection,

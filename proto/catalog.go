@@ -37,7 +37,7 @@ var Methods = []string{
 	"clipboard.get", "clipboard.set", "clipboard.clear",
 	"files.list", "files.stat", "files.mkdir", "files.move", "files.delete",
 	"logs.read",
-	"appdata.databases", "appdata.query", "appdata.images", "appdata.image",
+	"appdata.databases", "appdata.query",
 	"appdata.list", "appdata.stat", "appdata.mkdir", "appdata.move", "appdata.delete",
 	"web.pages", "web.snapshot", "web.html", "web.markdown", "web.text", "web.links", "web.images", "web.dom", "web.forms", "web.navigate",
 	"web.cookies", "web.cookies.clear", "web.storage", "web.storage.clear", "web.eval", "web.eval.enable", "web.eval.state",
