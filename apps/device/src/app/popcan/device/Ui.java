@@ -141,7 +141,7 @@ final class Ui {
         return watching || (UiStream.holds() && Reach.bridge() == null);
     }
 
-    static void holdChanged() {
+    static void holdChanged(boolean released) {
         if (handler == null) return;
         handler.post(() -> {
             if (held()) {
@@ -151,7 +151,7 @@ final class Ui {
                 }
             } else {
                 handler.removeCallbacks(idle);
-                if (Reach.excludedForeground() != null) disconnectIfIdle();
+                if (released || Reach.excludedForeground() != null) disconnectIfIdle();
                 else handler.postDelayed(idle, IDLE_MS);
             }
         });

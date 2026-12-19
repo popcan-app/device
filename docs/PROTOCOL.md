@@ -299,7 +299,7 @@ may change.
 | `ui.watch` | `{on?=true, display?}` | `{watching, displays?}`: `ui.changed` events while on. Without `display` it watches every display (or stops); with it, it adds or removes that display (`displays` lists them), and removing one while every display is watched is `bad_params`. Global, not per connection. `display`: feature `uiWatchDisplays` |
 | `ui.capture` | `(Selector \| {ref} \| {nodeId}) & {pad?=0, maxSize?, timeoutMs?=5000}` | `{ref, display, bounds, width, height, png}`: the screen cropped to the element (base64 PNG) |
 | `ui.views` | | `{text}`: the focused activity's View hierarchy (`dumpsys activity top`) |
-| `ui.subscribe` | `{display, on?=true, throttleMs?=200}` | `{displays, throttleMs?, paused?}`: `ui.snapshot` of that display, then `ui.delta` and the other bridge events while on; `throttleMs` is kept between 100 and 300. Global, not per connection; subscribing again sends a fresh snapshot. Feature `uiBridge` ([UI bridge](#ui-bridge)) |
+| `ui.subscribe` | `{display, on?=true, renew?=false, throttleMs?=200}` | `{displays, throttleMs?, leaseMs?, paused?}`: `ui.snapshot` of that display, then `ui.delta` and the other bridge events while on; `throttleMs` is kept between 100 and 300. Global, not per connection; subscribing again sends a fresh snapshot, `renew:true` only extends the lease. A subscription not renewed within `leaseMs` (30000) is dropped. Feature `uiBridge` ([UI bridge](#ui-bridge)) |
 | `ui.global` | `{action, display?=0}` | `{via:"accessibility"\|"key"}`: `action` is `back`, `home`, `recents`, `notifications`, `quickSettings`, `powerDialog` or `lockScreen`. Feature `uiBridge` ([UI bridge](#ui-bridge)) |
 | `a11y.state` | | `A11yState` ([Accessibility mode](#accessibility-mode)) |
 | `a11y.set` | `{mode?, packages?, excludePackages?}` | `A11yState`: omitted keys keep their value; kept across restarts. Feature `a11yMode` |
@@ -732,7 +732,18 @@ swipe from the top edge, but no icons sit at the top.
 ```
 
 Fields an app did not set are absent. Titles, texts and labels are the
-app's untrusted display text. `customView` marks notifications drawn with
+app's untrusted display text.
+
+For alerts (a visual flash for a call or an alarm): `importance` is the
+notification's effective importance as Android ranked it when it was posted
+(the channel's, or what the owner or system changed it to; 4 high and
+heads-up, 5 urgent), `channel.importance` the channel's own, both absent
+when Android gave no ranking. `category` is the app's
+`Notification.category` (`call`, `alarm`, `msg`, `reminder`, `event`, …).
+`fullScreen` is true when the notification carries a full-screen intent,
+also when Android stopped it from opening because the app may not
+(`fullScreen` in `AppAccess`): the app asked for the screen as calls and
+alarms do. `customView` marks notifications drawn with
 the app's own layout: the portal gets their text and actions only. The
 small icon is a mask to tint with `color`.
 
@@ -1484,7 +1495,19 @@ The subscription also sends what changes say on their own:
   appeared, disappeared or changed its title.
 
 Subscribing holds the reader connected like `ui.watch` does, unless
-Popcan's accessibility service already reads the screen. While an app in
+Popcan's accessibility service already reads the screen.
+
+A subscription is a lease of `leaseMs` (30 s), since it is global and
+outlives the connection that made it: a client renews it with
+`ui.subscribe {display, renew:true}` well within that, every 10 s is
+plenty. A renewal keeps the stream as it is and sends no snapshot (a
+`throttleMs` in it still applies); on a display that isn't subscribed,
+because the lease ran out or it never was, it subscribes and sends a
+snapshot, so a client that missed renewals recovers by renewing. A
+subscription not renewed in time is dropped without an event, and the
+reader is let go at once when nothing else holds it, so apps stop seeing
+an accessibility client soon after a server goes away. `ui.subscribe` and
+`renew` both start a new lease; `on:false` ends it. While an app in
 `excludePackages` is in front of any display, every subscription pauses:
 it sends a `ui.snapshot` with no windows and `paused:{reason:"excluded",
 package}`, lets the reader go so the app sees accessibility off, and sends

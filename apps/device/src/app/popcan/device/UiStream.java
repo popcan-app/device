@@ -3,6 +3,7 @@ package app.popcan.device;
 import android.app.Notification;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -43,6 +44,8 @@ final class UiStream {
     }
 
     private static final Map<Integer, Sub> subs = new TreeMap<>();
+    private static final UiLease lease = new UiLease();
+    private static final Runnable expiry = UiStream::expire;
     private static Handler handler;
     private static String paused;
 
@@ -61,22 +64,47 @@ final class UiStream {
         if (!p.has("display") || p.optInt("display", -1) < 0) throw new Server.Failure("bad_params", "display: a display id");
         int display = p.getInt("display");
         boolean on = p.optBoolean("on", true);
-        int throttle = UiDiff.throttle(p.optInt("throttleMs", 0));
+        boolean renew = on && p.optBoolean("renew", false);
         JSONObject r = new JSONObject();
         synchronized (UiStream.class) {
-            if (on) {
-                Sub s = new Sub(display, throttle);
+            Sub s = subs.get(display);
+            if (renew && s != null) {
+                if (p.has("throttleMs")) s.throttle = UiDiff.throttle(p.optInt("throttleMs", 0));
+                lease.renew(display, SystemClock.uptimeMillis());
+            } else if (on) {
+                s = new Sub(display, UiDiff.throttle(p.optInt("throttleMs", 0)));
                 subs.put(display, s);
+                lease.renew(display, SystemClock.uptimeMillis());
                 schedule(s, 0);
             } else {
                 subs.remove(display);
+                lease.drop(display);
             }
+            armExpiry();
             r.put("displays", new JSONArray(subs.keySet()));
-            if (on) r.put("throttleMs", throttle);
+            if (on) r.put("throttleMs", s.throttle).put("leaseMs", UiLease.LEASE_MS);
             if (paused != null) r.put("paused", pause(paused));
         }
-        Ui.holdChanged();
+        Ui.holdChanged(false);
         return r;
+    }
+
+    private static void armExpiry() {
+        Handler h = handler();
+        h.removeCallbacks(expiry);
+        long next = lease.next();
+        if (next >= 0) h.postAtTime(expiry, next);
+    }
+
+    private static void expire() {
+        boolean dropped;
+        synchronized (UiStream.class) {
+            List<Integer> gone = lease.expire(SystemClock.uptimeMillis());
+            for (int d : gone) subs.remove(d);
+            dropped = !gone.isEmpty();
+            armExpiry();
+        }
+        if (dropped) Ui.holdChanged(true);
     }
 
     static synchronized boolean holds() {
@@ -118,7 +146,7 @@ final class UiStream {
             }
         }
         for (JSONObject o : out) Server.emit("ui.snapshot", o);
-        Ui.holdChanged();
+        Ui.holdChanged(false);
     }
 
     private static void schedule(Sub s, long delay) {

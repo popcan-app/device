@@ -24,10 +24,31 @@ func TestA11y(t *testing.T) {
 	if err != nil || !slices.Equal(sub.Displays, []int{0}) || sub.ThrottleMs != 100 {
 		t.Fatalf("%+v %v", sub, err)
 	}
+	if sub.LeaseMs != proto.UILeaseMs {
+		t.Fatalf("leaseMs = %d", sub.LeaseMs)
+	}
 	snap, err := proto.DecodeEvent[proto.UISnapshot](<-snaps.C)
 	if err != nil || len(snap.Nodes) != 3 || snap.Nodes[0].NodeID != "w1:1" || !slices.Equal(snap.Nodes[0].ChildIDs, []string{"w1:2", "w1:3"}) ||
 		snap.Nodes[1].Parent != "w1:1" || snap.Nodes[1].Ref != "" || len(snap.Windows) != 1 || snap.Windows[0].Nodes != nil {
 		t.Fatalf("%+v %v", snap, err)
+	}
+	if r, err := c.UiSubscribe(ctx, proto.UISubscribe{Display: 0, Renew: true}); err != nil || r.LeaseMs != proto.UILeaseMs || r.ThrottleMs != 200 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	select {
+	case e := <-snaps.C:
+		t.Fatalf("a renewal sent %s", e.Name)
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.ExpireUISubscriptions()
+	if d := s.UISubscriptions(); len(d) != 0 {
+		t.Fatalf("expired = %v", d)
+	}
+	if r, err := c.UiSubscribe(ctx, proto.UISubscribe{Display: 0, Renew: true}); err != nil || !slices.Equal(r.Displays, []int{0}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, err := proto.DecodeEvent[proto.UISnapshot](<-snaps.C); err != nil {
+		t.Fatalf("renewing a dropped subscription must send a snapshot: %v", err)
 	}
 	if r, err := c.UiAct(ctx, proto.UIAct{NodeID: "w1:3"}); err != nil || r.Ref != "w1:0.1" || r.NodeID != "w1:3" {
 		t.Fatalf("%+v %v", r, err)

@@ -119,7 +119,7 @@ final class Reach {
 
     static void serviceChanged() {
         if (handler != null) handler.post(Reach::announce);
-        Ui.holdChanged();
+        Ui.holdChanged(false);
     }
 
     private static List<String> foreground() {
@@ -154,7 +154,7 @@ final class Reach {
         }
         Ui.enable(component(), d.bridge);
         if (bank == null ? wasBank != null : !bank.equals(wasBank)) UiStream.excludedChanged(bank);
-        Ui.holdChanged();
+        Ui.holdChanged(false);
         announce();
         schedulePoll();
     }

@@ -87,6 +87,18 @@ func (s *Server) byNodeID(id string) string {
 	return ref
 }
 
+func (s *Server) ExpireUISubscriptions() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.subscribed = nil
+}
+
+func (s *Server) UISubscriptions() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.subscribed)
+}
+
 func (s *Server) a11y() {
 	h := s.handlers
 	h["ui.subscribe"] = func(c *Call) (any, error) {
@@ -102,21 +114,24 @@ func (s *Server) a11y() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if p.On == nil || *p.On {
+		on := p.On == nil || *p.On
+		switch {
+		case on && p.Renew && slices.Contains(s.subscribed, p.Display):
+		case on:
 			if !slices.Contains(s.subscribed, p.Display) {
 				s.subscribed = append(s.subscribed, p.Display)
 			}
 			snap := s.snapshot(p.Display)
 			c.After(func() { s.Emit(proto.EventUISnapshot, snap) })
-		} else {
+		default:
 			s.subscribed = slices.DeleteFunc(s.subscribed, func(d int) bool { return d == p.Display })
 		}
 		slices.Sort(s.subscribed)
-		throttle := 0
-		if p.On == nil || *p.On {
-			throttle = min(max(or(p.ThrottleMs, 200), 100), 300)
+		if !on {
+			return proto.UISubscribed{Displays: slices.Clone(s.subscribed)}, nil
 		}
-		return proto.UISubscribed{Displays: slices.Clone(s.subscribed), ThrottleMs: throttle}, nil
+		throttle := min(max(or(p.ThrottleMs, 200), 100), 300)
+		return proto.UISubscribed{Displays: slices.Clone(s.subscribed), ThrottleMs: throttle, LeaseMs: proto.UILeaseMs}, nil
 	}
 	h["ui.global"] = func(c *Call) (any, error) {
 		if err := s.bridgeOn(); err != nil {

@@ -249,14 +249,18 @@ type UICaptured struct {
 type UISubscribe struct {
 	Display    int   `json:"display"`
 	On         *bool `json:"on,omitempty"`
+	Renew      bool  `json:"renew,omitempty"`
 	ThrottleMs int   `json:"throttleMs,omitempty"`
 }
 
 type UISubscribed struct {
 	Displays   []int    `json:"displays"`
 	ThrottleMs int      `json:"throttleMs,omitempty"`
+	LeaseMs    int      `json:"leaseMs,omitempty"`
 	Paused     *UIPause `json:"paused,omitempty"`
 }
+
+const UILeaseMs = 30000
 
 type UIPause struct {
 	Reason  string `json:"reason"`
