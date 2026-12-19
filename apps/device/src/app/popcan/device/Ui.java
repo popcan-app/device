@@ -151,7 +151,8 @@ final class Ui {
                 }
             } else {
                 handler.removeCallbacks(idle);
-                handler.postDelayed(idle, IDLE_MS);
+                if (Reach.excludedForeground() != null) disconnectIfIdle();
+                else handler.postDelayed(idle, IDLE_MS);
             }
         });
     }

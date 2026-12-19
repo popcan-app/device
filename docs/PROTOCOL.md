@@ -1311,7 +1311,9 @@ The system app reads screens through Android's accessibility tree, the
 one UiAutomator, Appium and Maestro read, connected the way `uiautomator`
 connects (a `UiAutomation` client, not an accessibility service in the
 enabled list). It connects on the first `ui.*` call and disconnects after
-15 seconds without one, unless `ui.watch` is on or `ui.subscribe` holds it.
+15 seconds without one, unless `ui.watch` is on or `ui.subscribe` holds it;
+when an app in `excludePackages` comes to the front it lets go at once
+unless `ui.watch` is on.
 While [Accessibility mode](#accessibility-mode) has Popcan's accessibility
 service on, every `ui.*` call reads through that service instead. Chromium and WebView
 build the page's tree only while an accessibility service is enabled, so
