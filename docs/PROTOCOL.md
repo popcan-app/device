@@ -1729,7 +1729,7 @@ Same peer rule as `@popcan.device` (root, shell, system). The client sends one J
 | `display` | 0 | a display id from `display.list` |
 | `maxSize` | 0 | the longest side in pixels (0 to 4096); 0 keeps the display's size |
 | `bitRate` | 8000000 | bits per second, 100000 to 100000000 |
-| `maxFps` | 30 | 1 to 120; frames come only when the display changes (see below), and never faster than the compositor's 30 a second |
+| `maxFps` | 30 | 1 to 120; frames come only when the display changes (see below), and never faster than the compositor's 30 a second. While streams are open the compositor runs at the highest `maxFps` among them, so a slower stream also draws less |
 | `iFrameInterval` | 10 | seconds between keyframes, 1 to 3600 |
 | `codec` | `h264` | the only codec |
 

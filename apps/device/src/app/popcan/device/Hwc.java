@@ -51,9 +51,10 @@ final class Hwc {
         } while (SystemClock.uptimeMillis() < end);
     }
 
-    static void streams(int count) {
+    static void streams(int count, int fps) {
         int n = Math.max(0, count);
-        handler().post(() -> send("streams " + n + "\n"));
+        int f = Math.max(0, fps);
+        handler().post(() -> send("streams " + n + " " + f + "\n"));
     }
 
     private static void send(String msg) {

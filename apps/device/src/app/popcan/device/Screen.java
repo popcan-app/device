@@ -77,6 +77,12 @@ final class Screen {
         return new JSONObject().put("display", id).put("streams", n);
     }
 
+    private static int fastest() {
+        int f = 0;
+        for (Stream s : streams) f = Math.max(f, s.maxFps);
+        return f;
+    }
+
     static JSONObject list() throws Exception {
         JSONArray a = new JSONArray();
         for (Stream s : streams) {
@@ -115,7 +121,7 @@ final class Screen {
             st = new Stream(id, range(h, "maxSize", 0, 0, 4096), range(h, "bitRate", 8_000_000, 100_000, 100_000_000),
                     range(h, "maxFps", 30, 1, 120), range(h, "iFrameInterval", 10, 1, 3600));
             streams.add(st);
-            Hwc.streams(streams.size());
+            Hwc.streams(streams.size(), fastest());
             sock.setSoTimeout(0);
             Stream s = st;
             Thread reader = new Thread(() -> control(in, s), "popcan-screen-control");
@@ -156,7 +162,7 @@ final class Screen {
             if (st != null) {
                 st.stop = true;
                 streams.remove(st);
-                Hwc.streams(streams.size());
+                Hwc.streams(streams.size(), fastest());
             }
         }
     }
