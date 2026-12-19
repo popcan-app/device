@@ -764,8 +764,8 @@ one connection per display. A gesture longer than 60 s is cut there.
 A gesture briefly speeds the compositor up (20 frames a second for 0.4 s)
 so that its result is drawn and a screenshot taken next shows it. A
 `wait:false` gesture on a display with an open screen stream doesn't: the
-person watching that stream sends it, and the stream's `maxFps` already
-sets how fast the display is drawn.
+person watching that stream sends it, and the stream's `maxFps` is what
+they chose.
 
 With `wait:true` the reply comes once the gesture is done: its down and up
 events each reached a window (the motion in between is not waited for),
@@ -1735,7 +1735,7 @@ Same peer rule as `@popcan.device` (root, shell, system). The client sends one J
 | `display` | 0 | a display id from `display.list` |
 | `maxSize` | 0 | the longest side in pixels (0 to 4096); 0 keeps the display's size |
 | `bitRate` | 8000000 | bits per second, 100000 to 100000000 |
-| `maxFps` | 30 | 1 to 120; frames come only when the display changes (see below), and never faster than the compositor's 30 a second. While streams are open the compositor runs at the highest `maxFps` among them, so a slower stream also draws less |
+| `maxFps` | 30 | 1 to 120; frames come only when the display changes (see below), and never faster than the compositor's 30 a second. While streams are open the HWC wrapper's VSync runs at the highest `maxFps` among them; this does not slow apps' rendering, which follows the display mode (DECISIONS 113) |
 | `iFrameInterval` | 10 | seconds between keyframes, 1 to 3600 |
 | `codec` | `h264` | the only codec |
 
