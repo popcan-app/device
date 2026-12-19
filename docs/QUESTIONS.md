@@ -21,3 +21,7 @@ Only Android 16 is built. **Recommended:** add `15` only if a target app or a ho
 ## 7. Starting a stopped clone profile again while another runs
 
 With two or more clone profiles running, the main user's media provider keeps the storage session of a stopped profile open, and starting that profile again hangs Android's storage until the watchdog restarts `system_server` (DECISIONS 102). **Recommended:** until the media provider is patched to end every clone's session, have the panel keep at most one clone profile running at a time (stop the others before starting one, and let `profiles.ensure` refuse otherwise); patching the media provider is a larger change to a mainline module and needs its own decision.
+
+## 8. A cached-apps freezer without binder freezing
+
+Android's cached-apps freezer can't run in a container because the binder driver's freeze ioctls look processes up by their pid in the host's pid namespace (DECISIONS 107). It would save CPU for apps that wake up in the background, not memory. A `services.jar` patch could freeze cached apps through `cgroup.freeze` alone, but then a synchronous binder call into a frozen app blocks its caller until Android thaws the app, and nothing in Android expects that. **Recommended:** keep it off; idle agents' apps are frozen on purpose with `apps.freeze`. Revisit if the binder driver learns pid namespaces upstream, or if measured background CPU on a phone with many apps becomes a problem.

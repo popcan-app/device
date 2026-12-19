@@ -1,0 +1,8 @@
+on property:ro.product.cpu.abilist64=* && property:bootreceiver.enable=1 && property:dmesgd.start=1
+    start dmesgd
+    setprop dmesgd.start 0
+
+service dmesgd /system/bin/dmesgd
+    class main
+    disabled
+    oneshot

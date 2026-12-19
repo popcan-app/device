@@ -482,7 +482,7 @@ COPY --from=redroid /odm/etc/build.prop /in/odm.prop
 COPY --from=redroid /system/build.prop /in/system.prop
 COPY --from=redroid /system/product/etc/build.prop /in/product.prop
 COPY --from=emu /ndk_translation.prop /in/
-COPY build/boot-props.sh build/abi.sh /
+COPY build/boot-props.sh build/abi.sh build/memory/lmkd.sh build/memory/lmkd.prop /
 RUN set -eux; \
     mkdir -p /out/vendor/bin /out/odm/etc /out/system/product/etc; \
     grep -q '^    setprop ro.hardware.gralloc gbm$' /in/gpu_config.sh; \
@@ -500,10 +500,13 @@ RUN set -eux; \
     echo 'service.adb.root=1' >> /out/vendor/build.prop; \
     echo 'ro.adb.secure=1' >> /out/vendor/build.prop; \
     printf 'ro.logd.kernel=false\nro.logd.auditd=false\nro.camera.enableLazyHal=true\n' >> /out/vendor/build.prop; \
-    sh /boot-props.sh /out/vendor/build.prop /in/system.prop
+    sh /boot-props.sh /out/vendor/build.prop /in/system.prop; \
+    sh /lmkd.sh /lmkd.prop /out/vendor/build.prop /in/system.prop
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS rc
 COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /vendor/etc/init/rild.rc /vendor/etc/init/android.hardware.bluetooth@1.1-service.sim.rc /in/
+COPY --from=redroid /system/etc/init/perfetto.rc /system/etc/init/traced_perf.rc /system/etc/init/heapprofd.rc /system/etc/init/dmesgd.rc /system/etc/init/profcollectd.rc /system/etc/init/llkd.rc /in/
+COPY build/memory/services.sh /
 RUN set -eux; \
     mkdir -p /out; \
     grep -q '^    write /proc/sys/kernel/sysrq 0$' /in/init.rc; \
@@ -521,7 +524,8 @@ RUN set -eux; \
     for f in wificond.rc incidentd.rc rild.rc android.hardware.bluetooth@1.1-service.sim.rc; do \
       awk '{print} /^service (wificond|incidentd|vendor\.ril-daemon|vendor\.bluetooth-1-1) / {print "    disabled"}' "/in/$f" > "/out/$f"; \
       grep -q '^    disabled$' "/out/$f"; \
-    done
+    done; \
+    sh /services.sh /in /out
 
 FROM scratch AS licenses
 COPY --from=init /licenses/ /go/
@@ -533,6 +537,7 @@ COPY --from=rc --chown=0:0 --chmod=644 /out/init.rc /system/etc/init/hw/init.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/wifi.rc /system/etc/init/wifi.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/wificond.rc /system/etc/init/wificond.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/incidentd.rc /system/etc/init/incidentd.rc
+COPY --from=rc --chown=0:0 --chmod=644 /out/perfetto.rc /out/traced_perf.rc /out/heapprofd.rc /out/dmesgd.rc /out/profcollectd.rc /out/llkd.rc /system/etc/init/
 COPY --from=rc --chown=0:0 --chmod=644 /out/redroid.common.rc /out/rild.rc /out/android.hardware.bluetooth@1.1-service.sim.rc /vendor/etc/init/
 COPY --from=vendor --chown=0:2000 --chmod=755 /out/vendor/bin/gpu_config.sh /vendor/bin/gpu_config.sh
 COPY --from=vendor --chown=0:0 --chmod=600 /out/vendor/build.prop /vendor/build.prop

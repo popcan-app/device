@@ -18,6 +18,7 @@ lint:
 
 test:
 	go run ./cmd/pins versions/16.yaml >/dev/null
+	sh build/memory/test.sh
 	sh scripts/go-licenses.sh check
 	go test ./...
 	GOOS=linux GOARCH=amd64 go vet ./...

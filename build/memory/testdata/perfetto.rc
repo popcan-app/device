@@ -1,0 +1,34 @@
+service traced /system/bin/traced
+    class late_start
+    disabled
+    user nobody
+
+service traced_probes /system/bin/traced_probes
+    class late_start
+    disabled
+    onrestart exec_background - nobody shell -- /system/bin/traced_probes --cleanup-after-crash
+
+on property:persist.traced.enable=1 && property:debug.atrace.user_initiated=""
+    start traced_probes
+
+on property:persist.traced.enable=0
+    stop traced
+    stop traced_probes
+
+on property:persist.traced.enable=1
+    mkdir /data/misc/perfetto-traces 0773 root shell
+    stop traced_relay
+    start traced
+    start traced_probes
+
+on property:persist.traced.enable=2
+    stop traced
+    start traced_relay
+    start traced_probes
+
+on perfetto_maybe_trace_on_boot && property:persist.debug.perfetto.boottrace=1 && property:persist.traced.enable=1
+    wait_for_prop sys.trace.traced_started 1
+    start perfetto_trace_on_boot
+
+on property:persist.debug.perfetto.persistent_sysui_tracing_for_bugreport=1 && property:persist.traced.enable=1 && property:ro.debuggable=1
+    start perfetto_persistent_sysui_tracing_for_bugreport

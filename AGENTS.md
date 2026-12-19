@@ -24,6 +24,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/camera`, `build/kernel-compat`, `build/caps`, `build/netd`, `build/servicemanager`: patches inherited from the redroid-derived base the repository started from
 - `build/contacts`: the ContactsProvider rewrite that filters what each app reads (`PopcanVisibility`, DECISIONS 59)
 - `build/rro`, `build/sysconfig`, `build/permissions`: static overlays, package allowlists, privileged permissions (`build/permissions/check.py` fails the build when an allowlist and a manifest differ)
+- `build/memory`: lmkd's settings (`lmkd.prop`, appended by `lmkd.sh`) and `services.sh`, which removes the triggers of the tracing and profiling daemons; `test.sh` runs in `make check`
 - `build/prune/prune.sh`: the system apps removed before `FROM scratch`
 - `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards
 - `build/play`: microG and Popcan Store downloads with theirs (checksum, package, signer, ABI)

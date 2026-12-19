@@ -1,0 +1,10 @@
+ro.lmk.use_psi=true
+ro.lmk.use_minfree_levels=false
+ro.lmk.lowmem_min_oom_score=1001
+ro.lmk.swap_free_low_percentage=10
+ro.lmk.swap_compression_ratio=3
+ro.lmk.thrashing_limit=100
+ro.lmk.thrashing_limit_decay=10
+ro.lmk.psi_partial_stall_ms=70
+ro.lmk.psi_complete_stall_ms=700
+ro.lmk.kill_heaviest_task=true

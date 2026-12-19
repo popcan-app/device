@@ -1,0 +1,9 @@
+service traced_perf /system/bin/traced_perf
+    class late_start
+    disabled
+
+on property:persist.traced_perf.enable=1
+    start traced_perf
+
+on property:persist.traced_perf.enable="" && property:sys.init.perf_lsm_hooks=1 && property:traced.lazy.traced_perf=1
+    start traced_perf

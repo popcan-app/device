@@ -1,0 +1,10 @@
+service heapprofd /system/bin/heapprofd
+    class late_start
+    disabled
+    onrestart exec_background - nobody shell -- /system/bin/heapprofd --cleanup-after-crash
+
+on property:persist.heapprofd.enable=1
+    start heapprofd
+
+on property:traced.lazy.heapprofd=1
+    start heapprofd

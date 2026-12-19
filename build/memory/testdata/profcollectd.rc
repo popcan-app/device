@@ -1,0 +1,10 @@
+service profcollectd /system/bin/profcollectd
+    class late_start
+    disabled
+    oneshot
+
+on boot && property:persist.device_config.aconfig_flags.profcollect_native_boot.enabled=true
+    start profcollectd
+
+on boot && property:persist.device_config.aconfig_flags.profcollect_native_boot.enabled=
+    exec_background - root shell -- /system/bin/profcollectctl reset
