@@ -80,7 +80,7 @@ func TestKeyframeOnAStillScreen(t *testing.T) {
 		if seen[5] == 0 {
 			t.Fatalf("no keyframe on a still screen: %v", seen)
 		}
-		if took > 5*time.Second {
+		if took > 2*time.Second {
 			t.Errorf("a keyframe on a still screen took %v", took)
 		}
 		if !quiet() {

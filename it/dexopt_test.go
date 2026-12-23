@@ -24,6 +24,20 @@ func dexoptEnds(ctx context.Context, t *testing.T, limit time.Duration) proto.De
 	}
 }
 
+func dexoptLog(ctx context.Context, t *testing.T, since int64, text string) (n int) {
+	t.Helper()
+	log, err := dev.LogsRead(ctx, proto.LogFilter{Since: since, Max: 2000, Tags: []string{"artd"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range log.Entries {
+		if strings.Contains(e.Message, text) {
+			n++
+		}
+	}
+	return n
+}
+
 func TestDexopt(t *testing.T) {
 	phase(t, "")
 	ctx := ctxFor(t, 12*time.Minute)
@@ -37,37 +51,38 @@ func TestDexopt(t *testing.T) {
 	if again, err := dev.PackagesDexopt(ctx); err != nil || !again.Started || again.Running && again.StartedAt != st.StartedAt {
 		t.Fatalf("second start: %+v %v", again, err)
 	}
-	end := dexoptEnds(ctx, t, 8*time.Minute)
-	if end.Running {
-		t.Logf("still compiling after 8 minutes")
-	} else {
-		t.Logf("compiled in %v: %s", time.Duration(end.EndedAt-end.StartedAt)*time.Millisecond, end.Result)
-		if end.Result != proto.DexoptDone {
-			t.Errorf("result %q", end.Result)
+	for limit := time.Now().Add(2 * time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		if dexoptLog(ctx, t, st.StartedAt, "dex2oat") > 0 {
+			break
 		}
-		if _, err := dev.PackagesDexopt(ctx); err != nil {
-			t.Fatal(err)
+		if time.Now().After(limit) {
+			t.Fatal("no dex2oat within 2 minutes")
 		}
 	}
 	if _, err := dev.PackagesDexoptCancel(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if end = dexoptEnds(ctx, t, time.Minute); end.Running {
-		t.Fatalf("a cancelled compilation still runs: %+v", end)
+	end := dexoptEnds(ctx, t, time.Minute)
+	t.Logf("cancelled in %v: %+v", time.Duration(end.EndedAt-end.StartedAt)*time.Millisecond, end)
+	if end.Running || end.Result != proto.DexoptCancelled {
+		t.Fatalf("a cancelled compilation: %+v", end)
 	}
-	t.Logf("cancelled in %v: %s", time.Duration(end.EndedAt-end.StartedAt)*time.Millisecond, end.Result)
-	log, err := dev.LogsRead(ctx, proto.LogFilter{Since: st.StartedAt, Max: 2000, Tags: []string{"artd"}})
-	if err != nil {
+	if _, err := dev.PackagesDexopt(ctx); err != nil {
 		t.Fatal(err)
 	}
-	compiled := 0
-	for _, e := range log.Entries {
-		if strings.Contains(e.Message, "dex2oat returned code 0") {
-			compiled++
+	end = dexoptEnds(ctx, t, 8*time.Minute)
+	t.Logf("compiled in %v: %+v", time.Duration(end.EndedAt-end.StartedAt)*time.Millisecond, end)
+	if end.Running {
+		if _, err := dev.PackagesDexoptCancel(ctx); err != nil {
+			t.Error(err)
 		}
 	}
+	if end.Result != proto.DexoptDone {
+		t.Errorf("a compilation after a cancelled one: %+v", end)
+	}
+	compiled := dexoptLog(ctx, t, st.StartedAt, "dex2oat returned code 0")
 	t.Logf("%d files compiled", compiled)
 	if compiled == 0 {
-		t.Error("the job compiled nothing")
+		t.Error("the jobs compiled nothing")
 	}
 }

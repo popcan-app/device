@@ -33,7 +33,7 @@ The system app adds the display of each page, the eval switch and its audit even
 
 ## App compilation
 
-ART takes the package manager's compilation commands only from root and `shell`, so the one helper that is `shell` also runs them for `packages.dexopt`: `/system/bin/cmd package bg-dexopt-job`, with no argument from the caller. One job runs at a time and a second start joins it; its end is what the command prints (`done`, `cancelled`, anything else `failed`). Killing the command would not stop ART, so a cancel runs `bg-dexopt-job --cancel` and, because a cancel sent before ART registered the job is ignored, repeats it once a second until the job ends, at most 5 times. The state is in memory only: a restarted helper knows no job, and a start then waits for the one ART still runs before it runs its own.
+ART takes the package manager's compilation commands only from root and `shell`, so the one helper that is `shell` also runs them for `packages.dexopt`: `/system/bin/cmd package bg-dexopt-job`, with no argument from the caller. One job runs at a time and a second start joins it; its end is what the command prints (`done`, `cancelled`, anything else `failed`). Killing the command would not stop ART, so a cancel runs `bg-dexopt-job --cancel` and, because a cancel sent before ART registered the job is ignored, repeats it once a second until the job ends, at most 5 times. A cancel ends with the deadline of its request, and a job still running after 2 hours is cancelled and ends as `failed`. The state is in memory only: a restarted helper knows no job, so a cancel is sent once even then, and a start waits for the one ART still runs before it runs its own.
 
 ## Limits
 

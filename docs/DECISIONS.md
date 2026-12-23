@@ -820,3 +820,13 @@ Notifications already carried `importance`, `channel.importance`, `category` and
 - **Android's choice of apps and filters** stays: `speed-profile` for what is used, by profile. 83 measured full `speed` compilation of Chromium as 29 s and 60 MB for no gain in its case.
 
 **Verified** (2026-12-23, amd64 on the CI runner, a container and not a phone with a person watching). `TestKeyframeOnAStillScreen`: on a home screen that had sent nothing for 2 s, three requests in a row were each answered with SPS, PPS and one keyframe, after 534, 469 and 469 ms, and the stream went quiet again. `TestDexopt`: the job ran for 12.7 s on a fresh phone, dex2oat succeeded, and a second job was cancelled. No app had a profile there, so Android chose `verify` for most of them; what the job gains on a phone that has been used for days, and how it behaves on arm64, is not measured.
+
+## 118. A compilation can be cancelled after the helper restarted, and never hangs for good (2026-12-24, amends 117)
+
+A review of 117 found three gaps in `packages.dexopt`.
+
+- **A cancel is always sent.** popcan-web sent `bg-dexopt-job --cancel` only for a job it had started itself. After a restart of the helper Android compiled on, `state` knew no job and a cancel did nothing. It is now sent once also when no job is known; Android ignores it when nothing runs. `state` still says nothing about such a job.
+- **Time limits.** The job's command had none, so one that hung kept `running` true and every later start joined it. It now ends after 2 hours, with a cancel, as `failed`. A cancel ends with the deadline of its request.
+- **What the suite proves.** `TestDexopt` cancelled a second job, which had next to nothing left to do, and never checked how it ended: it was `cancelled` 7 ms after its start in the run 117 quotes, and ended by itself in the run on `main`. The figures in 117 are from the earlier run, on a branch. The test now cancels the first job once dex2oat works, requires `cancelled`, and runs a second one to its end. `TestKeyframeOnAStillScreen` allows 2 s instead of 5.
+
+The helper's restart is covered by unit tests only, not on a booted image.

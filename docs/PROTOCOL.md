@@ -1654,6 +1654,8 @@ With feature `dexopt` the server decides when apps are compiled. `packages.dexop
 
 The job can take minutes and most of the processor. Apps keep running meanwhile, and what is already compiled is kept when the job is cancelled or the device stops. `startedAt` and `endedAt` are ms since the epoch and `result` is the last job's, both forgotten on a restart; `failed` says nothing about single apps, whose failures Android only logs. Errors: `helper_unavailable` while popcan-web is not running.
 
+`packages.dexopt.cancel` always asks Android to stop, also when no job is known: if popcan-web itself restarted during a job, Android compiles on while `state` answers `running:false` with no `result`. A server that sees that, or that lost the answer to `packages.dexopt`, sends a cancel to be sure. A job that has not ended after 2 hours is stopped and ends as `failed`.
+
 ### System packages
 
 > **The portal must warn before it stages a system package.** Running an app as a privileged system app is a grey area: it can break or bypass what the app's publisher and other services expect, may violate their terms of service, and the user does it on their own responsibility; Popcan takes none. Show this, and have the user confirm it, before every `packages.install` with `target:"system"`.

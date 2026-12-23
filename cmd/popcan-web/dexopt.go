@@ -15,6 +15,7 @@ const (
 
 	cancelTries = 5
 	cancelWait  = time.Second
+	jobLimit    = 2 * time.Hour
 )
 
 type dexoptState struct {
@@ -25,16 +26,19 @@ type dexoptState struct {
 }
 
 type dexopt struct {
-	pm    func(args ...string) ([]byte, error)
+	pm    func(ctx context.Context, args ...string) ([]byte, error)
 	wait  time.Duration
+	limit time.Duration
 	mu    sync.Mutex
 	state dexoptState
 	ended chan struct{}
 }
 
 func androidDexopt() *dexopt {
-	return &dexopt{wait: cancelWait, pm: func(args ...string) ([]byte, error) {
-		return exec.Command("/system/bin/cmd", append([]string{"package"}, args...)...).CombinedOutput()
+	return &dexopt{wait: cancelWait, limit: jobLimit, pm: func(ctx context.Context, args ...string) ([]byte, error) {
+		c := exec.CommandContext(ctx, "/system/bin/cmd", append([]string{"package"}, args...)...)
+		c.WaitDelay = time.Second
+		return c.CombinedOutput()
 	}}
 }
 
@@ -61,12 +65,24 @@ func (d *dexopt) start() dexoptState {
 	d.ended = ended
 	go func() {
 		defer close(ended)
-		result := dexoptResult(d.pm("bg-dexopt-job"))
+		result := d.run()
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		d.state.Running, d.state.EndedAt, d.state.Result = false, time.Now().UnixMilli(), result
 	}()
 	return d.state
+}
+
+func (d *dexopt) run() string {
+	ctx, stop := context.WithTimeout(context.Background(), d.limit)
+	defer stop()
+	out, err := d.pm(ctx, "bg-dexopt-job")
+	if ctx.Err() != nil {
+		cctx, cstop := context.WithTimeout(context.Background(), cancelTries*d.wait)
+		defer cstop()
+		_, _ = d.pm(cctx, "bg-dexopt-job", "--cancel")
+	}
+	return dexoptResult(out, err)
 }
 
 func (d *dexopt) current() dexoptState {
@@ -79,9 +95,12 @@ func (d *dexopt) cancel(ctx context.Context) (dexoptState, error) {
 	d.mu.Lock()
 	running, ended := d.state.Running, d.ended
 	d.mu.Unlock()
-	for try := 0; running && try < cancelTries; try++ {
-		if _, err := d.pm("bg-dexopt-job", "--cancel"); err != nil {
+	for range cancelTries {
+		if _, err := d.pm(ctx, "bg-dexopt-job", "--cancel"); err != nil {
 			return d.current(), &failure{"internal", "package manager: " + err.Error()}
+		}
+		if !running {
+			break
 		}
 		select {
 		case <-ended:
