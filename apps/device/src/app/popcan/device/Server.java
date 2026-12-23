@@ -439,6 +439,12 @@ final class Server {
                 return p -> Uploads.list();
             case "packages.discard":
                 return Uploads::discard;
+            case "packages.dexopt":
+                return Dexopt::start;
+            case "packages.dexopt.state":
+                return Dexopt::state;
+            case "packages.dexopt.cancel":
+                return Dexopt::cancel;
             case "packages.system.list":
                 return SystemPackages::list;
             case "packages.system.remove":

@@ -13,7 +13,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `cmd/devicectl`: reference client of the control protocol
 - `cmd/popcan-net`: root helper that steers apps' traffic by uid into route and MITM listeners (nf_tables, policy routing), driven by the system app over `@popcan.net`
 - `cmd/popcan-data`: root helper with only SETUID, SETGID, KILL and DAC_READ_SEARCH that reads logs as `log` and exports, imports and queries app data as the app, driven by the system app over `@popcan.data`
-- `cmd/popcan-web`: helper running as `shell` that reads Chromium's and debuggable WebViews' pages over their DevTools sockets (snapshot, Markdown, forms, cookies, storage), driven by the system app over `@popcan.web`
+- `cmd/popcan-web`: helper running as `shell` that reads Chromium's and debuggable WebViews' pages over their DevTools sockets (snapshot, Markdown, forms, cookies, storage) and starts Android's compilation of apps, driven by the system app over `@popcan.web`
 - `internal/peer`: the SO_PEERCRED check helpers use to admit only root and the system app
 - `apps/device`: the Popcan system app `app.popcan.device` (Java, built with the SDK's `javac`, `d8` and `aapt2` by `apps/build.sh`); host tests of its plain-Java parts in `apps/device/test` run in the image build
 - `apps/device/res-translations`: the system app's strings vendored from popcan-app/translations by `make translations` (`scripts/translations.sh`); never edited by hand, `make check` verifies them

@@ -31,6 +31,7 @@ var Methods = []string{
 	"net.isolation.state", "net.isolation.set",
 	"ca.list", "ca.add", "ca.remove",
 	"packages.install", "packages.info", "packages.list", "packages.uninstall", "packages.uploads", "packages.discard", "packages.system.list", "packages.system.remove",
+	"packages.dexopt", "packages.dexopt.state", "packages.dexopt.cancel",
 	"signatures.state", "signatures.set", "signatures.grant", "signatures.revoke",
 	"services.state", "services.configure",
 	"accounts.google.list", "accounts.google.add", "accounts.google.remove",

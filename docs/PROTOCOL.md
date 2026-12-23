@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -185,6 +185,7 @@ Features and what they bring, beyond the methods named after them:
 | `linkSelection` | `links`, `domains`, `selectedDomains` and `takenDomains` in `AppAccess`, `links` in `apps.access.set` ([App settings](#app-settings)) |
 | `a11yMode` | `a11y.state`, `a11y.set`, event `a11y.changed`: Accessibility mode, Popcan's own accessibility service turned on for the device or for listed apps and off while an excluded app is in front ([Accessibility mode](#accessibility-mode)) |
 | `uiBridge` | `ui.subscribe`, `ui.global`, the events `ui.snapshot`, `ui.delta`, `ui.announce`, `ui.focus`, `ui.scrolled` and `ui.paneTitle`, `nodeId` and `display` on every `Node`, the node semantics (`actions`, `customActions`, `stateDescription`, `heading`, `collection`, `range`, `expanded`, `checkedState`, …), `nodeId` in `ui.act` and `ui.capture`, the `ui.act` actions after `showOnScreen`, and password values left out of the tree ([UI bridge](#ui-bridge)) |
+| `dexopt` | `packages.dexopt`, `packages.dexopt.state`, `packages.dexopt.cancel`: Android's background compilation of apps on request ([App compilation](#app-compilation)) |
 | `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 
 ## Requests and replies
@@ -323,6 +324,9 @@ may change.
 | `packages.discard` | `{upload}` | `{upload}`: deletes a finished upload now |
 | `packages.system.list` | | `{packages:[SystemPackage], rebootRequired, disabled?}` |
 | `packages.system.remove` | `{package}` | `{package, state:"dropped"\|"pending-remove", rebootRequired}` |
+| `packages.dexopt` | | `{started:true, running, startedAt}`: starts Android's background compilation of apps and answers at once; while it runs a second call joins it ([App compilation](#app-compilation)) |
+| `packages.dexopt.state` | | `DexoptState`: `{running, startedAt?, endedAt?, result?:"done"\|"cancelled"\|"failed"}` |
+| `packages.dexopt.cancel` | | `DexoptState`: stops the compilation; `running:true` when it did not stop within 5 s |
 | `signatures.state` | | `SignatureState` |
 | `signatures.set` | `{enabled, packages?:[package]}` | `SignatureState`: turns the signature override on (granting it to `packages`) or off (revoking every grant) |
 | `signatures.grant` | `{package}` | `SignatureState` |
@@ -1644,6 +1648,12 @@ OBB files are written after the install to `/sdcard/Android/obb/<package>/`, whi
 
 With clone profiles (feature `packageUsers`) an app can be there for some users only. `packages.list` without `allUsers` and `packages.uninstall` without `user` mean the main user, so an app that only a profile has is missing from the one and `not_found` for the other: list with `allUsers`, uninstall with that `user`. Uninstalling for a profile leaves the app to the others; **uninstalling for the main user removes it from every clone profile too**, which is Android's rule for clones. Versions and signers belong to the phone, not to a user: `packages.info` and the checks above look at the installed version whoever has it, except `replace:false`, which asks about the main user. Without `user`, `apps.icon`, `apps.colors`, `apps.permissions`, `apps.access`, `apps.sizes` and `packages.export` mean the main user too; with feature `appUsers` they take the profile's `user` and find an app that only a profile has ([Profiles](#profiles)). A device without `appUsers` can't: take that app's icon and name from `store.details` there.
 
+### App compilation
+
+With feature `dexopt` the server decides when apps are compiled. `packages.dexopt` starts the job Android itself would run at night on an idle, charging phone (`pm bg-dexopt-job`): Android picks the apps by how they were used, compiles what their profiles call hot, downgrades unused apps when storage is low and deletes obsolete compiled files. A device like this one is never idle, so the job is not scheduled at all (`pm.dexopt.disable_bg_dexopt`) and runs only when asked.
+
+The job can take minutes and most of the processor. Apps keep running meanwhile, and what is already compiled is kept when the job is cancelled or the device stops. `startedAt` and `endedAt` are ms since the epoch and `result` is the last job's, both forgotten on a restart; `failed` says nothing about single apps, whose failures Android only logs. Errors: `helper_unavailable` while popcan-web is not running.
+
 ### System packages
 
 > **The portal must warn before it stages a system package.** Running an app as a privileged system app is a grey area: it can break or bypass what the app's publisher and other services expect, may violate their terms of service, and the user does it on their own responsibility; Popcan takes none. Show this, and have the user confirm it, before every `packages.install` with `target:"system"`.
@@ -1921,7 +1931,7 @@ Frames follow what the display draws. The encoder is not asked to repeat the las
 
 When the display changes size (the main screen rotates, a display is resized), the device restarts the encoder and the stream goes on with a new SPS, PPS and keyframe of the new size; no JSON line is sent again, so clients take sizes from the SPS (WebCodecs and ffmpeg do). When the display is removed the stream ends.
 
-While streaming, the client may send JSON lines on the same connection: `{"keyframe":true}` makes the encoder emit a keyframe next (after a decoder reset or a dropped frame). The keyframe comes with the next frame the display draws, so on a still screen it waits until something changes. `display.keyframe {display}` on the control socket does the same for every stream of the display. Closing the connection stops the stream and its encoder.
+While streaming, the client may send JSON lines on the same connection: `{"keyframe":true}` makes the encoder emit a keyframe next (after a decoder reset or a dropped frame). The keyframe comes with the next frame the display draws. When the display draws nothing for 0.4 s, the device restarts the stream's encoder instead, and the stream goes on with SPS, PPS and a keyframe of the unchanged picture, as after a size change, usually within a second of the request; it does so at most once a second per stream, whatever the client asks. A display nothing has drawn on still sends nothing. `display.keyframe {display}` on the control socket does the same for every stream of the display. Closing the connection stops the stream and its encoder.
 
 The mirror is a virtual display Android has while the stream runs (named `popcan-screen`). It has no windows, so the device keeps it out of `display.list` and answers `not_found` for it to streams, input, screenshots, `display.launch` and `browser.open` (DECISIONS 82). Protected (`FLAG_SECURE`) windows show black in streams, as in screenshots. The encoder is software (Codec2's `c2.android.avc.encoder`); a 1080 × 2400 display at 60 fps used about one CPU core, so lower `maxSize` and `maxFps` for many streams. The compositor draws at most 30 frames a second, whatever `androidboot.redroid_fps` asks for (DECISIONS 108).
 

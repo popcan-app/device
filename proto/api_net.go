@@ -453,6 +453,36 @@ func (a API) PackagesUploads(ctx context.Context) (UploadEntries, error) {
 	return call[UploadEntries](ctx, a, "packages.uploads", nil)
 }
 
+type DexoptState struct {
+	Running   bool   `json:"running"`
+	StartedAt int64  `json:"startedAt,omitempty"`
+	EndedAt   int64  `json:"endedAt,omitempty"`
+	Result    string `json:"result,omitempty"`
+}
+
+const (
+	DexoptDone      = "done"
+	DexoptCancelled = "cancelled"
+	DexoptFailed    = "failed"
+)
+
+type DexoptStarted struct {
+	Started bool `json:"started"`
+	DexoptState
+}
+
+func (a API) PackagesDexopt(ctx context.Context) (DexoptStarted, error) {
+	return call[DexoptStarted](ctx, a, "packages.dexopt", nil)
+}
+
+func (a API) PackagesDexoptState(ctx context.Context) (DexoptState, error) {
+	return call[DexoptState](ctx, a, "packages.dexopt.state", nil)
+}
+
+func (a API) PackagesDexoptCancel(ctx context.Context) (DexoptState, error) {
+	return call[DexoptState](ctx, a, "packages.dexopt.cancel", nil)
+}
+
 func (a API) PackagesDiscard(ctx context.Context, p UploadRef) (UploadRef, error) {
 	return call[UploadRef](ctx, a, "packages.discard", p)
 }

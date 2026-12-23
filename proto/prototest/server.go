@@ -72,6 +72,7 @@ type State struct {
 	Store          Store
 	Autofill       Autofill
 	A11y           proto.A11yMode
+	Dexopt         proto.DexoptState
 }
 
 type Call struct {
@@ -1018,6 +1019,27 @@ func (s *Server) builtin() {
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 		return proto.UploadEntries{Uploads: out}, nil
+	}
+	h["packages.dexopt"] = func(*Call) (any, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.st.Dexopt.Running {
+			s.st.Dexopt = proto.DexoptState{Running: true, StartedAt: time.Now().UnixMilli()}
+		}
+		return proto.DexoptStarted{Started: true, DexoptState: s.st.Dexopt}, nil
+	}
+	h["packages.dexopt.state"] = func(*Call) (any, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.st.Dexopt, nil
+	}
+	h["packages.dexopt.cancel"] = func(*Call) (any, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if d := &s.st.Dexopt; d.Running {
+			d.Running, d.EndedAt, d.Result = false, time.Now().UnixMilli(), proto.DexoptCancelled
+		}
+		return s.st.Dexopt, nil
 	}
 	h["packages.discard"] = func(c *Call) (any, error) {
 		var p proto.UploadRef

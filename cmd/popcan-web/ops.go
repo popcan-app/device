@@ -88,7 +88,8 @@ func truncateUTF8(s string, n int) (string, bool) {
 }
 
 type ops struct {
-	dt *devtools
+	dt     *devtools
+	dexopt *dexopt
 }
 
 type rootPeer struct{}
@@ -125,6 +126,12 @@ func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any
 		return o.storage(ctx, &p)
 	case "storage.clear":
 		return o.storageClear(ctx, &p)
+	case "dexopt.start":
+		return o.dexopt.start(), nil
+	case "dexopt.state":
+		return o.dexopt.current(), nil
+	case "dexopt.cancel":
+		return o.dexopt.cancel(ctx)
 	case "eval":
 		if root, _ := ctx.Value(rootPeer{}).(bool); root {
 			return nil, &failure{"disabled", "eval is accepted only from the system app, which owns its switch and audit"}

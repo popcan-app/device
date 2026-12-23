@@ -406,6 +406,32 @@ func TestExportHostileDevice(t *testing.T) {
 	}
 }
 
+func TestDexopt(t *testing.T) {
+	srv := prototest.New(prototest.Default())
+	defer srv.Close()
+	c, err := proto.Dial(ctx(t), srv.Dialer(), proto.Options{Conns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Hello().Require(proto.FeatureDexopt); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := c.PackagesDexoptState(ctx(t)); err != nil || st != (proto.DexoptState{}) {
+		t.Fatalf("before any job: %+v %v", st, err)
+	}
+	first, err := c.PackagesDexopt(ctx(t))
+	if err != nil || !first.Started || !first.Running || first.StartedAt == 0 {
+		t.Fatalf("start: %+v %v", first, err)
+	}
+	if again, err := c.PackagesDexopt(ctx(t)); err != nil || again != first {
+		t.Fatalf("a second start joins the job: %+v %v", again, err)
+	}
+	if st, err := c.PackagesDexoptCancel(ctx(t)); err != nil || st.Running || st.Result != proto.DexoptCancelled || st.EndedAt == 0 {
+		t.Fatalf("cancel: %+v %v", st, err)
+	}
+}
+
 func FuzzExportPackage(f *testing.F) {
 	sum := sha256.Sum256([]byte("abc"))
 	f.Add([]byte(`{"ok":true,"package":"a","files":[{"name":"base.apk","size":3}],"bytes":3}` + "\nabc" + `{"ok":true,"sha256":["` + hex.EncodeToString(sum[:]) + `"]}` + "\n"))

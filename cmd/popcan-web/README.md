@@ -18,6 +18,8 @@ Abstract `@popcan.web`, one JSON object per line, the same framing as `@popcan.d
 | `html` | `{page, maxBytes?}` | the serialized DOM (`DOM.getOuterHTML`), as `web.html {clean:false}` |
 | `dom`, `forms`, `navigate`, `cookies`, `cookies.clear`, `storage`, `storage.clear`, `eval` | as the `web.*` method of the same name | |
 
+| `dexopt.start`, `dexopt.state`, `dexopt.cancel` | | `{running, startedAt?, endedAt?, result?}`, as `packages.dexopt.*` |
+
 The system app adds the display of each page, the eval switch and its audit event; the helper knows nothing about displays or policy.
 
 ## How it reads pages
@@ -28,6 +30,10 @@ The system app adds the display of each page, the eval switch and its audit even
 - Content comes from one `DOMSnapshot.captureSnapshot` with the computed `display` and `visibility`: the DOM of the page and its same-process frames, which nodes are rendered, their boxes, and the current values of form fields, without running script in the page. The HTML cleaning, the Markdown and text conversion, links, images, forms and the DOM tree are computed here in Go (`golang.org/x/net/html` renders the cleaned HTML).
 - Navigation, cookies and storage are DevTools domains: `Page.navigate` (+ `Page.loadEventFired`), `Network.getCookies` / `Network.deleteCookies` for a page, `Storage.getCookies` / `Storage.setCookies` (expired) on the browser target for a site, `DOMStorage.getDOMStorageItems` / `DOMStorage.clear`, `IndexedDB.requestDatabaseNames` / `requestDatabase` (names and object stores, no records), `CacheStorage.requestCacheNames`, `Storage.getUsageAndQuota`, `Storage.clearDataForOrigin`. Chromium answers the storage domains only on a page target (the browser target replies `Internal error`), so a `site` is reached through any open page of the browser, and `not_found` without one.
 - `eval` is `Runtime.evaluate` with `returnByValue` and `awaitPromise`; the system app refuses it unless the portal turned it on, and the helper accepts it only from the system app (a root peer gets `disabled`), so the switch and the `web.evaluated` audit can't be bypassed by talking to `@popcan.web` directly.
+
+## App compilation
+
+ART takes the package manager's compilation commands only from root and `shell`, so the one helper that is `shell` also runs them for `packages.dexopt`: `/system/bin/cmd package bg-dexopt-job`, with no argument from the caller. One job runs at a time and a second start joins it; its end is what the command prints (`done`, `cancelled`, anything else `failed`). Killing the command would not stop ART, so a cancel runs `bg-dexopt-job --cancel` and, because a cancel sent before ART registered the job is ignored, repeats it once a second until the job ends, at most 5 times. The state is in memory only: a restarted helper knows no job, and a start then waits for the one ART still runs before it runs its own.
 
 ## Limits
 

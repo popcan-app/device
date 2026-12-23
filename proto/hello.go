@@ -78,6 +78,7 @@ const (
 	FeatureAppFrozen          = "appFrozen"
 	FeatureA11yMode           = "a11yMode"
 	FeatureUIBridge           = "uiBridge"
+	FeatureDexopt             = "dexopt"
 )
 
 var Features = []string{
@@ -104,6 +105,7 @@ var Features = []string{
 	FeatureStorePage, FeatureAppUsers, FeatureAppFrozen,
 	FeatureAutofill,
 	FeatureA11yMode, FeatureUIBridge,
+	FeatureDexopt,
 }
 
 type Image struct {

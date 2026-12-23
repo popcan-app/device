@@ -203,6 +203,7 @@ final class Screen {
     private static void run(Stream s, OutputStream out) throws Exception {
         boolean first = true;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        StillKeyframe still = new StillKeyframe();
         while (!s.stop) {
             int[] want = size(s);
             if (want == null) return;
@@ -236,6 +237,7 @@ final class Screen {
                             .put("format", "annexb").put("display", s.display));
                     first = false;
                 }
+                still.encoderStarted();
                 byte[] buf = new byte[1 << 16];
                 while (!s.stop && !s.restart) {
                     if (s.keyframe) {
@@ -243,7 +245,9 @@ final class Screen {
                         Bundle b = new Bundle();
                         b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
                         codec.setParameters(b);
+                        still.asked(SystemClock.uptimeMillis());
                     }
+                    if (still.restart(SystemClock.uptimeMillis())) break;
                     int idx = codec.dequeueOutputBuffer(info, 100_000);
                     if (idx < 0) continue;
                     ByteBuffer bb = codec.getOutputBuffer(idx);
@@ -254,7 +258,10 @@ final class Screen {
                         bb.get(buf, 0, info.size);
                         out.write(buf, 0, info.size);
                         s.bytes += info.size;
-                        if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) s.frames++;
+                        if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            s.frames++;
+                            still.frame(SystemClock.uptimeMillis(), (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0);
+                        }
                     }
                     codec.releaseOutputBuffer(idx, false);
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return;
