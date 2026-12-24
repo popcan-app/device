@@ -1473,8 +1473,6 @@ func (s *Server) builtin() {
 		}
 		return proto.WebForms{Page: pg.Page, URL: pg.URL, Title: pg.Title, Forms: forms}, nil
 	}
-	h["web.eval"] = func(*Call) (any, error) { return nil, &proto.Error{Code: proto.CodeDisabled} }
-	h["web.eval.state"] = func(*Call) (any, error) { return proto.EvalState{}, nil }
 }
 
 func (s *Server) find(sel proto.Selector, limit int) []proto.Node {

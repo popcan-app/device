@@ -294,7 +294,6 @@ type InstallRequest struct {
 	Replace   *bool    `json:"replace,omitempty"`
 	Grant     *bool    `json:"grant,omitempty"`
 	Downgrade bool     `json:"downgrade,omitempty"`
-	Target    string   `json:"target,omitempty"`
 }
 
 type InstallQueued struct {
@@ -408,31 +407,6 @@ type UploadRef struct {
 	Upload string `json:"upload"`
 }
 
-type SystemPackage struct {
-	ID            string `json:"id"`
-	Package       string `json:"package"`
-	State         string `json:"state"`
-	VersionCode   int64  `json:"versionCode"`
-	VersionName   string `json:"versionName,omitempty"`
-	Label         string `json:"label,omitempty"`
-	Files         int    `json:"files"`
-	Bytes         int64  `json:"bytes"`
-	UpdatedOnData bool   `json:"updatedOnData,omitempty"`
-	Privileged    bool   `json:"privileged,omitempty"`
-}
-
-type SystemPackages struct {
-	Packages       []SystemPackage `json:"packages"`
-	RebootRequired bool            `json:"rebootRequired"`
-	Disabled       bool            `json:"disabled,omitempty"`
-}
-
-type SystemPackageRemoved struct {
-	Package        string `json:"package"`
-	State          string `json:"state"`
-	RebootRequired bool   `json:"rebootRequired"`
-}
-
 func (a API) PackagesInstall(ctx context.Context, p InstallRequest) (InstallQueued, error) {
 	return call[InstallQueued](ctx, a, "packages.install", p)
 }
@@ -485,50 +459,4 @@ func (a API) PackagesDexoptCancel(ctx context.Context) (DexoptState, error) {
 
 func (a API) PackagesDiscard(ctx context.Context, p UploadRef) (UploadRef, error) {
 	return call[UploadRef](ctx, a, "packages.discard", p)
-}
-
-func (a API) PackagesSystemList(ctx context.Context) (SystemPackages, error) {
-	return call[SystemPackages](ctx, a, "packages.system.list", nil)
-}
-
-func (a API) PackagesSystemRemove(ctx context.Context, p PackageRef) (SystemPackageRemoved, error) {
-	return callWait[SystemPackageRemoved](ctx, a, "packages.system.remove", p, 60000)
-}
-
-type SignaturePackage struct {
-	Package   string `json:"package"`
-	Requested bool   `json:"requested,omitempty"`
-	Declared  bool   `json:"declared,omitempty"`
-	Granted   bool   `json:"granted,omitempty"`
-	Chosen    bool   `json:"chosen"`
-	Installed *bool  `json:"installed,omitempty"`
-}
-
-type SignatureState struct {
-	Available       bool               `json:"available"`
-	Enabled         bool               `json:"enabled"`
-	Active          bool               `json:"active"`
-	RestartRequired bool               `json:"restartRequired"`
-	Packages        []SignaturePackage `json:"packages"`
-}
-
-type SignaturesSet struct {
-	Enabled  bool     `json:"enabled"`
-	Packages []string `json:"packages,omitempty"`
-}
-
-func (a API) SignaturesState(ctx context.Context) (SignatureState, error) {
-	return call[SignatureState](ctx, a, "signatures.state", nil)
-}
-
-func (a API) SignaturesSet(ctx context.Context, p SignaturesSet) (SignatureState, error) {
-	return call[SignatureState](ctx, a, "signatures.set", p)
-}
-
-func (a API) SignaturesGrant(ctx context.Context, p PackageRef) (SignatureState, error) {
-	return call[SignatureState](ctx, a, "signatures.grant", p)
-}
-
-func (a API) SignaturesRevoke(ctx context.Context, p PackageRef) (SignatureState, error) {
-	return call[SignatureState](ctx, a, "signatures.revoke", p)
 }

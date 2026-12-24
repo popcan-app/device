@@ -184,9 +184,6 @@ func TestServicesOffOnFirstBoot(t *testing.T) {
 			t.Errorf("apps.enabled.set %s: %v", pkg, err)
 		}
 	}
-	if _, err := dev.SignaturesGrant(ctx, proto.PackageRef{Package: gmsPkg}); err == nil {
-		t.Error("signatures.grant took microG")
-	}
 	if _, err := dev.AccountsGoogleAdd(ctx, proto.GoogleAccountAdd{}); !proto.IsCode(err, proto.CodeRejected) {
 		t.Errorf("accounts.google.add while microG is off: %v", err)
 	}
@@ -219,7 +216,7 @@ func TestServicesSwitch(t *testing.T) {
 		}
 	}
 	isOff(t, storePkg)
-	if a, b := probeSignatures(t); a != b || a == googleCert || a == fakeCertSHA(t) {
+	if a := seenCert(t, probePkg); a == googleCert || a == fakeCertSHA(t) {
 		t.Error("the probe got an override with microG's")
 	}
 

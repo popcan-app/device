@@ -35,7 +35,7 @@ func TestValidateValue(t *testing.T) {
 }
 
 func TestParse(t *testing.T) {
-	vals, rest, err := Parse([]string{"POPCAN_MODEL=SM-A055F", "POPCAN_CA_CERTS=x", "POPCAN_SYSTEM_PACKAGES=off", "HOME=/"},
+	vals, rest, err := Parse([]string{"POPCAN_MODEL=SM-A055F", "POPCAN_CA_CERTS=x", "HOME=/"},
 		[]string{"popcan.model=Galaxy A05", "popcan.wifi_mac=02:AB:CD:EF:01:23", "qemu=1"})
 	if err != nil {
 		t.Fatal(err)
@@ -53,8 +53,8 @@ func TestValidateEnv(t *testing.T) {
 		env map[string]string
 		ok  bool
 	}{
-		{map[string]string{"POPCAN_MODEL": "Pixel 8a", "POPCAN_SYSTEM_PACKAGES": "off", "POPCAN_CA_CERTS": "-----BEGIN"}, true},
-		{map[string]string{"POPCAN_SYSTEM_PACKAGES": "maybe"}, false},
+		{map[string]string{"POPCAN_MODEL": "Pixel 8a", "POPCAN_CA_CERTS": "-----BEGIN"}, true},
+		{map[string]string{"POPCAN_SYSTEM_PACKAGES": "off"}, false},
 		{map[string]string{"POPCAN_CA_CERTS": " "}, false},
 		{map[string]string{"POPCAN_COLOUR": "red"}, false},
 		{map[string]string{"HOME": "/"}, false},
@@ -68,7 +68,7 @@ func TestValidateEnv(t *testing.T) {
 
 func TestVars(t *testing.T) {
 	v := Vars()
-	if len(v) != len(Settings)+2 || !slices.Contains(v, "POPCAN_WIFI_MAC") || !slices.Contains(v, CACertsVar) || !slices.Contains(v, SystemPackagesVar) {
+	if len(v) != len(Settings)+1 || !slices.Contains(v, "POPCAN_WIFI_MAC") || !slices.Contains(v, CACertsVar) {
 		t.Fatalf("%v", v)
 	}
 }

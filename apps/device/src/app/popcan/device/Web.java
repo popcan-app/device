@@ -2,7 +2,6 @@ package app.popcan.device;
 
 import android.app.ActivityManager;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
@@ -16,7 +15,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -32,7 +30,6 @@ final class Web {
     private static final int MAX_REPLY = 16 * 1024 * 1024;
     private static final int DEFAULT_TIMEOUT_MS = 10000;
     private static final int MAX_TIMEOUT_MS = 30000;
-    private static final int MAX_EXPRESSION = 64 * 1024;
 
     private Web() {}
 
@@ -66,12 +63,6 @@ final class Web {
                 return p -> forward("storage", p);
             case "web.storage.clear":
                 return p -> forward("storage.clear", p);
-            case "web.eval":
-                return p -> eval(app, p);
-            case "web.eval.enable":
-                return p -> setEval(app, p);
-            case "web.eval.state":
-                return p -> evalState(app);
             default:
                 return null;
         }
@@ -288,71 +279,5 @@ final class Web {
         String bare = bar.replaceFirst("^[a-z]+://", "").replaceFirst("^www\\.", "");
         String h = host.toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "");
         return bare.equals(h) || bare.startsWith(h + "/") || bare.startsWith(h + ":");
-    }
-
-    private static SharedPreferences prefs(Context c) {
-        return c.createDeviceProtectedStorageContext().getSharedPreferences("web", Context.MODE_PRIVATE);
-    }
-
-    private static JSONObject evalState(Context c) throws Exception {
-        SharedPreferences sp = prefs(c);
-        JSONObject o = new JSONObject().put("enabled", sp.getBoolean("evalEnabled", false));
-        if (sp.contains("evalReason")) o.put("reason", sp.getString("evalReason", ""));
-        if (sp.contains("evalCaller")) o.put("caller", sp.getString("evalCaller", ""));
-        if (sp.contains("evalSince")) o.put("since", sp.getLong("evalSince", 0));
-        return o;
-    }
-
-    private static JSONObject setEval(Context c, JSONObject p) throws Exception {
-        if (!p.has("enabled")) throw new Server.Failure("bad_params", "enabled: required");
-        boolean on = p.getBoolean("enabled");
-        String reason = p.optString("reason", "");
-        String caller = p.optString("caller", "");
-        if (on && (reason.trim().isEmpty() || reason.length() > 500)) throw new Server.Failure("bad_params", "reason: 1 to 500 characters to turn evaluation on");
-        if (caller.length() > 128) throw new Server.Failure("bad_params", "caller: at most 128 characters");
-        SharedPreferences.Editor e = prefs(c).edit().putBoolean("evalEnabled", on).putLong("evalSince", System.currentTimeMillis());
-        if (on) e.putString("evalReason", reason);
-        else e.remove("evalReason");
-        if (caller.isEmpty()) e.remove("evalCaller");
-        else e.putString("evalCaller", caller);
-        e.commit();
-        JSONObject st = evalState(c);
-        Server.emit("web.evalPolicy", st);
-        return st;
-    }
-
-    private static JSONObject eval(Context c, JSONObject p) throws Exception {
-        if (!prefs(c).getBoolean("evalEnabled", false)) throw new Server.Failure("disabled", "web.eval is off; turn it on with web.eval.enable");
-        String caller = p.optString("caller", "");
-        if (caller.trim().isEmpty() || caller.length() > 128) throw new Server.Failure("bad_params", "caller: 1 to 128 characters");
-        String expr = p.optString("expression", "");
-        if (expr.isEmpty() || expr.getBytes(StandardCharsets.UTF_8).length > MAX_EXPRESSION) throw new Server.Failure("bad_params", "expression: 1 byte to 64 KiB of UTF-8");
-        String page = p.optString("page", p.optString("target", ""));
-        JSONObject ev = new JSONObject().put("page", page).put("caller", caller).put("length", expr.length())
-                .put("sha256", sha256(expr)).put("at", System.currentTimeMillis());
-        try {
-            JSONObject r = forward("eval", p);
-            String url = r.optString("url");
-            ev.put("url", url).put("origin", origin(url)).put("ok", true).put("exception", r.has("exception"));
-            return r;
-        } catch (Server.Failure f) {
-            ev.put("ok", false).put("error", f.code);
-            throw f;
-        } finally {
-            Server.emit("web.evaluated", ev);
-        }
-    }
-
-    private static String origin(String url) {
-        Uri u = Uri.parse(url);
-        if (u.getScheme() == null || u.getHost() == null) return "";
-        return u.getScheme() + "://" + u.getHost() + (u.getPort() > 0 ? ":" + u.getPort() : "");
-    }
-
-    private static String sha256(String s) throws Exception {
-        byte[] d = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
-        StringBuilder b = new StringBuilder();
-        for (byte x : d) b.append(String.format(Locale.ROOT, "%02x", x));
-        return b.toString();
     }
 }

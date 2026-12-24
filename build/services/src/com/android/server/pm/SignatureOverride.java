@@ -7,7 +7,6 @@ import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.os.Binder;
 import android.os.Bundle;
-import android.os.SystemProperties;
 import android.util.Log;
 import com.android.server.LocalServices;
 import com.android.server.pm.permission.PermissionManagerServiceInternal;
@@ -25,7 +24,6 @@ public final class SignatureOverride {
     static final String DEFAULT_DEVICE = "default:0";
     static final String OWNER = "app.popcan.device";
     static final int PER_USER_RANGE = 100000;
-    static final boolean ON = SystemProperties.getBoolean("ro.popcan.signatures", false);
     private static volatile int ownerAppId = -1;
 
     private SignatureOverride() {}
@@ -33,7 +31,7 @@ public final class SignatureOverride {
     public static PackageInfo apply(PackageInfo pi, PackageState ps, int userId) {
         if (pi == null || ps == null || (pi.signatures == null && pi.signingInfo == null)) return pi;
         try {
-            if (!PopcanServices.signs(ps, ON, userId)) return pi;
+            if (!PopcanServices.signs(ps, userId)) return pi;
             AndroidPackage pkg = ps.getAndroidPackage();
             if (pkg == null) return pi;
             Bundle meta = pkg.getMetaData();

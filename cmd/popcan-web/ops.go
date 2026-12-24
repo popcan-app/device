@@ -26,24 +26,23 @@ type failure struct {
 func (f *failure) Error() string { return f.Code + ": " + f.Message }
 
 type params struct {
-	Page       string   `json:"page"`
-	Target     string   `json:"target"`
-	Browser    string   `json:"browser"`
-	Site       string   `json:"site"`
-	URL        string   `json:"url"`
-	Format     string   `json:"format"`
-	MaxBytes   int      `json:"maxBytes"`
-	Max        int      `json:"max"`
-	MaxNodes   int      `json:"maxNodes"`
-	Hidden     bool     `json:"hidden"`
-	Main       *bool    `json:"main"`
-	Wait       *bool    `json:"wait"`
-	TimeoutMs  int      `json:"timeoutMs"`
-	Values     *bool    `json:"values"`
-	Name       string   `json:"name"`
-	Types      []string `json:"types"`
-	ValueMax   int      `json:"valueMax"`
-	Expression string   `json:"expression"`
+	Page      string   `json:"page"`
+	Target    string   `json:"target"`
+	Browser   string   `json:"browser"`
+	Site      string   `json:"site"`
+	URL       string   `json:"url"`
+	Format    string   `json:"format"`
+	MaxBytes  int      `json:"maxBytes"`
+	Max       int      `json:"max"`
+	MaxNodes  int      `json:"maxNodes"`
+	Hidden    bool     `json:"hidden"`
+	Main      *bool    `json:"main"`
+	Wait      *bool    `json:"wait"`
+	TimeoutMs int      `json:"timeoutMs"`
+	Values    *bool    `json:"values"`
+	Name      string   `json:"name"`
+	Types     []string `json:"types"`
+	ValueMax  int      `json:"valueMax"`
 }
 
 func (p *params) page() (string, error) {
@@ -92,8 +91,6 @@ type ops struct {
 	dexopt *dexopt
 }
 
-type rootPeer struct{}
-
 func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any, error) {
 	var p params
 	if len(raw) > 0 {
@@ -132,11 +129,6 @@ func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any
 		return o.dexopt.current(), nil
 	case "dexopt.cancel":
 		return o.dexopt.cancel(ctx)
-	case "eval":
-		if root, _ := ctx.Value(rootPeer{}).(bool); root {
-			return nil, &failure{"disabled", "eval is accepted only from the system app, which owns its switch and audit"}
-		}
-		return o.eval(ctx, &p)
 	}
 	return nil, &failure{"unknown_method", "unknown method"}
 }
@@ -352,73 +344,6 @@ func (o *ops) forms(ctx context.Context, p *params) (any, error) {
 	f, tr2 := fitItems(f, p.maxBytes(defaultBytes))
 	out := header(d, t)
 	out["forms"], out["truncated"] = f, tr || tr2
-	return out, nil
-}
-
-func (o *ops) eval(ctx context.Context, p *params) (any, error) {
-	page, err := p.page()
-	if err != nil {
-		return nil, err
-	}
-	if p.Expression == "" || len(p.Expression) > 64<<10 {
-		return nil, &failure{"bad_params", "expression: 1 byte to 64 KiB"}
-	}
-	s, t, err := o.dt.page(ctx, page)
-	if err != nil {
-		return nil, err
-	}
-	defer s.close()
-	ms := p.timeout().Milliseconds() - 500
-	var r struct {
-		Result struct {
-			Type        string          `json:"type"`
-			Subtype     string          `json:"subtype"`
-			Value       json.RawMessage `json:"value"`
-			Unser       string          `json:"unserializableValue"`
-			Description string          `json:"description"`
-		} `json:"result"`
-		Exception *struct {
-			Text      string `json:"text"`
-			Line      int    `json:"lineNumber"`
-			Column    int    `json:"columnNumber"`
-			Exception *struct {
-				Description string `json:"description"`
-			} `json:"exception"`
-		} `json:"exceptionDetails"`
-	}
-	if err := s.call(ctx, "Runtime.evaluate", map[string]any{"expression": p.Expression, "returnByValue": true,
-		"awaitPromise": true, "timeout": max(ms, 100), "userGesture": false}, &r); err != nil {
-		return nil, devtoolsFailure(ctx, err)
-	}
-	limit := p.maxBytes(64 << 10)
-	if limit > 1<<20 {
-		limit = 1 << 20
-	}
-	out := map[string]any{"page": t.Page(), "url": t.URL, "type": r.Result.Type}
-	if r.Result.Subtype != "" {
-		out["subtype"] = r.Result.Subtype
-	}
-	if len(r.Result.Value) > 0 {
-		if len(r.Result.Value) > limit {
-			out["truncated"], out["valueBytes"] = true, len(r.Result.Value)
-		} else {
-			out["value"] = r.Result.Value
-		}
-	} else if r.Result.Unser != "" {
-		out["value"] = r.Result.Unser
-	}
-	if r.Result.Description != "" && len(r.Result.Value) == 0 {
-		d, _ := truncateUTF8(r.Result.Description, 4096)
-		out["description"] = d
-	}
-	if e := r.Exception; e != nil {
-		text := e.Text
-		if e.Exception != nil && e.Exception.Description != "" {
-			text = e.Exception.Description
-		}
-		text, _ = truncateUTF8(text, 4096)
-		out["exception"] = map[string]any{"text": text, "line": e.Line, "column": e.Column}
-	}
 	return out, nil
 }
 

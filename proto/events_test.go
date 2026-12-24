@@ -15,7 +15,7 @@ func TestHub(t *testing.T) {
 	web := h.Subscribe(4, "web.*")
 	h.Publish(Event{Name: EventUIChanged, Data: json.RawMessage(`{"display":1}`)})
 	h.Publish(Event{Name: EventUIChanged, Data: json.RawMessage(`{"display":2}`)})
-	h.Publish(Event{Name: EventWebEvaluated, Data: json.RawMessage(`{}`)})
+	h.Publish(Event{Name: "web.example", Data: json.RawMessage(`{}`)})
 	h.Publish(Event{Name: "webx", Data: json.RawMessage(`{}`)})
 	if len(all.C) != 4 || len(ui.C) != 1 || ui.Dropped() != 1 || len(web.C) != 1 {
 		t.Fatalf("all %d, ui %d (dropped %d), web %d", len(all.C), len(ui.C), ui.Dropped(), len(web.C))

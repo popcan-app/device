@@ -27,8 +27,6 @@ const (
 	FeatureBrowser            = "browser"
 	FeatureNet                = "net"
 	FeaturePackages           = "packages"
-	FeatureSystemPackages     = "systemPackages"
-	FeatureSignatures         = "signatures"
 	FeatureNFC                = "nfc"
 	FeatureClipboard          = "clipboard"
 	FeatureIsolation          = "isolation"
@@ -87,7 +85,7 @@ var Features = []string{
 	FeatureIME, FeatureBiometric, FeatureRecents, FeatureApps, FeatureContacts, FeatureCalendar, FeaturePasskeys,
 	FeatureNotifications, FeatureDisplays, FeatureInput, FeatureCompose, FeatureCamera, FeatureMicrophone,
 	FeatureSensors, FeatureLocation, FeatureDevice, FeatureUI, FeatureBrowser, FeatureNet, FeaturePackages,
-	FeatureSystemPackages, FeatureSignatures, FeatureNFC, FeatureClipboard, FeatureIsolation, FeatureScreenshots,
+	FeatureNFC, FeatureClipboard, FeatureIsolation, FeatureScreenshots,
 	FeatureLaunchURI, FeatureUIWatchDisplays, FeatureScreen, FeatureFiles, FeatureLogs, FeatureAppData,
 	FeatureAppsControl, FeatureAnimations, FeatureMitmWindows, FeatureCACerts, FeatureWeb,
 	FeaturePeerUID, FeatureIsolationNets, FeatureBrowserClosed, FeatureReady, FeatureMgmtNetworks,

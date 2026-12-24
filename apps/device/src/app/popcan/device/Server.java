@@ -124,7 +124,7 @@ final class Server {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
                 hello.put("version", VERSION);
-                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser").put("net").put("packages").put("systemPackages").put("signatures"));
+                hello.put("features", new JSONArray().put("ime").put("biometric").put("recents").put("apps").put("contacts").put("calendar").put("passkeys").put("notifications").put("displays").put("input").put("compose").put("camera").put("microphone").put("sensors").put("location").put("device").put("ui").put("browser").put("net").put("packages"));
                 if (Nfc.available(app)) hello.getJSONArray("features").put("nfc");
                 if (Autofill.active(app)) hello.getJSONArray("features").put("autofill");
                 hello.getJSONArray("features").put("clipboard").put("isolation").put("screenshots").put("launchUri").put("uiWatchDisplays");
@@ -447,18 +447,6 @@ final class Server {
                 return Dexopt::state;
             case "packages.dexopt.cancel":
                 return Dexopt::cancel;
-            case "packages.system.list":
-                return SystemPackages::list;
-            case "packages.system.remove":
-                return SystemPackages::remove;
-            case "signatures.state":
-                return Signatures::state;
-            case "signatures.set":
-                return Signatures::set;
-            case "signatures.grant":
-                return Signatures::grantMethod;
-            case "signatures.revoke":
-                return Signatures::revokeMethod;
             case "clipboard.get":
                 return Clipboard::get;
             case "clipboard.set":

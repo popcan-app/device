@@ -51,15 +51,6 @@ type AutofillGet struct {
 	EntryID   string `json:"entryId"`
 }
 
-type AutofillSave struct {
-	RequestID string   `json:"requestId"`
-	Package   string   `json:"package"`
-	Signers   []string `json:"signers"`
-	WebDomain string   `json:"webDomain,omitempty"`
-	Username  string   `json:"username"`
-	Password  string   `json:"password"`
-}
-
 func (a API) AutofillOffer(ctx context.Context, p AutofillOffer) (Empty, error) {
 	return call[Empty](ctx, a, "autofill.offer", p)
 }

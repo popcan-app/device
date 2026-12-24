@@ -52,7 +52,6 @@ devicectl -addr 127.0.0.1:7103 export com.example.game game-apks
 
 - `install` checks locally that each file is a ZIP holding an APK and that several files are all APKs, uploads each over `-packages` (127.0.0.1:7103) as `devicectl-<n>-<file name>`, compares the device's SHA-256 with its own, calls `packages.install` and prints progress to stderr until `packages.installed` or `packages.failed`; it waits at least 10 minutes for each event.
 - `-splits all` installs every APK of a bundle; `-grant=false`, `-replace=false` and `-downgrade` map to the call's options.
-- `-target system` stages a system package instead (PROTOCOL.md, System packages); list and remove them with `devicectl call packages.system.list` and `devicectl call packages.system.remove '{"package":"..."}'`.
 - `uninstall` calls `packages.uninstall` and prints the result.
 - `export` writes an installed app's APKs (`base.apk`, `split_<split>.apk`) into the directory over `-addr`'s upload socket, checks each file's SHA-256 against the device's and prints the `PackageExport` header; `devicectl install game-apks/*.apk` installs them again.
 
@@ -96,4 +95,4 @@ devicectl call web.forms '{"page":"chrome_devtools_remote/04225E53F9B5A878B8FAF1
 
 - `web pages` prints a table of `web.pages` (display, kind, package, page id, URL); `-display` keeps one display.
 - `web html-clean|markdown|text|links|images <page>` calls `web.snapshot` and prints the content as is, or the links and images as indented JSON; `-main=false` keeps navigation, headers and footers in Markdown and text, `-max-bytes` sets `maxBytes`.
-- Everything else (`web.dom`, `web.cookies`, `web.storage`, `web.eval.enable`, …) goes through `call`.
+- Everything else (`web.dom`, `web.cookies`, `web.storage`, …) goes through `call`.

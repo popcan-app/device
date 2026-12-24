@@ -65,11 +65,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init:", err)
 		os.Exit(1)
 	}
-	sysOn, err := systemPackagesMode(os.Environ())
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "popcan-init:", err)
-		os.Exit(1)
-	}
 	if err := isolateCgroup(); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init:", err)
 		os.Exit(1)
@@ -89,10 +84,6 @@ func main() {
 	}
 	if err := dropStalePackageCache(packageRoots, packageCache, packageMark); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init: package cache:", err)
-		os.Exit(1)
-	}
-	if err := applySystemPackages(sysOn); err != nil {
-		fmt.Fprintln(os.Stderr, "popcan-init: system packages:", err)
 		os.Exit(1)
 	}
 	if err := isolateApps(); err != nil {

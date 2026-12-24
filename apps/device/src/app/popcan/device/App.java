@@ -54,10 +54,8 @@ public class App extends Application {
         Browser.start(this);
         Network.start(this);
         Packages.start(this);
-        SystemPackages.start(this);
         Store.start(this);
         Services.start(this);
-        Signatures.start(this);
         PermissionPolicy.start(this);
         Clipboard.start(this);
         ContactsVisibility.start(this);

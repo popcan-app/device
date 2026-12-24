@@ -269,7 +269,6 @@ final class Profiles {
         int id = userId(created);
         PermissionPolicy.forgetUser(id);
         startUser(um, id);
-        Signatures.reconcileUser(id);
         touch(id);
         return toJson(um, created).put("created", true);
     }
@@ -398,7 +397,6 @@ final class Profiles {
         if (status != INSTALL_SUCCEEDED) {
             throw new Server.Failure("rejected", "installExistingPackageAsUser " + pkg + " status " + status);
         }
-        if (userId != 0) Signatures.reconcileUser(userId);
     }
 
     static PackageManager pm(Context c, int userId) throws Exception {
@@ -481,10 +479,7 @@ final class Profiles {
         setMcsStandby(userId, false);
         Services.applyUser(userId);
         UserHandle handle = of(userId);
-        if (isRunning(um, handle) && isUnlocked(um, handle)) {
-            Signatures.reconcileUser(userId);
-            return;
-        }
+        if (isRunning(um, handle) && isUnlocked(um, handle)) return;
         Object am = ActivityManager.class.getMethod("getService").invoke(null);
         boolean started;
         try {
@@ -501,10 +496,7 @@ final class Profiles {
         }
         long deadline = SystemClock.uptimeMillis() + START_TIMEOUT_MS;
         while (SystemClock.uptimeMillis() < deadline) {
-            if (isRunning(um, handle) && isUnlocked(um, handle)) {
-                Signatures.reconcileUser(userId);
-                return;
-            }
+            if (isRunning(um, handle) && isUnlocked(um, handle)) return;
             SystemClock.sleep(50);
         }
         throw new Server.Failure("timeout", "profile user " + userId + " did not unlock");

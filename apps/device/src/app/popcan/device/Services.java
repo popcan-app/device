@@ -29,6 +29,7 @@ final class Services {
     static final String GMS = "com.google.android.gms";
     static final String VENDING = "com.android.vending";
     static final String STORE = "app.popcan.store";
+    private static final String SIGN = "android.permission.FAKE_PACKAGE_SIGNATURE";
     private static final List<String> MICROG = List.of(GMS, VENDING);
     private static final List<String> LOCATION = List.of("android.permission.ACCESS_FINE_LOCATION",
             "android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_BACKGROUND_LOCATION");
@@ -175,7 +176,7 @@ final class Services {
             int status = (Integer) call(PackageManager.class.getMethod("installExistingPackageAsUser", String.class, int.class), pm, pkg, user);
             if (status != 1) throw new Server.Failure("rejected", "can't install " + pkg + " for user " + user + ": " + status);
         }
-        if (MICROG.contains(pkg)) permission("grantRuntimePermission", pkg, Signatures.PERMISSION, user);
+        if (MICROG.contains(pkg)) permission("grantRuntimePermission", pkg, SIGN, user);
         if (enabled(pkg, user)) return;
         if (pkg.equals(GMS)) {
             for (String perm : LOCATION) if (!chosen(pm, pkg, perm, user)) permission("grantRuntimePermission", pkg, perm, user);
@@ -193,7 +194,7 @@ final class Services {
     private static void disable(List<String> pkgs, int user) throws Exception {
         for (String pkg : pkgs) {
             if (info(pkg, user) == null) continue;
-            if (MICROG.contains(pkg)) permission("revokeRuntimePermission", pkg, Signatures.PERMISSION, user);
+            if (MICROG.contains(pkg)) permission("revokeRuntimePermission", pkg, SIGN, user);
             if (!enabled(pkg, user)) continue;
             pm(user).setApplicationEnabledSetting(pkg, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0);
             if (enabled(pkg, user)) throw new Server.Failure("rejected", pkg + " stays on for user " + user);

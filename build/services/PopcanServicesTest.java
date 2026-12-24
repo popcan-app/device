@@ -18,14 +18,15 @@ public final class PopcanServicesTest {
         check(PopcanServices.word("", "1"), "system_server restarted after the owner switched it on");
         check(PopcanServices.booted(GMS).equals(PopcanServices.booted(VENDING)) && !PopcanServices.booted(GMS).equals(PopcanServices.booted(STORE)), "microg and the store have a word each");
         for (String pkg : new String[] {GMS, VENDING}) {
-            check(PopcanServices.signs(pkg, false, true, ENABLED), pkg + " signs while on");
+            check(PopcanServices.signs(pkg, true, ENABLED), pkg + " signs while on");
             for (int state : new int[] {DEFAULT, DISABLED, DISABLED_USER}) {
-                check(!PopcanServices.signs(pkg, true, true, state), pkg + " doesn't sign in state " + state);
+                check(!PopcanServices.signs(pkg, true, state), pkg + " doesn't sign in state " + state);
             }
-            check(!PopcanServices.signs(pkg, true, false, ENABLED), "an installed " + pkg + " doesn't sign");
+            check(!PopcanServices.signs(pkg, false, ENABLED), "an installed " + pkg + " doesn't sign");
         }
-        check(!PopcanServices.signs(STORE, false, true, ENABLED), "the store doesn't sign");
-        check(PopcanServices.signs(OTHER, true, false, DEFAULT) && !PopcanServices.signs(OTHER, false, false, ENABLED), "other apps follow signatures.set");
+        for (String pkg : new String[] {STORE, OTHER}) {
+            check(!PopcanServices.signs(pkg, true, ENABLED) && !PopcanServices.signs(pkg, false, ENABLED), pkg + " never signs");
+        }
     }
 
     private static void check(boolean cond, String msg) {

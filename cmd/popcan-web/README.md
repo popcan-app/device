@@ -16,11 +16,11 @@ Abstract `@popcan.web`, one JSON object per line, the same framing as `@popcan.d
 | `targets` | | `{targets:[{page, browser, pid?, id, type, title, url, attached?, visible?, empty?, screen?, windowId?, window?, displayId?, slot?}], unreachable:[browser]}` |
 | `snapshot` | `{page, format, maxBytes?, main?, max?}` | as `web.snapshot` |
 | `html` | `{page, maxBytes?}` | the serialized DOM (`DOM.getOuterHTML`), as `web.html {clean:false}` |
-| `dom`, `forms`, `navigate`, `cookies`, `cookies.clear`, `storage`, `storage.clear`, `eval` | as the `web.*` method of the same name | |
+| `dom`, `forms`, `navigate`, `cookies`, `cookies.clear`, `storage`, `storage.clear` | as the `web.*` method of the same name | |
 
 | `dexopt.start`, `dexopt.state`, `dexopt.cancel` | | `{running, startedAt?, endedAt?, result?}`, as `packages.dexopt.*` |
 
-The system app adds the display of each page, the eval switch and its audit event; the helper knows nothing about displays or policy.
+The system app adds the display of each page; the helper knows nothing about displays or policy.
 
 ## How it reads pages
 
@@ -29,7 +29,6 @@ The system app adds the display of each page, the eval switch and its audit even
 - Targets come from the browser target's `Target.getTargets`, with `Browser.getWindowForTarget` for each page (Chromium groups its tabs into windows; the bounds are the window's size in dp), merged with `/json/list` (WebView's `attached`, `visible` and on-screen rectangle). If the browser target is missing, `/json/list` alone.
 - Content comes from one `DOMSnapshot.captureSnapshot` with the computed `display` and `visibility`: the DOM of the page and its same-process frames, which nodes are rendered, their boxes, and the current values of form fields, without running script in the page. The HTML cleaning, the Markdown and text conversion, links, images, forms and the DOM tree are computed here in Go (`golang.org/x/net/html` renders the cleaned HTML).
 - Navigation, cookies and storage are DevTools domains: `Page.navigate` (+ `Page.loadEventFired`), `Network.getCookies` / `Network.deleteCookies` for a page, `Storage.getCookies` / `Storage.setCookies` (expired) on the browser target for a site, `DOMStorage.getDOMStorageItems` / `DOMStorage.clear`, `IndexedDB.requestDatabaseNames` / `requestDatabase` (names and object stores, no records), `CacheStorage.requestCacheNames`, `Storage.getUsageAndQuota`, `Storage.clearDataForOrigin`. Chromium answers the storage domains only on a page target (the browser target replies `Internal error`), so a `site` is reached through any open page of the browser, and `not_found` without one.
-- `eval` is `Runtime.evaluate` with `returnByValue` and `awaitPromise`; the system app refuses it unless the portal turned it on, and the helper accepts it only from the system app (a root peer gets `disabled`), so the switch and the `web.evaluated` audit can't be bypassed by talking to `@popcan.web` directly.
 
 ## App compilation
 

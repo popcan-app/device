@@ -30,9 +30,8 @@ var Methods = []string{
 	"net.state", "net.routes.set", "net.default.set", "net.apps.set", "net.apps.clear", "net.reset", "net.owner", "net.uids", "net.mitm.window", "net.dns.set",
 	"net.isolation.state", "net.isolation.set",
 	"ca.list", "ca.add", "ca.remove",
-	"packages.install", "packages.info", "packages.list", "packages.uninstall", "packages.uploads", "packages.discard", "packages.system.list", "packages.system.remove",
+	"packages.install", "packages.info", "packages.list", "packages.uninstall", "packages.uploads", "packages.discard",
 	"packages.dexopt", "packages.dexopt.state", "packages.dexopt.cancel",
-	"signatures.state", "signatures.set", "signatures.grant", "signatures.revoke",
 	"services.state", "services.configure",
 	"accounts.google.list", "accounts.google.add", "accounts.google.remove",
 	"store.auth.status", "store.auth.select", "store.search", "store.details", "store.reviews", "store.updates", "store.install", "store.cancel", "store.installs",
@@ -42,7 +41,7 @@ var Methods = []string{
 	"appdata.databases", "appdata.query",
 	"appdata.list", "appdata.stat", "appdata.mkdir", "appdata.move", "appdata.delete",
 	"web.pages", "web.snapshot", "web.html", "web.markdown", "web.text", "web.links", "web.images", "web.dom", "web.forms", "web.navigate",
-	"web.cookies", "web.cookies.clear", "web.storage", "web.storage.clear", "web.eval", "web.eval.enable", "web.eval.state",
+	"web.cookies", "web.cookies.clear", "web.storage", "web.storage.clear",
 	"apps.permissions", "apps.permissions.set", "apps.enabled.set", "apps.sizes", "apps.access", "apps.access.set",
 	"packages.export", "ime.suppress", "device.storage", "apps.colors",
 	"permissions.policy.get", "permissions.policy.set",
@@ -67,7 +66,6 @@ const (
 	EventPasskeyCancel         = "passkey.cancel"
 	EventAutofillQuery         = "autofill.query"
 	EventAutofillGet           = "autofill.get"
-	EventAutofillSave          = "autofill.save"
 	EventAutofillCancel        = "autofill.cancel"
 	EventComposeRequest        = "compose.request"
 	EventComposeCancel         = "compose.cancel"
@@ -92,13 +90,10 @@ const (
 	EventPackagesProgress      = "packages.progress"
 	EventPackagesInstalled     = "packages.installed"
 	EventPackagesFailed        = "packages.failed"
-	EventSignaturesChanged     = "signatures.changed"
 	EventServicesChanged       = "services.changed"
 	EventStoreProgress         = "store.progress"
 	EventStoreInstalled        = "store.installed"
 	EventStoreFailed           = "store.failed"
-	EventWebEvaluated          = "web.evaluated"
-	EventWebEvalPolicy         = "web.evalPolicy"
 	EventContactsChanged       = "contacts.changed"
 	EventCalendarChanged       = "calendar.changed"
 	EventAppDataAudit          = "appdata.audit"
@@ -261,17 +256,14 @@ type PackagesProgress struct {
 }
 
 type PackagesInstalled struct {
-	ID             string   `json:"id"`
-	Package        string   `json:"package"`
-	Format         string   `json:"format"`
-	VersionCode    int64    `json:"versionCode"`
-	VersionName    string   `json:"versionName,omitempty"`
-	Splits         []string `json:"splits"`
-	Obb            int      `json:"obb,omitempty"`
-	Ms             int64    `json:"ms"`
-	Target         string   `json:"target,omitempty"`
-	SystemID       string   `json:"systemId,omitempty"`
-	RebootRequired bool     `json:"rebootRequired,omitempty"`
+	ID          string   `json:"id"`
+	Package     string   `json:"package"`
+	Format      string   `json:"format"`
+	VersionCode int64    `json:"versionCode"`
+	VersionName string   `json:"versionName,omitempty"`
+	Splits      []string `json:"splits"`
+	Obb         int      `json:"obb,omitempty"`
+	Ms          int64    `json:"ms"`
 }
 
 type PackagesFailed struct {
@@ -305,7 +297,6 @@ var eventTypes = map[string]func() any{
 	EventPasskeyCancel:         func() any { return new(RequestRef) },
 	EventAutofillQuery:         func() any { return new(AutofillQuery) },
 	EventAutofillGet:           func() any { return new(AutofillGet) },
-	EventAutofillSave:          func() any { return new(AutofillSave) },
 	EventAutofillCancel:        func() any { return new(RequestRef) },
 	EventComposeRequest:        func() any { return new(ComposeRequest) },
 	EventComposeCancel:         func() any { return new(RequestRef) },
@@ -330,13 +321,10 @@ var eventTypes = map[string]func() any{
 	EventPackagesProgress:      func() any { return new(PackagesProgress) },
 	EventPackagesInstalled:     func() any { return new(PackagesInstalled) },
 	EventPackagesFailed:        func() any { return new(PackagesFailed) },
-	EventSignaturesChanged:     func() any { return new(SignatureState) },
 	EventServicesChanged:       func() any { return new(ServicesState) },
 	EventStoreProgress:         func() any { return new(StoreProgress) },
 	EventStoreInstalled:        func() any { return new(StoreInstalled) },
 	EventStoreFailed:           func() any { return new(StoreFailed) },
-	EventWebEvaluated:          func() any { return new(WebEvaluated) },
-	EventWebEvalPolicy:         func() any { return new(EvalState) },
 	EventContactsChanged:       func() any { return new(Dirty) },
 	EventCalendarChanged:       func() any { return new(Dirty) },
 	EventAppDataAudit:          func() any { return new(AppDataAudit) },

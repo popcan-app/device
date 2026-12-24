@@ -73,12 +73,11 @@ func main() {
 		go func() {
 			defer func() { <-slots }()
 			defer c.Close()
-			uid, ok := peer.Admit(c, *packages)
-			if !ok {
+			if uid, ok := peer.Admit(c, *packages); !ok {
 				log.Printf("refused peer uid %d", int32(uid))
 				return
 			}
-			o.serve(context.WithValue(context.Background(), rootPeer{}, uid == 0), c)
+			o.serve(context.Background(), c)
 		}()
 	}
 }

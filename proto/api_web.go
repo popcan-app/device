@@ -2,7 +2,6 @@ package proto
 
 import (
 	"context"
-	"encoding/json"
 )
 
 const (
@@ -259,58 +258,6 @@ type WebStorageCleared struct {
 	Cleared []string `json:"cleared"`
 }
 
-type WebEval struct {
-	Page       string `json:"page"`
-	Expression string `json:"expression"`
-	Caller     string `json:"caller"`
-	MaxBytes   int    `json:"maxBytes,omitempty"`
-	TimeoutMs  int    `json:"timeoutMs,omitempty"`
-}
-
-type EvalException struct {
-	Text   string `json:"text"`
-	Line   int    `json:"line"`
-	Column int    `json:"column"`
-}
-
-type WebEvalResult struct {
-	Page        string          `json:"page"`
-	URL         string          `json:"url"`
-	Type        string          `json:"type"`
-	Subtype     string          `json:"subtype,omitempty"`
-	Value       json.RawMessage `json:"value,omitempty"`
-	Description string          `json:"description,omitempty"`
-	Exception   *EvalException  `json:"exception,omitempty"`
-	Truncated   bool            `json:"truncated,omitempty"`
-	ValueBytes  int             `json:"valueBytes,omitempty"`
-}
-
-type WebEvalEnable struct {
-	Enabled bool   `json:"enabled"`
-	Reason  string `json:"reason,omitempty"`
-	Caller  string `json:"caller,omitempty"`
-}
-
-type EvalState struct {
-	Enabled bool   `json:"enabled"`
-	Reason  string `json:"reason,omitempty"`
-	Caller  string `json:"caller,omitempty"`
-	Since   int64  `json:"since,omitempty"`
-}
-
-type WebEvaluated struct {
-	Page      string `json:"page"`
-	Caller    string `json:"caller"`
-	Length    int    `json:"length"`
-	SHA256    string `json:"sha256"`
-	At        int64  `json:"at"`
-	URL       string `json:"url,omitempty"`
-	Origin    string `json:"origin,omitempty"`
-	OK        bool   `json:"ok"`
-	Exception bool   `json:"exception,omitempty"`
-	Error     string `json:"error,omitempty"`
-}
-
 func webWait(ms int) int { return timeoutOr(ms, 10000) }
 
 func (a API) WebPages(ctx context.Context, p WebPagesRequest) (WebPages, error) {
@@ -372,16 +319,4 @@ func (a API) WebStorage(ctx context.Context, p WebStorageRequest) (WebStorage, e
 
 func (a API) WebStorageClear(ctx context.Context, p WebStorageClear) (WebStorageCleared, error) {
 	return callWait[WebStorageCleared](ctx, a, "web.storage.clear", p, webWait(p.TimeoutMs))
-}
-
-func (a API) WebEval(ctx context.Context, p WebEval) (WebEvalResult, error) {
-	return callWait[WebEvalResult](ctx, a, "web.eval", p, webWait(p.TimeoutMs))
-}
-
-func (a API) WebEvalEnable(ctx context.Context, p WebEvalEnable) (EvalState, error) {
-	return call[EvalState](ctx, a, "web.eval.enable", p)
-}
-
-func (a API) WebEvalState(ctx context.Context) (EvalState, error) {
-	return call[EvalState](ctx, a, "web.eval.state", nil)
 }

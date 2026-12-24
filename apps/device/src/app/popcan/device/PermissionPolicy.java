@@ -459,7 +459,7 @@ final class PermissionPolicy {
     private static boolean eligible(PackageInfo pi) {
         if (pi.packageName.equals(ctx.getPackageName()) || pi.applicationInfo == null) return false;
         if (pi.applicationInfo.uid % 100000 < Process.FIRST_APPLICATION_UID) return false;
-        return (pi.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) == 0 || SystemPackages.user(pi.packageName);
+        return (pi.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) == 0;
     }
 
     private static synchronized void removed(String pkg) {

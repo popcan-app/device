@@ -10,12 +10,11 @@ import (
 )
 
 const (
-	EnvPrefix         = "POPCAN_"
-	ArgPrefix         = "popcan."
-	CACertsVar        = "POPCAN_CA_CERTS"
-	SystemPackagesVar = "POPCAN_SYSTEM_PACKAGES"
-	MaxCACerts        = 32
-	MaxValue          = 4096
+	EnvPrefix  = "POPCAN_"
+	ArgPrefix  = "popcan."
+	CACertsVar = "POPCAN_CA_CERTS"
+	MaxCACerts = 32
+	MaxValue   = 4096
 )
 
 type Setting struct {
@@ -57,11 +56,11 @@ func Known(key string) bool {
 func Var(key string) string { return EnvPrefix + strings.ToUpper(key) }
 
 func Vars() []string {
-	out := make([]string, 0, len(Settings)+2)
+	out := make([]string, 0, len(Settings)+1)
 	for _, s := range Settings {
 		out = append(out, Var(s.Key))
 	}
-	return append(out, CACertsVar, SystemPackagesVar)
+	return append(out, CACertsVar)
 }
 
 func ValidCodename(s string) bool {
@@ -130,13 +129,6 @@ func ValidateValue(key, value string) error {
 	return nil
 }
 
-func ValidateSystemPackages(value string) error {
-	if value != "on" && value != "off" {
-		return fmt.Errorf("%s must be on or off", SystemPackagesVar)
-	}
-	return nil
-}
-
 func Parse(env, args []string) (map[string]string, []string, error) {
 	vals := map[string]string{}
 	for _, s := range Settings {
@@ -145,7 +137,7 @@ func Parse(env, args []string) (map[string]string, []string, error) {
 	for _, e := range env {
 		k, v, ok := strings.Cut(e, "=")
 		name, ours := strings.CutPrefix(k, EnvPrefix)
-		if !ok || !ours || k == CACertsVar || k == SystemPackagesVar {
+		if !ok || !ours || k == CACertsVar {
 			continue
 		}
 		name = strings.ToLower(name)
@@ -185,10 +177,6 @@ func ValidateEnv(env map[string]string) error {
 		case k == CACertsVar:
 			if strings.TrimSpace(v) == "" {
 				return fmt.Errorf("%s is empty", CACertsVar)
-			}
-		case k == SystemPackagesVar:
-			if err := ValidateSystemPackages(v); err != nil {
-				return err
 			}
 		case strings.HasPrefix(k, EnvPrefix):
 			if err := ValidateValue(strings.ToLower(strings.TrimPrefix(k, EnvPrefix)), v); err != nil {

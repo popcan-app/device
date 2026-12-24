@@ -235,10 +235,7 @@ func TestOps(t *testing.T) {
 			func(r map[string]any) bool { return r["error"] == "bad_params" }},
 		{"storage site not http", `{"method":"storage","params":{"site":"file:///x"}}`,
 			func(r map[string]any) bool { return r["error"] == "bad_params" }},
-		{"eval", `{"method":"eval","params":{"page":"chrome_devtools_remote/AB12","expression":"({n:1+1})"}}`,
-			func(r map[string]any) bool { return r["value"].(map[string]any)["n"].(float64) == 2 }},
-		{"eval too small", `{"method":"eval","params":{"page":"chrome_devtools_remote/AB12","expression":"x","maxBytes":3}}`,
-			func(r map[string]any) bool { return r["truncated"] == true && r["value"] == nil }},
+		{"eval", `{"method":"eval","params":{"page":"chrome_devtools_remote/AB12","expression":"1"}}`, func(r map[string]any) bool { return r["error"] == "unknown_method" }},
 		{"raw html", `{"method":"html","params":{"page":"chrome_devtools_remote/AB12"}}`,
 			func(r map[string]any) bool { return strings.Contains(r["content"].(string), "<script>") }},
 		{"unknown", `{"method":"nope"}`, func(r map[string]any) bool { return r["error"] == "unknown_method" }},
@@ -333,15 +330,6 @@ func TestDevtoolsSocketsCapped(t *testing.T) {
 	}
 	if got := devtoolsSockets([]byte(b.String())); len(got) != maxSockets {
 		t.Fatalf("%d sockets", len(got))
-	}
-}
-
-func TestEvalRefusedFromRoot(t *testing.T) {
-	o, _ := newOps(t)
-	ctx := context.WithValue(context.Background(), rootPeer{}, true)
-	out := o.handle(ctx, []byte(`{"id":1,"method":"eval","params":{"page":"chrome_devtools_remote/AB12","expression":"1"}}`))
-	if !strings.Contains(string(out), `"code":"disabled"`) {
-		t.Fatalf("eval from root: %s", out)
 	}
 }
 

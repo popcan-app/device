@@ -41,15 +41,13 @@ public final class PopcanServices {
         return !component && !owner && managed(pkg);
     }
 
-    static boolean signs(String pkg, boolean signaturesOn, boolean system, int enabledState) {
-        if (!MICROG.contains(pkg)) return signaturesOn;
-        return system && enabledState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+    static boolean signs(String pkg, boolean system, int enabledState) {
+        return MICROG.contains(pkg) && system && enabledState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
     }
 
-    static boolean signs(PackageState ps, boolean signaturesOn, int userId) {
+    static boolean signs(PackageState ps, int userId) {
         String pkg = ps.getPackageName();
-        if (!MICROG.contains(pkg)) return signaturesOn;
-        return signs(pkg, signaturesOn, ps.isSystem(), ps.getUserStateOrDefault(userId).getEnabledState());
+        return MICROG.contains(pkg) && signs(pkg, ps.isSystem(), ps.getUserStateOrDefault(userId).getEnabledState());
     }
 
     public static void scanned(ParsedPackage pkg) {

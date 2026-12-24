@@ -167,9 +167,6 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil || len(links.Links) != 1 {
 		t.Fatalf("links %+v %v", links, err)
 	}
-	if _, err := c.WebEval(x, proto.WebEval{Page: pages.Pages[0].Page, Expression: "1", Caller: "test"}); !proto.IsCode(err, proto.CodeDisabled) {
-		t.Fatalf("eval: %v", err)
-	}
 
 	changed := c.Subscribe(4, "net.*")
 	ns, err := c.NetAppsSet(x, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: "app.example", Route: proto.Some("pl"), Mitm: proto.Some(true)}}})
@@ -243,7 +240,6 @@ func TestAutofillRoundTrip(t *testing.T) {
 		{proto.EventAutofillQuery, proto.AutofillQuery{RequestID: "r2", Package: "app.example", Signers: []string{"ab12"}, WebDomain: "example.com",
 			Fields: []proto.AutofillField{{Hint: "username", Type: "text", Value: "alice"}, {Hint: "password", Type: "password"}}}},
 		{proto.EventAutofillGet, proto.AutofillGet{RequestID: "r2", EntryID: "e1"}},
-		{proto.EventAutofillSave, proto.AutofillSave{RequestID: "r3", Package: "app.example", Signers: []string{"ab12"}, WebDomain: "example.com", Username: "bob", Password: "p4ss"}},
 		{proto.EventAutofillCancel, proto.RequestRef{RequestID: "r2"}},
 	}
 	sub := c.Subscribe(16, "autofill.*")
@@ -273,11 +269,6 @@ func TestAutofillRoundTrip(t *testing.T) {
 				g := v.(*proto.AutofillGet)
 				if g.RequestID != "r2" || g.EntryID != "e1" {
 					t.Fatalf("get %+v", g)
-				}
-			case proto.EventAutofillSave:
-				sv := v.(*proto.AutofillSave)
-				if sv.Username != "bob" || sv.Password != "p4ss" || sv.WebDomain != "example.com" {
-					t.Fatalf("save %+v", sv)
 				}
 			case proto.EventAutofillCancel:
 				r := v.(*proto.RequestRef)
