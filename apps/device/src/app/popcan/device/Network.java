@@ -518,7 +518,12 @@ final class Network {
         }
         boolean steering = s.has("default") || s.optJSONObject("uids").length() > 0;
         privateDns(steering);
-        helper = request("apply", s);
+        try {
+            helper = request("apply", s);
+        } catch (Server.Failure f) {
+            if (f.code.equals("timeout")) work.post(Network::helperChanged);
+            throw f;
+        }
         List<Integer> nets = new ArrayList<>();
         ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
         for (android.net.Network n : cm.getAllNetworks()) {
