@@ -1360,7 +1360,8 @@ the display when it is idle and a web page runs anywhere, which takes
 to stop, and a hard fling takes longer. With feature `uiMoving` the answers of
 `ui.tree`, `ui.find`, `ui.wait` and `ui.scrollTo` then have `moving:true`:
 something on the displays asked about, a page or a list of an app, scrolled
-less than 300 ms before the positions were read or while they were, or was
+less than 300 ms before the positions were read or while they were (1.2 s for a
+page whose last step was a large one, since a busy phone draws it that rarely), or was
 dragged in the last 5 s when the device had only just begun to listen. Ask
 again until it is gone before you tap a point of your own, or use `ui.act` with
 a selector, which waits until the element stands still. The field is left out

@@ -281,9 +281,19 @@ final class Ui {
 
     static void onEvent(AccessibilityEvent e, boolean reach) {
         if (handler == null || reach == (Reach.bridge() == null)) return;
-        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) scrolls.scrolled(e.getDisplayId(), SystemClock.uptimeMillis());
+        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) scrolled(e);
         AccessibilityEvent copy = new AccessibilityEvent(e);
         handler.post(() -> handle(copy));
+    }
+
+    private static void scrolled(AccessibilityEvent e) {
+        long now = SystemClock.uptimeMillis();
+        CharSequence c = e.getClassName();
+        if (c != null && "android.webkit.WebView".contentEquals(c)) {
+            scrolls.page(e.getDisplayId(), e.getScrollX(), e.getScrollY(), e.getMaxScrollX(), e.getMaxScrollY(), now);
+        } else {
+            scrolls.scrolled(e.getDisplayId(), now);
+        }
     }
 
     private static void handle(AccessibilityEvent e) {

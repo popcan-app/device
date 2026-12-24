@@ -35,6 +35,25 @@ public final class ScrollsTest {
         check("silence since", s.moving(0, 10800), false);
         s.hear(15000);
         check("a drag too long ago", s.moving(0, 15000), false);
+
+        s = new Scrolls();
+        s.page(3, 0, 26000, 0, 90000, 20000);
+        s.page(3, 0, 14859, 0, 90000, 20270);
+        check("a page between two late frames", s.still(3, 20270 + 1100), false);
+        check("a read between them", s.moving(3, 20270 + 1100), true);
+        check("another display is not held up", s.still(0, 20600), true);
+        check("a page that never went on", s.still(3, 20270 + Scrolls.STARVED_MS), true);
+        s.page(3, 0, 14820, 0, 90000, 22000);
+        check("the last small step", s.still(3, 22299), false);
+        check("300 ms after the last small step", s.still(3, 22300), true);
+        s.page(3, 0, 0, 0, 90000, 23000);
+        check("stopped by the top", s.still(3, 23300), true);
+        s.page(3, 0, 90000, 0, 90000, 24000);
+        check("stopped by the bottom", s.still(3, 24300), true);
+        s.page(3, 500, 90000, 2000, 90000, 25000);
+        check("sideways", s.still(3, 25300), false);
+        s.scrolled(3, 26500);
+        check("something in the page after it stopped", s.still(3, 27800), true);
         if (failures > 0) System.exit(1);
         System.out.println("ScrollsTest ok");
     }
