@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -188,6 +188,7 @@ Features and what they bring, beyond the methods named after them:
 | `dexopt` | `packages.dexopt`, `packages.dexopt.state`, `packages.dexopt.cancel`: Android's background compilation of apps on request ([App compilation](#app-compilation)) |
 | `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 | `uiMoving` | `moving` in the answers of `ui.tree`, `ui.find`, `ui.wait` and `ui.scrollTo`: the positions are of something that was scrolling ([UI tree](#ui-tree)) |
+| `agentCalls` | `as:"agent"` in a request, the error `excluded`, and `sensitive` in `Node` ([Calls of agents](#calls-of-agents)) |
 
 ## Requests and replies
 
@@ -202,7 +203,7 @@ request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call; for `input.*`, nothing on the display took the event, with `obscured` when Android dropped a touch as untrusted), `timeout`, `nothing_pending`, `hal_unavailable`,
 `enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, a call held for
-[readiness](#readiness) for 60 seconds, contacts and calendar when their sync account couldn't be set up, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, the codes only `store.*` gives ([Popcan Store](#store-errors)), and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`). Messages are for logs only and
+[readiness](#readiness) for 60 seconds, contacts and calendar when their sync account couldn't be set up, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, the codes only `store.*` gives ([Popcan Store](#store-errors)), and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`), and `excluded` ([Calls of agents](#calls-of-agents)). Messages are for logs only and
 may change.
 
 ## Methods
@@ -1398,6 +1399,9 @@ page). One that stays empty is left alone for 10 s.
   `uiBridge` a node that is a password, or whose input type is one, has no
   `text`, only `textLength`, and its text is not its name nor matched by
   `text` selectors.
+- `sensitive` (feature `agentCalls`): the app marks the view as sensitive for
+  accessibility (`accessibilityDataSensitive`). A [call of an
+  agent](#calls-of-agents) gets such an element without its content.
 - `compact` drops nodes with no text, description, id or action and lifts
   their children; `children` nest. A tree stops at 5000 nodes
   (`truncated`).
@@ -1594,6 +1598,38 @@ apps are in front of each display and sends `a11y.changed` when anything
 in the state changes. Other accessibility services are never turned on by
 the device ([Permission policy](#permission-policy)).
 
+## Calls of agents
+
+A request with `"as":"agent"` beside `method` (feature `agentCalls`) is one
+the server makes for an agent or a skill; without `as` it is the owner's or
+the server's own, and any other value is `bad_request`. For an agent the
+device itself keeps to the list `excludePackages` of `a11y.set`, whatever the
+[Accessibility mode](#accessibility-mode) is:
+
+- `ui.*`, `input.*` and `display.screenshot` are `excluded` while an app of
+  the list has a visible task or window on the display they name; without a
+  display, on any. Input waiting for its turn is checked again when it comes,
+  an answer that shows a screen again before it is sent.
+- `ime.*` is `excluded` while the focused editor belongs to such an app, and
+  every method whose `package`, notification `key`, web page or folder under
+  `Android/media` does; so is a `display.launch` whose `uri` leads to one.
+- `web.pages`, `notifications.list` and `logs.read` leave out what belongs to
+  such an app.
+- `a11y.set`, `ui.subscribe`, `ui.views` and `ime.text` are `rejected`.
+
+What an app marks as sensitive for accessibility is withheld from agents
+always, with everything inside it: such a `Node` has `sensitive:true`, its
+place, role, class, `id` and state, and no text, name, description, hint or
+semantics; selectors by `name`, `text`, `desc` and `checked` don't find it,
+and `copy` and `cut` on it are `rejected`. It is black in
+`display.screenshot` and `ui.capture`, and so is an app's window that can't be
+read; while it scrolls, or on a screen of more than 5000 elements, the picture
+is `rejected`. Setting its text and pressing it work. A page is not searched for
+such marks in pictures, and `web.*` reads the page of a web view whatever the
+app marks.
+
+The app learns nothing of this: accessibility is on or off for it as it is.
+
 ## Packages
 
 The system app installs apps itself, from the files the portal uploads: a plain APK, the APKs of one package (base and splits), or a bundle as app stores and mirrors ship it. Nothing is modified or re-signed; Android's PackageInstaller gets the original APKs (DECISIONS 30).
@@ -1663,7 +1699,7 @@ Before the PackageInstaller session the device checks, and fails with the code i
 
 The session is a full install with install reason `user`, package source `other` (so Android's restricted settings for sideloaded apps don't apply) and no user action; `testOnly` APKs are allowed, and with `grant` the permissions the [permission policy](#permission-policy) would grant are granted in the session itself (`setPermissionState`), restricted ones (SMS, call log, background location) allowlisted; the policy's other steps run right after the commit, before `packages.installed`. Only permissions whose protection is `dangerous` without the `development` or `appop` flag count, so development and signature permissions an app asks for (`WRITE_SECURE_SETTINGS`, `READ_LOGS`, `DUMP`, `SYSTEM_ALERT_WINDOW`, `FAKE_PACKAGE_SIGNATURE`…) are never granted by an install. The system app does not ask to become the update owner, so `adb install` and other installers can still update the app. `downgrade` asks Android to accept a lower `versionCode`, which it does on this image because the build is debuggable. One install runs at a time; up to 8 wait, more are refused with `busy`.
 
-`packages.failed` codes, from the device's own checks or from the PackageInstaller status (refined by the legacy `INSTALL_FAILED_*` code): `invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported` (system packages only), `aborted`, `timeout`, `failed` (any other failure), `internal`. `message` is for logs.
+`packages.failed` codes, from the device's own checks or from the PackageInstaller status (refined by the legacy `INSTALL_FAILED_*` code; `blocked` also means an APK signed with the platform's own key, or with a `sharedUserId` of `android.uid.*`): `invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported` (system packages only), `aborted`, `timeout`, `failed` (any other failure), `internal`. `message` is for logs.
 
 OBB files are written after the install to `/sdcard/Android/obb/<package>/`, which vold then gives to the app's uid (group `ext_obb_rw`), as when the app writes them itself. If that fails the app stays installed and `packages.failed` carries `installed:true` and code `storage`.
 
@@ -1702,7 +1738,7 @@ The job can take minutes and most of the processor. Apps keep running meanwhile,
 
 A user can supply any app to run as a privileged system app, as if the image had it in `/system/priv-app`: it gets `FLAG_SYSTEM` and `PRIVATE_FLAG_PRIVILEGED`, the privileged permissions it requests (this image doesn't enforce the privapp allowlist, `ro.control_privapp_permissions=disable`) and the system linker namespace. The image's own Google-facing apps are not such packages: see [Bundled services](#bundled-services); a copy of one of them staged on an older image is deleted at the first boot of an image that carries it. Nothing is modified or re-signed.
 
-`packages.install` with `target:"system"` takes the same uploads, formats, split choice and checks as a normal install, and fails the same way, plus: `blocked` for `android` and the system app, `unsupported` for a `sharedUserId` of the platform (`android.uid.*`) and for OBB files (install those after the boot), `conflict` when the package is part of the image, `storage` beyond 32 system packages. An installed version, whether a user app or an earlier system package, must accept the new signature. The chosen APKs and their native libraries (the device ABI's, extracted as a system app needs them) are stored with their SHA-256 in the system app's device-protected storage on the data volume; `packages.installed` then carries `target:"system"`, `systemId` and `rebootRequired:true`. Staging a package that has a pending one replaces it; staging over an active one marks the active one `pending-remove`.
+`packages.install` with `target:"system"` takes the same uploads, formats, split choice and checks as a normal install, and fails the same way, plus: `blocked` for `android` and the system app, `unsupported` for OBB files (install those after the boot), `conflict` when the package is part of the image, `storage` beyond 32 system packages. An installed version, whether a user app or an earlier system package, must accept the new signature. The chosen APKs and their native libraries (the device ABI's, extracted as a system app needs them) are stored with their SHA-256 in the system app's device-protected storage on the data volume; `packages.installed` then carries `target:"system"`, `systemId` and `rebootRequired:true`. Staging a package that has a pending one replaces it; staging over an active one marks the active one `pending-remove`.
 
 Nothing changes until the next boot. Before Android starts, popcan-init checks every staged package (files owned by the system app, nothing else in its directory, sizes and hashes as recorded) and binds a copy of `/system/priv-app` over the original with a read-only directory `user-<id>` per package; a package that fails the check, or a damaged list of them, stops the boot with a message in the container log. `POPCAN_SYSTEM_PACKAGES=off` boots without reading any of them, and Android then deletes their data as for a removal. After the boot the system app marks mounted packages `active` and, with `grant`, reconciles them with the [permission policy](#permission-policy).
 

@@ -151,14 +151,18 @@ func TestReadLine(t *testing.T) {
 }
 
 func TestEncodeRequest(t *testing.T) {
-	b, err := encodeRequest(3, "ui.find", map[string]string{"role": "button"})
+	b, err := encodeRequest(t.Context(), 3, "ui.find", map[string]string{"role": "button"})
 	if err != nil || string(b) != `{"id":3,"method":"ui.find","params":{"role":"button"}}`+"\n" {
 		t.Fatalf("%s %v", b, err)
 	}
-	if _, err := encodeRequest(1, "bad name", nil); !errors.Is(err, ErrInvalid) {
+	b, err = encodeRequest(AsAgent(t.Context()), 4, "ui.tree", nil)
+	if err != nil || string(b) != `{"id":4,"method":"ui.tree","as":"agent"}`+"\n" {
+		t.Fatalf("%s %v", b, err)
+	}
+	if _, err := encodeRequest(t.Context(), 1, "bad name", nil); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := encodeRequest(1, "x", func() {}); !errors.Is(err, ErrInvalid) {
+	if _, err := encodeRequest(t.Context(), 1, "x", func() {}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("err = %v", err)
 	}
 }

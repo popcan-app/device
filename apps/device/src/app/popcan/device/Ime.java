@@ -31,6 +31,11 @@ final class Ime {
         return c.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    static String editorPackage() {
+        JSONObject e = editor;
+        return e == null ? null : e.optString("package", null);
+    }
+
     static JSONObject state() throws JSONException {
         App app = App.instance;
         JSONObject s = new JSONObject();

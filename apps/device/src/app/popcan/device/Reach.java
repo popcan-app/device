@@ -66,6 +66,10 @@ final class Reach {
         return decision.bridge ? s : null;
     }
 
+    static synchronized Set<String> unread() {
+        return exclude;
+    }
+
     static synchronized String excludedForeground() {
         return excluded;
     }

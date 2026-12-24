@@ -33,6 +33,7 @@ final class Intents {
         ResolveInfo r = resolve(Profiles.pm(c, user), i, user);
         if (r == null || r.activityInfo == null) throw new Server.Failure("not_found", "no activity handles " + action + " for " + scheme + ":" + (user != 0 ? " in user " + user : ""));
         ComponentName target = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
+        Agents.app(r.activityInfo.packageName);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (p.optBoolean("newTask")) i.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         Browser.sawApp(r.activityInfo.packageName, display);

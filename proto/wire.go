@@ -3,6 +3,7 @@ package proto
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -71,6 +72,7 @@ const (
 	CodeSignInFailed      = "sign_in_failed"
 	CodeNotSupported      = "not_supported"
 	CodeNotOwned          = "not_owned"
+	CodeExcluded          = "excluded"
 )
 
 type Error struct {
@@ -239,15 +241,23 @@ func readLine(r *bufio.Reader, max int) ([]byte, error) {
 	}
 }
 
-func encodeRequest(id uint64, method string, params any) ([]byte, error) {
+type agentKey struct{}
+
+// AsAgent marks the calls made with ctx as an agent's or a skill's (feature agentCalls): the
+// device refuses the apps in A11yConfig.ExcludePackages and withholds what apps mark as sensitive.
+func AsAgent(ctx context.Context) context.Context { return context.WithValue(ctx, agentKey{}, "agent") }
+
+func encodeRequest(ctx context.Context, id uint64, method string, params any) ([]byte, error) {
 	if !validName(method) {
 		return nil, ErrInvalid
 	}
+	as, _ := ctx.Value(agentKey{}).(string)
 	req := struct {
 		ID     uint64 `json:"id"`
 		Method string `json:"method"`
+		As     string `json:"as,omitempty"`
 		Params any    `json:"params,omitempty"`
-	}{id, method, params}
+	}{id, method, as, params}
 	b, err := json.Marshal(req)
 	if err != nil {
 		return nil, ErrInvalid

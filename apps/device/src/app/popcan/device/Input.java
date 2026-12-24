@@ -101,11 +101,15 @@ final class Input {
 
     private static JSONObject schedule(JSONObject p, int display, FirstTouch first, long delay, Gesture g) throws Exception {
         Hwc.boost();
+        Agents.Job job = Agents.carry(() -> {
+            Agents.screen(display);
+            g.run();
+        });
         Lane lane = lanes.computeIfAbsent(display, d -> new Lane());
         long patience = FirstTouch.patience(lane.busy(), delay);
         try {
             Future<Void> f = lane.submit(first, () -> {
-                g.run();
+                job.run();
                 if (Screenshots.rendersWeb()) Hwc.hold(AFTER_MS);
                 return null;
             });

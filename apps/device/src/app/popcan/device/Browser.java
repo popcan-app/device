@@ -111,6 +111,7 @@ final class Browser {
     }
 
     static JSONObject open(Context c, int display, Intent src, String from, boolean newWindow, String slot) throws Exception {
+        Agents.app(CHROMIUM);
         String resolvedSlot = slot != null && !slot.isEmpty() ? slot : "display_" + display;
         Uri data = src.getData() != null ? src.getData() : Uri.parse("about:blank");
         Intent i = new Intent(Intent.ACTION_VIEW, data).setComponent(WINDOW);

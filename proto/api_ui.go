@@ -24,6 +24,7 @@ type Node struct {
 	Scrollable    bool   `json:"scrollable,omitempty"`
 	Editable      bool   `json:"editable,omitempty"`
 	Password      bool   `json:"password,omitempty"`
+	Sensitive     bool   `json:"sensitive,omitempty"`
 	Visible       *bool  `json:"visible,omitempty"`
 	Children      []Node `json:"children,omitempty"`
 	NodeSemantics

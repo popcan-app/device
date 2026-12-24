@@ -2,9 +2,15 @@ package app.popcan.device;
 
 import android.app.ActivityManager;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.hardware.HardwareBuffer;
 import android.hardware.display.DisplayManager;
+import android.os.SystemClock;
 import android.util.Base64;
+import android.util.DisplayMetrics;
 import android.view.Display;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
@@ -26,7 +32,7 @@ final class Screenshots {
         if (quality < 1 || quality > 100) throw new Server.Failure("bad_params", "quality: 1 to 100");
         int max = p.has("maxSide") ? p.optInt("maxSide", 0) : p.optInt("maxSize", 0);
         if (max < 0 || max > MAX_SIDE) throw new Server.Failure("bad_params", "maxSide: 0 to " + MAX_SIDE);
-        Bitmap raw = capture(id);
+        Bitmap raw = shown(id);
         Bitmap b = scale(raw, max);
         if (b != raw) raw.recycle();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -52,6 +58,27 @@ final class Screenshots {
         getBuffer = sync.getMethod("getBuffer");
         asBitmap = shb.getMethod("asBitmap");
         getHwBuffer = shb.getMethod("getHardwareBuffer");
+    }
+
+    /** The display as the caller may see it: an agent gets black where an app shows something it marks as sensitive. */
+    static Bitmap shown(int id) throws Exception {
+        if (!Agents.asking()) return capture(id);
+        long start = SystemClock.uptimeMillis();
+        List<Rect> hidden = Ui.sensitiveAreas(id);
+        Bitmap b = capture(id);
+        hidden.addAll(Ui.sensitiveAreas(id));
+        if (hidden.isEmpty()) return b;
+        if (Ui.scrolling(id, start)) throw new Server.Failure("rejected", "a field the app marks as sensitive is moving; ask again when the screen stands still");
+        DisplayMetrics m = new DisplayMetrics();
+        App.instance.getSystemService(DisplayManager.class).getDisplay(id).getRealMetrics(m);
+        Bitmap out = b.copy(Bitmap.Config.ARGB_8888, true);
+        b.recycle();
+        Canvas c = new Canvas(out);
+        c.scale((float) out.getWidth() / m.widthPixels, (float) out.getHeight() / m.heightPixels);
+        Paint black = new Paint();
+        black.setColor(Color.BLACK);
+        for (Rect r : hidden) c.drawRect(r.left - 1, r.top - 1, r.right + 1, r.bottom + 1, black);
+        return out;
     }
 
     static Bitmap capture(int id) throws Exception {

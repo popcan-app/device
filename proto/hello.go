@@ -80,6 +80,7 @@ const (
 	FeatureUIBridge           = "uiBridge"
 	FeatureDexopt             = "dexopt"
 	FeatureUIMoving           = "uiMoving"
+	FeatureAgentCalls         = "agentCalls"
 )
 
 var Features = []string{
@@ -108,6 +109,7 @@ var Features = []string{
 	FeatureA11yMode, FeatureUIBridge,
 	FeatureDexopt,
 	FeatureUIMoving,
+	FeatureAgentCalls,
 }
 
 type Image struct {

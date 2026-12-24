@@ -213,7 +213,7 @@ func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
 
 func (c *Conn) send(ctx context.Context, method string, params, out any) error {
 	id := c.nextID.Add(1)
-	line, err := encodeRequest(id, method, params)
+	line, err := encodeRequest(ctx, id, method, params)
 	if err != nil {
 		return err
 	}

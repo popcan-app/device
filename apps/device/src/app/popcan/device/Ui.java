@@ -101,7 +101,8 @@ final class Ui {
         return true;
     }
 
-    private static void sawNode(AccessibilityNodeInfo n) {
+    private static void sawNode(AccessibilityNodeInfo n) throws Exception {
+        Agents.element(n);
         if (!emptyWeb(n)) return;
         boolean first = firstWeb();
         if (!first && SystemClock.uptimeMillis() < emptyUntil) return;
@@ -319,6 +320,57 @@ final class Ui {
         return ui().getWindowsOnAllDisplays();
     }
 
+    static void checkWindows(int display) throws Exception {
+        for (AccessibilityWindowInfo w : windows(display < 0 ? new JSONObject() : new JSONObject().put("display", display))) {
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root != null) Agents.element(root);
+        }
+    }
+
+    static boolean scrolling(int display, long start) {
+        return scrolls.moving(display, start);
+    }
+
+    /** Where a display shows what an app marks as sensitive. An app's window that can't be read counts as a whole. */
+    static List<Rect> sensitiveAreas(int display) throws Exception {
+        clearCache();
+        List<Rect> out = new ArrayList<>();
+        List<AccessibilityNodeInfo> stack = new ArrayList<>();
+        for (AccessibilityWindowInfo w : windowsOn(display)) {
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root != null) {
+                stack.add(root);
+            } else if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                Rect r = new Rect();
+                w.getBoundsInScreen(r);
+                out.add(r);
+            }
+        }
+        for (int budget = MAX_NODES; !stack.isEmpty(); budget--) {
+            if (budget == 0) throw new Server.Failure("rejected", "the screen has too much on it to find the fields apps mark as sensitive");
+            AccessibilityNodeInfo n = stack.remove(stack.size() - 1);
+            Agents.element(n);
+            if (n.isAccessibilityDataSensitive()) {
+                Rect r = rect(n);
+                if (!r.isEmpty()) out.add(r);
+                continue;
+            }
+            if (inPage(n)) continue;
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo c = n.getChild(i);
+                if (c != null) stack.add(c);
+            }
+        }
+        return out;
+    }
+
+    /** Whether what the element says is kept from the caller: the app marks it, or something around it, as sensitive. */
+    private static boolean withheld(AccessibilityNodeInfo n) {
+        if (!Agents.asking()) return false;
+        for (int i = 0; n != null && i < 200; i++, n = n.getParent()) if (n.isAccessibilityDataSensitive()) return true;
+        return false;
+    }
+
     static List<AccessibilityWindowInfo> windowsOn(int display) throws Exception {
         return windows(new JSONObject().put("display", display));
     }
@@ -353,7 +405,7 @@ final class Ui {
             if (root != null) {
                 JSONArray nodes = new JSONArray();
                 Walk k = new Walk(w.getId(), w.getDisplayId());
-                node(root, "w" + w.getId() + ":", k.id(root, null, 0), k, compact, budget, nodes);
+                node(root, "w" + w.getId() + ":", k.id(root, null, 0), k, compact, false, budget, nodes);
                 o.put("nodes", nodes);
             }
             ws.put(o);
@@ -461,19 +513,20 @@ final class Ui {
         }
     }
 
-    private static void node(AccessibilityNodeInfo n, String path, String id, Walk k, boolean compact, int[] budget, JSONArray out) throws Exception {
+    private static void node(AccessibilityNodeInfo n, String path, String id, Walk k, boolean compact, boolean withheld, int[] budget, JSONArray out) throws Exception {
         if (budget[0]-- <= 0) return;
         sawNode(n);
+        boolean hide = withheld || Agents.asking() && n.isAccessibilityDataSensitive();
         boolean keep = !compact || meaningful(n);
         JSONArray kids = keep ? new JSONArray() : out;
         List<AccessibilityNodeInfo> cs = new ArrayList<>();
         List<Integer> at = new ArrayList<>();
         List<String> ids = k.kids(n, id, cs, at);
         for (int i = 0; i < cs.size(); i++) {
-            node(cs.get(i), path + (path.endsWith(":") ? "" : ".") + at.get(i), ids.get(i), k, compact, budget, kids);
+            node(cs.get(i), path + (path.endsWith(":") ? "" : ".") + at.get(i), ids.get(i), k, compact, hide, budget, kids);
         }
         if (!keep) return;
-        JSONObject o = describe(n, path, id, k.display);
+        JSONObject o = hide ? outline(n, path, id, k.display) : describe(n, path, id, k.display);
         if (kids.length() > 0) o.put("children", kids);
         out.put(o);
     }
@@ -488,7 +541,17 @@ final class Ui {
     }
 
     private static JSONObject describe(AccessibilityNodeInfo n, String ref) throws Exception {
-        return describe(n, ref, nodeId(n), -1);
+        return withheld(n) ? outline(n, ref, nodeId(n), -1) : describe(n, ref, nodeId(n), -1);
+    }
+
+    /** What an agent gets of an element whose content is withheld: that it is there, and where. */
+    private static JSONObject outline(AccessibilityNodeInfo n, String ref, String id, int display) throws Exception {
+        JSONObject all = describe(n, ref, id, display), o = new JSONObject();
+        for (String k : new String[] {"ref", "nodeId", "role", "class", "id", "package", "display", "bounds", "clickable", "longClickable", "enabled",
+                "focused", "scrollable", "editable", "password", "visible"}) {
+            if (all.has(k)) o.put(k, all.get(k));
+        }
+        return o.put("sensitive", true);
     }
 
     static JSONObject describe(AccessibilityNodeInfo n, String ref, String id, int display) throws Exception {
@@ -521,6 +584,7 @@ final class Ui {
         if (n.isEditable()) o.put("editable", true);
         if (n.isPassword()) o.put("password", true);
         if (!n.isVisibleToUser()) o.put("visible", false);
+        if (n.isAccessibilityDataSensitive()) o.put("sensitive", true);
         semantics(n, o, secret);
         return o;
     }
@@ -708,7 +772,7 @@ final class Ui {
         if (!empty(n.getContentDescription())) return n.getContentDescription().toString();
         if (n.isEditable() && !empty(n.getHintText())) return n.getHintText().toString();
         AccessibilityNodeInfo label = n.getLabeledBy();
-        if (label != null && !empty(label.getText()) && !secret(label)) return label.getText().toString().trim();
+        if (label != null && !empty(label.getText()) && !secret(label) && !withheld(label)) return label.getText().toString().trim();
         if (!empty(n.getText()) && !secret(n)) return n.getText().toString();
         if (!empty(n.getHintText())) return n.getHintText().toString();
         return "";
@@ -871,12 +935,12 @@ final class Ui {
         return true;
     }
 
-    private static boolean matches(AccessibilityNodeInfo n, JSONObject q) {
+    private static boolean matches(AccessibilityNodeInfo n, JSONObject q, boolean hide) {
         boolean exact = q.optBoolean("exact", false);
         if (q.has("role") && !q.optString("role").equals(role(n))) return false;
-        if (q.has("name") && !same(name(n), q.optString("name"), exact)) return false;
-        if (q.has("text") && !same(n.getText() == null || secret(n) ? "" : n.getText().toString(), q.optString("text"), exact)) return false;
-        if (q.has("desc") && !same(n.getContentDescription() == null ? "" : n.getContentDescription().toString(), q.optString("desc"), exact)) return false;
+        if (q.has("name") && !same(hide ? "" : name(n), q.optString("name"), exact)) return false;
+        if (q.has("text") && !same(hide || n.getText() == null || secret(n) ? "" : n.getText().toString(), q.optString("text"), exact)) return false;
+        if (q.has("desc") && !same(hide || n.getContentDescription() == null ? "" : n.getContentDescription().toString(), q.optString("desc"), exact)) return false;
         if (q.has("id")) {
             String id = n.getViewIdResourceName();
             String want = q.optString("id");
@@ -885,7 +949,7 @@ final class Ui {
         if (q.has("class") && (n.getClassName() == null || !n.getClassName().toString().equals(q.optString("class")))) return false;
         if (q.has("package") && (n.getPackageName() == null || !n.getPackageName().toString().equals(q.optString("package")))) return false;
         if (q.has("clickable") && n.isClickable() != q.optBoolean("clickable")) return false;
-        if (q.has("checked") && (!n.isCheckable() || n.isChecked() != q.optBoolean("checked"))) return false;
+        if (q.has("checked") && (hide || !n.isCheckable() || n.isChecked() != q.optBoolean("checked"))) return false;
         if (q.has("editable") && n.isEditable() != q.optBoolean("editable")) return false;
         return !q.optBoolean("visibleOnly", true) || n.isVisibleToUser();
     }
@@ -912,7 +976,7 @@ final class Ui {
         int cap = c.direction != null || c.inside != null || c.has != null ? MAX_ANCHORS : max;
         for (AccessibilityWindowInfo w : windows(q)) {
             AccessibilityNodeInfo root = w.getRoot();
-            if (root != null) collect(root, "w" + w.getId() + ":", c, out, cap, budget);
+            if (root != null) collect(root, "w" + w.getId() + ":", c, false, out, cap, budget);
             if (out.size() >= cap) break;
         }
         if (c.inside != null) {
@@ -938,16 +1002,18 @@ final class Ui {
         return out;
     }
 
-    private static void collect(AccessibilityNodeInfo n, String path, Query c, List<Match> out, int max, int[] budget) {
+    private static void collect(AccessibilityNodeInfo n, String path, Query c, boolean withheld, List<Match> out, int max, int[] budget)
+            throws Exception {
         if (out.size() >= max || budget[0]-- <= 0) return;
         sawNode(n);
-        if (matches(n, c.local)) {
+        boolean hide = withheld || Agents.asking() && n.isAccessibilityDataSensitive();
+        if (matches(n, c.local, hide)) {
             Match m = new Match(n, path);
             if (related(m, c)) out.add(m);
         }
         for (int i = 0; i < n.getChildCount() && out.size() < max; i++) {
             AccessibilityNodeInfo k = n.getChild(i);
-            if (k != null) collect(k, path + (path.endsWith(":") ? "" : ".") + i, c, out, max, budget);
+            if (k != null) collect(k, path + (path.endsWith(":") ? "" : ".") + i, c, hide, out, max, budget);
         }
     }
 
@@ -1094,6 +1160,10 @@ final class Ui {
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         Match m = ready(p, deadline);
         AccessibilityNodeInfo n = m.node;
+        reachable(n);
+        if ((action.equals("copy") || action.equals("cut")) && withheld(n)) {
+            throw new Server.Failure("rejected", "the app marks this element as sensitive");
+        }
         boolean ok;
         String via = "accessibility";
         switch (action) {
@@ -1232,6 +1302,11 @@ final class Ui {
         return new JSONObject().put("via", "accessibility");
     }
 
+    private static void reachable(AccessibilityNodeInfo n) throws Exception {
+        Agents.element(n);
+        if (Agents.asking()) Agents.screen(displayOf(n));
+    }
+
     private static void tap(AccessibilityNodeInfo n, int ms) throws Exception {
         Rect r = rect(n);
         if (r.isEmpty()) throw new Server.Failure("rejected", "the element is off screen; scroll it into view first");
@@ -1242,12 +1317,13 @@ final class Ui {
     static JSONObject capture(JSONObject p) throws Exception {
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         Match m = ready(p, deadline);
+        reachable(m.node);
         Rect r = rect(m.node);
         if (r.isEmpty()) throw new Server.Failure("not_found", "the element is off screen");
         int pad = Math.max(0, Math.min(p.optInt("pad", 0), 500));
         r.inset(-pad, -pad);
         int display = m.node.getWindow() != null ? m.node.getWindow().getDisplayId() : 0;
-        Bitmap screen = Screenshots.capture(display);
+        Bitmap screen = Screenshots.shown(display);
         if (!r.intersect(0, 0, screen.getWidth(), screen.getHeight())) throw new Server.Failure("not_found", "the element is off screen");
         Bitmap b = Bitmap.createBitmap(screen, r.left, r.top, r.width(), r.height());
         int max = p.optInt("maxSize", 0);
@@ -1319,6 +1395,7 @@ final class Ui {
                 }
             }
             AccessibilityNodeInfo container = p.has("container") ? resolve(p.getString("container")).node : scrollable(p);
+            if (container != null) reachable(container);
             if (container == null || !container.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) break;
             pace.next(300);
         }

@@ -892,9 +892,11 @@ The review also expected 0.7 s for such a press on an idle display. That was not
 
 The suite presses by `nodeId` on one display while a page scrolls on another (1.53 s before, at best), asks for the first snapshot beside an empty web view (2.05 s before), and taps a link that moved while nobody looked, by selector and by `nodeId`. The last one passed before too; it guards the shorter way.
 
-## 124. An answer says when the page still moves, and an element scrolled out has no place (2026-12-24, amends 122, 123)
+## 124. Honest positions, apps kept from agents, and no installs with the platform's key (2026-12-24, amends 122, 123)
 
-From the live check of 122 and 123. Decided by the agent; the maintainer may revisit.
+Decided by the agent; the maintainer may revisit.
+
+**Positions**, from the live check of 122 and 123:
 
 - **`moving:true` instead of silence.** A read waits up to 1.5 s for a page to stop, and a hard fling goes on for longer, so the tree could list a link that had already left the screen. 122 turned such a mark down because every caller would have to ask again; it now comes only when the wait was not enough. Waiting longer would hold up every read beside a page that never stops, such as a carousel. The mark covers scrolls up to 300 ms before the read and all during it, in apps too.
 - **A swipe nobody listened to counts.** The device hears of scrolls only while it is connected to Android's accessibility, which it leaves after 15 s without a call. A read that connects right after a drag on that display (within 5 s) can't tell, and says `moving` rather than nothing.
@@ -902,6 +904,16 @@ From the live check of 122 and 123. Decided by the agent; the maintainer may rev
 - **A press that needs a point is refused** for an element without an area, `rejected`, by `ref` and `nodeId`; `ui.capture` of one is `not_found` with any `pad`. An accessibility click needs no point and still works there.
 
 `ui.act` by `ref` or `nodeId` on a page that is still moving after the wait presses where the element was a moment before, as it did.
+
+**Calls of agents.** The list of apps the owner keeps from being read holds for agents and skills too. The server marks what it asks for an agent or a skill (`as:"agent"`), and the device refuses:
+
+- **On the device, by the display.** Only it knows what is in front at that moment. The server sends the list and the mark; a check there would race with the app that opens. An agent on another display works on, and it may open another app over a listed one.
+- **Visible tasks first, then windows.** The windows find what is no task's top, such as an overlay or the app under a permission dialog. Tasks come first so that a listed app in front is never touched through accessibility.
+- **The default is the owner.** The device can't tell who asks, and marking the owner's calls instead would have changed every caller. Everything agents and skills use in Popcan goes through one place, which marks it.
+- **Sensitive fields are outlined, not left out.** Android hides such views from readers that are no accessibility tool. An agent gets where they are and what kind, so that Popcan can still fill in a sign-in there, and no content. A picture is searched for them before and after it is taken, since black areas are the only way to withhold them there; an agent's screenshot pays for that.
+- **Nothing is told to apps** about any of this, and nothing false about accessibility.
+
+**The platform's key is public.** The image is signed with AOSP's published platform key, so an APK signed with it, or one that joins `android.uid.*`, would get the system's permissions or its user. Every install and `packages.info` now says `blocked`, updates of the image's own packages included: they come with the image, and a new APK of one signed with a public key proves nothing about who made it.
 
 ## 125. Clones follow their own route, and the build's and boot's checks do what they say (2026-12-24, amends 28, 31, 64, 69, 86, 100, 106)
 

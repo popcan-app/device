@@ -1,0 +1,147 @@
+package app.popcan.device;
+
+import android.app.ActivityManager;
+import android.content.ComponentName;
+import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Calls the server makes for an agent or a skill: refused for the apps the owner keeps from them, and without sensitive content. */
+final class Agents {
+    private static final ThreadLocal<Boolean> asking = new ThreadLocal<>();
+
+    private Agents() {}
+
+    static boolean asking() {
+        return Boolean.TRUE.equals(asking.get());
+    }
+
+    static JSONObject handle(App app, String method, JSONObject p, Server.Handler h) throws Exception {
+        if (AgentPolicy.ownerOnly(method)) throw new Server.Failure("rejected", method + " is not for agents");
+        asking.set(true);
+        try {
+            int display = AgentPolicy.display(method, integer(p, "display"), integer(p, "id"));
+            if (!Reach.unread().isEmpty()) {
+                named(app, method, p);
+                if (display != AgentPolicy.NOWHERE) screen(display);
+            }
+            JSONObject r = h.handle(p);
+            if (Reach.unread().isEmpty()) return r;
+            if (AgentPolicy.reads(method)) screen(display);
+            return filter(app, method, r);
+        } finally {
+            asking.remove();
+        }
+    }
+
+    private static Integer integer(JSONObject p, String key) {
+        return p.opt(key) instanceof Number ? (Integer) p.optInt(key) : null;
+    }
+
+    private static void named(App app, String method, JSONObject p) throws Exception {
+        if (p.has("package")) app(p.optString("package"));
+        if (method.startsWith("ime.")) app(Ime.editorPackage());
+        if (method.startsWith("browser.")) app(Browser.CHROMIUM);
+        if (method.startsWith("notifications.") && p.has("key")) apps(AgentPolicy.ofKey(p.optString("key")));
+        if (method.startsWith("files.")) {
+            for (String k : new String[] {"path", "from", "to"}) if (p.has(k)) apps(AgentPolicy.ofPath(p.optString(k)));
+        }
+        if (method.startsWith("web.") && !method.equals("web.pages")) {
+            String page = p.optString("page", p.optString("target", ""));
+            apps(webApps(app, page.isEmpty() ? p.optString("browser") : page));
+        }
+    }
+
+    private static Collection<String> webApps(App app, String page) throws Server.Failure {
+        int pid = AgentPolicy.processOf(page);
+        if (pid < 0) return Collections.singleton(Browser.CHROMIUM);
+        List<ActivityManager.RunningAppProcessInfo> all = app.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (all != null) for (ActivityManager.RunningAppProcessInfo i : all) if (i.pid == pid && i.pkgList != null) return Arrays.asList(i.pkgList);
+        throw new Server.Failure("not_found", "no app shows page " + page);
+    }
+
+    private static JSONObject filter(App app, String method, JSONObject r) throws Exception {
+        switch (method) {
+            case "web.pages":
+                return keep(r, "pages", o -> AgentPolicy.refused(Reach.unread(), webApps(app, o.optString("page"))) == null);
+            case "notifications.list":
+                return keep(r, "notifications", o -> !Reach.unread().contains(o.optString("package")));
+            case "logs.read":
+                Set<Integer> uids = new HashSet<>();
+                for (String pkg : Reach.unread()) {
+                    try {
+                        uids.add(app.getPackageManager().getPackageUid(pkg, 0) % 100000);
+                    } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+                    }
+                }
+                return keep(r, "entries", o -> !uids.contains(o.optInt("uid", -1) % 100000));
+            default:
+                return r;
+        }
+    }
+
+    private interface Keep {
+        boolean test(JSONObject o) throws Exception;
+    }
+
+    private static JSONObject keep(JSONObject r, String key, Keep keep) throws Exception {
+        JSONArray all = r.optJSONArray(key);
+        if (all == null) return r;
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < all.length(); i++) if (keep.test(all.getJSONObject(i))) out.put(all.get(i));
+        return r.put(key, out);
+    }
+
+    static void app(String pkg) throws Server.Failure {
+        if (pkg != null) apps(Collections.singleton(pkg));
+    }
+
+    private static void apps(Collection<String> packages) throws Server.Failure {
+        String pkg = asking() ? AgentPolicy.refused(Reach.unread(), packages) : null;
+        if (pkg != null) throw refusal(pkg);
+    }
+
+    private static Server.Failure refusal(String pkg) {
+        return new Server.Failure("excluded", "the owner keeps " + pkg + " from agents");
+    }
+
+    /** Refuses while an app the owner keeps from agents shows on a display (any, when negative). */
+    static void screen(int display) throws Exception {
+        if (!asking() || Reach.unread().isEmpty()) return;
+        for (ActivityManager.RunningTaskInfo t : App.instance.getSystemService(ActivityManager.class).getRunningTasks(100)) {
+            if (!t.isVisible() || display >= 0 && Browser.display(t) != display) continue;
+            List<String> shown = new ArrayList<>();
+            for (ComponentName c : new ComponentName[] {t.topActivity, t.baseActivity}) if (c != null) shown.add(c.getPackageName());
+            apps(shown);
+        }
+        Ui.checkWindows(display);
+    }
+
+    static void element(AccessibilityNodeInfo n) throws Server.Failure {
+        if (asking() && n.getPackageName() != null) app(n.getPackageName().toString());
+    }
+
+    interface Job {
+        void run() throws Exception;
+    }
+
+    /** The job with the caller's standing, for another thread. */
+    static Job carry(Job job) {
+        if (!asking()) return job;
+        return () -> {
+            asking.set(true);
+            try {
+                job.run();
+            } finally {
+                asking.remove();
+            }
+        };
+    }
+}

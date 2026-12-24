@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("sheet")) sheet(getIntent().getStringExtra("id"), getIntent().getStringExtra("sheet"));
         if (getIntent().hasExtra("overlay")) overlay(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("popup")) popup(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("sensitive")) sensitive(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("row")) row(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
@@ -729,6 +730,26 @@ public class MainActivity extends Activity {
             p.showAtLocation(root, android.view.Gravity.TOP | android.view.Gravity.END, 0, 0);
             log("popup " + id + " shown");
         });
+    }
+
+    private void sensitive(String id) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setContentDescription("Marked box");
+        box.setAccessibilityDataSensitive(android.view.View.ACCESSIBILITY_DATA_SENSITIVE_YES);
+        TextView text = new TextView(this);
+        text.setText("Marked text");
+        text.setBackgroundColor(0xffff00ff);
+        box.addView(text);
+        android.widget.EditText field = new android.widget.EditText(this);
+        field.setText("Marked value");
+        field.setHint("Marked hint");
+        box.addView(field);
+        root.addView(box, 0);
+        TextView plain = new TextView(this);
+        plain.setText("Plain text");
+        root.addView(plain, 0);
+        root.post(() -> log("sensitive " + id + " shown"));
     }
 
     private void row(String id) {
