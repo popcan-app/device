@@ -67,9 +67,6 @@ final class SystemPackages {
     static void refuse(Bundles.Plan plan) {
         String pkg = plan.base.pkg;
         if (pkg.equals("android")) plan.problem("blocked", "android is the framework");
-        if (plan.info != null && plan.info.sharedUserId != null && plan.info.sharedUserId.startsWith("android.uid.")) {
-            plan.problem("unsupported", "a system package can't share a platform uid (" + plan.info.sharedUserId + ")");
-        }
         if (!plan.obb.isEmpty()) plan.problem("unsupported", "OBB files can't come with a system package; install them after it booted");
         PackageInfo factory = factory(pkg);
         if (factory != null && !mountedHere(factory.applicationInfo)) plan.problem("conflict", pkg + " is part of the image");

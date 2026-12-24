@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
@@ -21,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -203,7 +206,7 @@ final class Bundles {
                 if (p.versionCode != plan.base.versionCode) throw new Fail("invalid", "split " + p.split + " has another versionCode than the base");
             }
             choose(plan, all);
-            check(plan);
+            check(c, plan);
             return plan;
         } catch (Fail | IOException | RuntimeException e) {
             plan.close();
@@ -438,7 +441,7 @@ final class Bundles {
         for (Part p : plan.chosen) plan.abis.addAll(p.abis);
     }
 
-    private static void check(Plan plan) {
+    private static void check(Context c, Plan plan) throws IOException {
         if (plan.base.minSdk > Build.VERSION.SDK_INT) {
             plan.problem("incompatible", "needs Android API " + plan.base.minSdk + ", the device has " + Build.VERSION.SDK_INT);
             return;
@@ -455,5 +458,24 @@ final class Bundles {
             if (!any) plan.problem("incompatible", "native code only for " + String.join(", ", plan.abis) + "; the device runs " + String.join(", ", Build.SUPPORTED_ABIS));
         }
         if (plan.info.signingInfo == null) plan.problem("signature", "the base APK is not signed or its signature does not verify");
+        String platform = PlatformApps.refusal(plan.info.sharedUserId, certificates(plan.info.signingInfo), certificates(platform(c)));
+        if (platform != null) plan.problem("blocked", platform);
+    }
+
+    private static SigningInfo platform(Context c) throws IOException {
+        try {
+            return c.getPackageManager().getPackageInfo("android", PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES)).signingInfo;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IOException("the platform's certificate is unknown");
+        }
+    }
+
+    private static Set<String> certificates(SigningInfo s) {
+        Set<String> out = new HashSet<>();
+        if (s == null) return out;
+        for (Signature[] list : new Signature[][] {s.getApkContentsSigners(), s.getSigningCertificateHistory()}) {
+            if (list != null) for (Signature c : list) out.add(c.toCharsString());
+        }
+        return out;
     }
 }

@@ -3,7 +3,7 @@
 # with density, language and ABI splits packed as APK set, APKS, XAPK (with an
 # OBB file) and APKM, an upgrade, a build signed with another key, two
 # packages sharing a uid, two versions of a package asking for permissions (the second for one
-# more), one with the package name of an app on Google Play, and packages the device must refuse (32-bit ARM only, minSdk 37).
+# more), one with the package name of an app on Google Play, and packages the device must refuse (32-bit ARM only, minSdk 37, signed with the platform's key, joining its user).
 set -eu
 BT=/w/build-tools
 JAR=/w/platform/android.jar
@@ -81,6 +81,10 @@ for n in a b; do
   manifest $PKG.shared$n ' android:sharedUserId="app.popcan.fixture.shared"' 1 30 > src/AndroidManifest.xml
   aapt2 link -o gen/shared-$n.apk -I "$JAR" --manifest src/AndroidManifest.xml res.zip
 done
+manifest $PKG.platform "" 1 30 > src/AndroidManifest.xml
+aapt2 link -o gen/platform-key.apk -I "$JAR" --manifest src/AndroidManifest.xml res.zip
+manifest $PKG.platform ' android:sharedUserId="android.uid.system"' 1 30 > src/AndroidManifest.xml
+aapt2 link -o gen/platform-uid.apk -I "$JAR" --manifest src/AndroidManifest.xml res.zip
 manifest com.beemdevelopment.aegis "" 1 30 > src/AndroidManifest.xml
 aapt2 link -o gen/play-name.apk -I "$JAR" --manifest src/AndroidManifest.xml res.zip
 for v in 1 2; do
@@ -92,6 +96,8 @@ for v in 1 2; do
     printf '  <application android:label="@string/name" android:hasCode="false" />\n</manifest>\n'; } > src/AndroidManifest.xml
   aapt2 link -o gen/perms-v$v.apk -I "$JAR" --manifest src/AndroidManifest.xml res.zip
 done
-for f in v7a future shared-a shared-b play-name perms-v1 perms-v2; do "$BT/zipalign" -f -P 16 4 "gen/$f.apk" "gen/$f.a.apk"; sign a "gen/$f.a.apk" "/out/fixture-$f.apk"; done
+for f in v7a future platform-uid shared-a shared-b play-name perms-v1 perms-v2; do "$BT/zipalign" -f -P 16 4 "gen/$f.apk" "gen/$f.a.apk"; sign a "gen/$f.a.apk" "/out/fixture-$f.apk"; done
+"$BT/zipalign" -f -P 16 4 gen/platform-key.apk gen/platform-key.a.apk
+java -jar "$BT/lib/apksigner.jar" sign --v4-signing-enabled false --key /key/platform.pk8 --cert /key/platform.x509.pem --out /out/fixture-platform-key.apk gen/platform-key.a.apk
 rm -rf "$W"
 ls -l /out
