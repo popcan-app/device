@@ -2014,6 +2014,8 @@ Backups, clones and live file transfers run over their own socket (the peer rule
 - `{"op":"read","package":"com.example.app","user"?:0,"part"?:"data","path":"/files/a.bin","offset"?:0,"size"?:…}`: without stopping the app, the device answers `{"ok":true,"part","path","size","total","offset"}` and sends `size` bytes, then closes.
 - `{"op":"write","package":"com.example.app","user"?:0,"part"?:"data","path":"/files/a.bin","size":n,"offset"?:o,"mkdirs"?:true}`: without stopping the app, the device answers `{"ok":true}`, reads `n` bytes, syncs and answers `{"ok":true,"part","path","size","total","sha256"}`, then closes. Without `offset` the file is created or truncated first; with `offset` (at most current length) bytes overwrite/resume in place.
 
+`read` and `write` take regular files only: a link, a named pipe, a socket or a device in the app's directories is `rejected` at once, without waiting for its other end.
+
 | Part | Directory | In the archive |
 |---|---|---|
 | `data` | `/data/user/<user>/<package>` (credential-protected data) | `data/…` |

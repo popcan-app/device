@@ -507,7 +507,10 @@ func readAppFile(out io.Writer, l layout, pkg, part, rawPath string, offset int6
 		return failRes
 	}
 	defer unix.Close(dfd)
-	fd, err := unix.Openat(dfd, segs[len(segs)-1], unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(dfd, segs[len(segs)-1], unix.O_RDONLY|unix.O_CLOEXEC|nofollow, 0)
+	if errors.Is(err, unix.ENXIO) {
+		return fail("rejected", "%s is not a regular file", rel)
+	}
 	if err != nil {
 		return mapFSFailure(err, rel)
 	}
@@ -517,8 +520,12 @@ func readAppFile(out io.Writer, l layout, pkg, part, rawPath string, offset int6
 	if err := unix.Fstat(fd, &s); err != nil {
 		return fail("internal", "%v", err)
 	}
-	if uint32(s.Mode)&unix.S_IFMT != unix.S_IFREG {
+	switch uint32(s.Mode) & unix.S_IFMT {
+	case unix.S_IFREG:
+	case unix.S_IFDIR:
 		return fail("not_found", "no file %s", rel)
+	default:
+		return fail("rejected", "%s is not a regular file", rel)
 	}
 	total := s.Size
 	off := min(max(0, offset), total)
@@ -573,25 +580,31 @@ func writeAppFile(in io.Reader, l layout, pkg, part, rawPath string, size int64,
 	var cur unix.Stat_t
 	if err := unix.Fstatat(dfd, name, &cur, unix.AT_SYMLINK_NOFOLLOW); err == nil {
 		switch uint32(cur.Mode) & unix.S_IFMT {
+		case unix.S_IFREG:
 		case unix.S_IFDIR:
 			return writeResult{}, fail("conflict", "%s is a directory", rel)
 		case unix.S_IFLNK:
 			return writeResult{}, fail("rejected", "%s is a symlink", rel)
+		default:
+			return writeResult{}, fail("rejected", "%s is not a regular file", rel)
 		}
 	} else if !errors.Is(err, unix.ENOENT) {
 		return writeResult{}, mapFSFailure(err, rel)
 	}
-	fd, err := unix.Openat(dfd, name, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	fd, err := unix.Openat(dfd, name, unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC|nofollow, 0o600)
 	if err != nil {
 		return writeResult{}, mapFSFailure(err, rel)
 	}
 	f := os.NewFile(uintptr(fd), rel)
 	defer f.Close()
-	_ = unix.Fchown(fd, -1, gid)
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {
 		return writeResult{}, fail("internal", "%v", err)
 	}
+	if uint32(st.Mode)&unix.S_IFMT != unix.S_IFREG {
+		return writeResult{}, fail("rejected", "%s is not a regular file", rel)
+	}
+	_ = unix.Fchown(fd, -1, gid)
 	var off int64
 	if offset == nil {
 		if err := f.Truncate(0); err != nil {
