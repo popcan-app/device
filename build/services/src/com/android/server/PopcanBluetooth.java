@@ -2,6 +2,7 @@ package com.android.server;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.IBluetoothActivityEnergyInfoListener;
 import android.bluetooth.IBluetoothManagerCallback;
 import android.bluetooth.le.IScannerCallback;
 import android.bluetooth.le.ScanRecord;
@@ -320,6 +321,12 @@ public final class PopcanBluetooth {
 
     public static final class AdapterHandlers {
         private AdapterHandlers() {}
+
+        // Battery statistics wait for this answer, and a shutdown waits for them.
+        public static void requestActivityInfo(IBluetoothActivityEnergyInfoListener listener, AttributionSource attr)
+                throws RemoteException {
+            listener.onBluetoothActivityEnergyInfoAvailable(null);
+        }
 
         public static int getState() {
             return adapterState;

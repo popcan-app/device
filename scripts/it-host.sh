@@ -4,7 +4,8 @@
 # scripts/boot.sh does on an internal management network plus an uplink, starts a peer on the
 # management network (and, as a far host behind the uplink, on the uplink), runs the suite from a sidecar sharing the device's network namespace,
 # counting what every app uid sends from the first second of a boot (phase count),
-# restarts the device for the restart and again phases, and removes every container, network and volume
+# stops the device cleanly (exit code 0 within 30 s) and starts it for the restart and again
+# phases, and removes every container, network and volume
 # it made (IT_KEEP=1 keeps them). IT_PREBUILT=1 reuses the probe and fixtures already in
 # IT_WORK/assets; IT_BOOT_TIMEOUT (a Go duration, 3m by default) bounds the wait for the device.
 # "prepare network" also fetches an older release of an app signed as on Google Play.
@@ -56,6 +57,16 @@ suite() {
     -v "$work/assets:/assets:ro" "$name-sidecar" -test.v -test.timeout 40m "${@:2}"
 }
 
+bounce() {
+  local began=$SECONDS took code
+  docker stop -t 30 "$name-device" >/dev/null
+  took=$((SECONDS - began))
+  code=$(docker inspect -f '{{.State.ExitCode}}' "$name-device")
+  echo "it: stopped in $took s, exit code $code"
+  docker start "$name-device" >/dev/null
+  [ "$code" = 0 ] && [ "$took" -le 10 ]
+}
+
 run() {
   cleanup
   trap cleanup EXIT
@@ -81,10 +92,11 @@ run() {
   status=0
   suite "" "${run_args[@]}" || status=$?
   if [ -z "${IT_RUN:-}" ]; then
-    docker restart "$name-device" >/dev/null
+    suite stop -test.run '^TestStop' || status=$?
+    bounce || status=1
     suite count >/dev/null
     suite restart -test.run '^TestRestart|^TestHello$' || status=$?
-    docker restart "$name-device" >/dev/null
+    bounce || status=1
     suite again -test.run '^TestAgain|^TestHello$' || status=$?
   fi
   return $status

@@ -39,6 +39,8 @@ var guarded = []string{
 
 const decoyDir = "/dev/.popcan-sysctl"
 
+const sysrqTrigger = "/proc/sysrq-trigger"
+
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--guard" {
 		if err := guard(); err != nil {
@@ -102,6 +104,14 @@ func main() {
 	}
 	if err := allowDumpableRestore(); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init: dumpable filter:", err)
+		os.Exit(1)
+	}
+	if err := protectHost("/data"); err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init: host filter:", err)
+		os.Exit(1)
+	}
+	if err := dropReboot(); err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init: CAP_SYS_BOOT:", err)
 		os.Exit(1)
 	}
 	args := append(append([]string{"/init"}, rest...), serialArg(vals, "/data"))
@@ -226,6 +236,20 @@ func guard() error {
 		if err := syscall.Mount(decoy, file, "", syscall.MS_BIND, ""); err != nil {
 			return fmt.Errorf("bind %s over %s: %w", decoy, file, err)
 		}
+	}
+	return coverSysrq()
+}
+
+// coverSysrq keeps the node's sysrq away from Android: a shutdown that runs
+// late makes init kill every process, remount every filesystem read-only or
+// crash the kernel through it, and system_server's watchdog dumps tasks.
+func coverSysrq() error {
+	decoy := filepath.Join(decoyDir, filepath.Base(sysrqTrigger))
+	if err := os.WriteFile(decoy, nil, 0o200); err != nil {
+		return err
+	}
+	if err := syscall.Mount(decoy, sysrqTrigger, "", syscall.MS_BIND, ""); err != nil {
+		return fmt.Errorf("bind %s over %s: %w", decoy, sysrqTrigger, err)
 	}
 	return nil
 }

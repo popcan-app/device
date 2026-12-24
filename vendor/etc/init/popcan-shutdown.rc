@@ -1,0 +1,2 @@
+on shutdown
+    exec - system system -- /system/bin/sh /vendor/bin/popcan-shutdown.sh

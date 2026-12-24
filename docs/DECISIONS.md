@@ -842,3 +842,14 @@ Taps and swipes on a display made by `display.create` never reached a window: `r
 - **`wait:false` reports a refusal.** The reply to a tap, a swipe and a touch that opens with a `down` waits until the first touch reached a window or was refused, for 1 s at most (`FirstTouch`, host test `FirstTouchTest`). It still doesn't wait for the gesture's end. Keys and continued touches answer at once as before.
 
 **Verified** (amd64, a server with 2 vCPU). `TestInputOnAnExtraDisplay`: taps, swipes and touches with and without `wait`, and typed text, reach the probe with no stream open, with one and after it closed; on an empty display each is `rejected`. It fails on the published image. arm64 and the memory of a 2 GiB host were not measured.
+
+## 120. Android shuts down when the container is stopped (2026-12-24)
+
+`docker stop` ended in SIGKILL after its 30 s (exit code 137) every time: Android's init ignores SIGTERM while it holds `CAP_SYS_BOOT`, so nothing was told to save.
+
+- **No `CAP_SYS_BOOT`.** popcan-init drops it. Init then takes SIGTERM as a shutdown and exits with code 0 instead of calling `reboot(2)`. Android restarting itself ends the same way, with code 0 instead of 129.
+- **Android's own shutdown first.** Init alone only stops services. `popcan-shutdown`, run on init's `shutdown` trigger, asks for the shutdown of the power menu (`svc power shutdown`): the broadcast, then the activity and package managers and the services write what they hold. It waits until Android says it is done, 11 s at most, then init ends the services, unmounts the storage and syncs. The end is read from `ShutdownThread`'s log line, because init never stores `sys.powerctl`. Before the boot is complete, or when Android itself asked for the shutdown, it does nothing.
+- **Modem and Bluetooth activity.** Battery statistics ask both for their activity at a shutdown and waited for more than 10 s, because our stand-ins (`PopcanTelephony`, `PopcanBluetooth`) never answered. They now answer that there is none.
+- **The host is kept out of it.** Init's shutdown path is written for a phone it owns. `/proc/sysrq-trigger`, which it writes to when a shutdown runs late, is the node's and is covered. `swapoff(2)`, which it calls on the node's zram, and on f2fs the ioctl that shuts `/data`'s filesystem down are refused by a seccomp filter.
+
+**Verified** (amd64, the same server): three stops of an idle phone took 1.7 to 1.8 s with exit code 0. The suite changes an app's access right before a stop, requires code 0 within 10 s, and finds the change after the restart. arm64 and a phone under heavy load were not measured.

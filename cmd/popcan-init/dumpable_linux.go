@@ -8,10 +8,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func allowDumpableRestore() error {
-	arch := uint32(unix.AUDIT_ARCH_AARCH64)
+func auditArch() uint32 {
 	if runtime.GOARCH == "amd64" {
-		arch = unix.AUDIT_ARCH_X86_64
+		return unix.AUDIT_ARCH_X86_64
 	}
-	return installFilter(dumpableFilter(arch, unix.SYS_PRCTL))
+	return unix.AUDIT_ARCH_AARCH64
+}
+
+func allowDumpableRestore() error {
+	return installFilter(dumpableFilter(auditArch(), unix.SYS_PRCTL))
 }

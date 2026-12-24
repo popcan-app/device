@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.IBinder;
+import android.os.ResultReceiver;
 import android.os.ServiceManager;
 import android.os.SystemProperties;
 import android.telephony.ServiceState;
@@ -564,6 +565,11 @@ public final class PopcanTelephony {
 
         public static ServiceState getServiceStateForSlot(int slot, boolean renounceFine, boolean renounceCoarse, String pkg, String feat) {
             return buildServiceState(current);
+        }
+
+        // Battery statistics wait for this answer, and a shutdown waits for them.
+        public static void requestModemActivityInfo(ResultReceiver result) {
+            result.send(0, null);
         }
     }
 
