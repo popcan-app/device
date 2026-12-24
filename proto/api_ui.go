@@ -231,6 +231,7 @@ type UIWatch struct {
 type UIWatching struct {
 	Watching bool  `json:"watching"`
 	Displays []int `json:"displays,omitempty"`
+	LeaseMs  int   `json:"leaseMs,omitempty"`
 }
 
 type UICapture struct {

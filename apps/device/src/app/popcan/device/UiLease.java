@@ -19,6 +19,18 @@ final class UiLease {
         until.remove(display);
     }
 
+    void clear() {
+        until.clear();
+    }
+
+    boolean has(int display) {
+        return until.containsKey(display);
+    }
+
+    List<Integer> displays() {
+        return new ArrayList<>(until.keySet());
+    }
+
     List<Integer> expire(long now) {
         List<Integer> out = new ArrayList<>();
         for (Iterator<Map.Entry<Integer, Long>> it = until.entrySet().iterator(); it.hasNext();) {

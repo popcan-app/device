@@ -31,6 +31,14 @@ public final class UiLeaseTest {
         l.drop(1);
         check("dropped displays never expire", l.expire(UiLease.LEASE_MS), List.of(3));
         check("all gone", l.next(), -1L);
+        l.renew(-1, 0);
+        l.renew(4, 1000);
+        check("the held displays", l.displays(), List.of(-1, 4));
+        check("held", l.has(-1), true);
+        l.expire(UiLease.LEASE_MS);
+        check("held no more", l.has(-1), false);
+        l.clear();
+        check("cleared", l.next(), -1L);
         if (failures > 0) {
             System.out.println(failures + " failures");
             System.exit(1);

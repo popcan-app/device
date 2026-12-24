@@ -299,7 +299,7 @@ may change.
 | `ui.act` | `(Selector \| {ref} \| {nodeId}) & {action?="click", value?, progress?, start?, end?, granularity?, extendSelection?, customId?, timeoutMs?=5000}` | `{ref, nodeId?, via:"accessibility"\|"tap"}`; `nodeId`, the actions after `showOnScreen` and their parameters: feature `uiBridge` |
 | `ui.wait` | `Selector & {gone?=false, timeoutMs?=5000}` | `{match?, moving?}` |
 | `ui.scrollTo` | `Selector & {container?, maxScrolls?=20}` | `{match, scrolls, moving?}` |
-| `ui.watch` | `{on?=true, display?}` | `{watching, displays?}`: `ui.changed` events while on. Without `display` it watches every display (or stops); with it, it adds or removes that display (`displays` lists them), and removing one while every display is watched is `bad_params`. Global, not per connection. `display`: feature `uiWatchDisplays` |
+| `ui.watch` | `{on?=true, display?}` | `{watching, displays?, leaseMs?}`: `ui.changed` events while on, for `leaseMs` (30 s) from the last call that turned it on, so a client that goes on listening calls it again every 10 s. Without `display` it watches every display (or stops); with it, it adds or removes that display (`displays` lists them), and removing one while every display is watched is `bad_params`. Global, not per connection. `display`: feature `uiWatchDisplays` |
 | `ui.capture` | `(Selector \| {ref} \| {nodeId}) & {pad?=0, maxSize?, timeoutMs?=5000}` | `{ref, display, bounds, width, height, png}`: the screen cropped to the element (base64 PNG) |
 | `ui.views` | | `{text}`: the focused activity's View hierarchy (`dumpsys activity top`) |
 | `ui.subscribe` | `{display, on?=true, renew?=false, throttleMs?=200}` | `{displays, throttleMs?, leaseMs?, paused?}`: `ui.snapshot` of that display, then `ui.delta` and the other bridge events while on; `throttleMs` is kept between 100 and 300. Global, not per connection; subscribing again sends a fresh snapshot, `renew:true` only extends the lease. A subscription not renewed within `leaseMs` (30000) is dropped. Feature `uiBridge` ([UI bridge](#ui-bridge)) |
@@ -1338,7 +1338,9 @@ The system app reads screens through Android's accessibility tree, the
 one UiAutomator, Appium and Maestro read, connected the way `uiautomator`
 connects (a `UiAutomation` client, not an accessibility service in the
 enabled list). It connects on the first `ui.*` call and disconnects after
-15 seconds without one, unless `ui.watch` is on or `ui.subscribe` holds it;
+15 seconds without one, unless `ui.watch` or `ui.subscribe` holds it. Both are
+leases of 30 s, so a client that forgot about them or is gone doesn't keep the
+reader connected; the next call connects it again;
 when an app in `excludePackages` comes to the front it lets go at once
 unless `ui.watch` is on.
 While [Accessibility mode](#accessibility-mode) has Popcan's accessibility

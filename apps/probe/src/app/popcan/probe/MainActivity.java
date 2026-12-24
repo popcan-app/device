@@ -103,6 +103,7 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("popup")) popup(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("sensitive")) sensitive(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("row")) row(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("reader")) reader(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
         String apk = getIntent().getStringExtra("install");
@@ -750,6 +751,12 @@ public class MainActivity extends Activity {
         plain.setText("Plain text");
         root.addView(plain, 0);
         root.post(() -> log("sensitive " + id + " shown"));
+    }
+
+    private void reader(String id) {
+        android.view.accessibility.AccessibilityManager am = getSystemService(android.view.accessibility.AccessibilityManager.class);
+        am.addAccessibilityStateChangeListener(on -> log("reader " + id + " " + on));
+        log("reader " + id + " " + am.isEnabled());
     }
 
     private void row(String id) {

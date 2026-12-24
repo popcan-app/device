@@ -43,8 +43,9 @@ final class Ui {
     private static Context context;
     private static Handler handler;
     private static UiAutomation automation;
-    private static boolean watching;
-    private static java.util.Set<Integer> watched;
+    private static final int EVERY_DISPLAY = -1;
+    private static final UiLease watches = new UiLease();
+    private static final Runnable watchesEnd = Ui::expireWatches;
     private static final Runnable idle = Ui::disconnectIfIdle;
     private static final java.util.Map<Integer, JSONObject> pendingChanges = new java.util.HashMap<>();
     private static final java.util.Map<Integer, Runnable> changeTimers = new java.util.HashMap<>();
@@ -202,8 +203,8 @@ final class Ui {
         }
     }
 
-    private static boolean held() {
-        return watching || (UiStream.holds() && Reach.bridge() == null);
+    private static synchronized boolean held() {
+        return watches.next() >= 0 || (UiStream.holds() && Reach.bridge() == null);
     }
 
     static void holdChanged(boolean released) {
@@ -215,9 +216,8 @@ final class Ui {
                 } catch (Exception ignored) {
                 }
             } else {
-                handler.removeCallbacks(idle);
                 if (released || Reach.excludedForeground() != null) disconnectIfIdle();
-                else handler.postDelayed(idle, IDLE_MS);
+                else if (!handler.hasCallbacks(idle)) handler.postDelayed(idle, IDLE_MS);
             }
         });
     }
@@ -239,24 +239,19 @@ final class Ui {
         if (one && display < 0) throw new Server.Failure("bad_params", "display must be a display id");
         JSONObject r = new JSONObject();
         synchronized (Ui.class) {
-            if (!one) {
-                watched = null;
-                watching = on;
-            } else if (on) {
-                if (!watching) watched = new java.util.TreeSet<>();
-                if (watched != null) watched.add(display);
-                watching = true;
-            } else if (watching) {
-                if (watched == null) throw new Server.Failure("bad_params", "every display is watched; turn it off without display or watch displays one by one");
-                watched.remove(display);
-                if (watched.isEmpty()) {
-                    watched = null;
-                    watching = false;
-                }
+            if (on) {
+                watches.renew(one ? display : EVERY_DISPLAY, SystemClock.uptimeMillis());
+            } else if (!one) {
+                watches.clear();
+            } else {
+                if (watches.has(EVERY_DISPLAY)) throw new Server.Failure("bad_params", "every display is watched; turn it off without display or watch displays one by one");
+                watches.drop(display);
             }
-            r.put("watching", watching);
-            if (watching && watched != null) r.put("displays", new JSONArray(watched));
-            on = watching;
+            armWatches();
+            if (on) r.put("leaseMs", UiLease.LEASE_MS);
+            on = watches.next() >= 0;
+            r.put("watching", on);
+            if (on && !watches.has(EVERY_DISPLAY)) r.put("displays", new JSONArray(watches.displays()));
         }
         if (on) ui();
         else {
@@ -264,6 +259,24 @@ final class Ui {
             handler.postDelayed(idle, IDLE_MS);
         }
         return r;
+    }
+
+    private static void armWatches() {
+        handler.removeCallbacks(watchesEnd);
+        long next = watches.next();
+        if (next >= 0) handler.postAtTime(watchesEnd, next);
+    }
+
+    private static void expireWatches() {
+        synchronized (Ui.class) {
+            watches.expire(SystemClock.uptimeMillis());
+            armWatches();
+        }
+        holdChanged(false);
+    }
+
+    private static boolean watched(int display) {
+        return watches.has(EVERY_DISPLAY) || watches.has(display);
     }
 
     static void onEvent(AccessibilityEvent e, boolean reach) {
@@ -292,7 +305,7 @@ final class Ui {
                     .put("kind", t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED ? "window" : "content");
             if (e.getPackageName() != null) d.put("package", e.getPackageName().toString());
             synchronized (Ui.class) {
-                if (!watching || (watched != null && !watched.contains(display))) return;
+                if (!watched(display)) return;
                 JSONObject pending = pendingChanges.get(display);
                 if (pending == null || "content".equals(pending.optString("kind"))) pendingChanges.put(display, d);
                 if (changeTimers.containsKey(display)) return;
@@ -309,7 +322,7 @@ final class Ui {
         synchronized (Ui.class) {
             d = pendingChanges.remove(display);
             changeTimers.remove(display);
-            if (!watching || (watched != null && !watched.contains(display))) d = null;
+            if (!watched(display)) d = null;
         }
         if (d != null) Server.emit("ui.changed", d);
     }
