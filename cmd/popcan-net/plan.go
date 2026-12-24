@@ -122,8 +122,8 @@ type DNSRules struct {
 
 // Prog matches the owners in UIDs; with Rest also every app uid in neither
 // UIDs nor Except, with Isolated the isolated processes' uids. Others are the
-// isolated processes of users 1 and up and every uid of users nobody guards;
-// with Unlisted also the app uids of users 1 and up in neither UIDs nor Except.
+// isolated processes of users 1 and up and every uid of users nobody guards,
+// Unlisted the app uids of users 1 and up in neither UIDs nor Except.
 type Prog struct {
 	Name     string
 	UIDs     []uint32
@@ -250,13 +250,13 @@ func compile(s State, caps Caps) Ruleset {
 	}
 	if len(dnsUIDs) > 0 || def.DNS {
 		rs.DNS = &DNSRules{V4: dnsRules(s.DNS.Port, caps, false), V6: dnsRules(s.DNS.Port, caps, true)}
-		rs.Progs = append(rs.Progs, Prog{Name: progDNS, UIDs: dnsUIDs, Except: noDNS, Rest: def.DNS, Tagged: resolver})
+		rs.Progs = append(rs.Progs, Prog{Name: progDNS, UIDs: dnsUIDs, Except: noDNS, Rest: def.DNS, Unlisted: def.DNS, Tagged: resolver})
 	}
 	if len(steered.UIDs) == 0 && !rest {
 		return rs
 	}
 	routed := len(routeUIDs) > 0 || def.Route != direct
-	others := Prog{Name: progOthers, Others: true}
+	others := Prog{Name: progOthers, Others: routed || def.Reject}
 	if s.Default != nil {
 		others.Unlisted, others.Except = true, s.sortedUIDs()
 	}
@@ -364,10 +364,10 @@ func compile(s State, caps Caps) Ruleset {
 	}
 	if routed || def.Reject {
 		closed.rules = append(closed.rules, rule{{op: opIsolated}, {op: opGoto, s: closedAll}})
-		if caps.DNS {
-			rs.Progs = append(rs.Progs, others)
-			closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
-		}
+	}
+	if (routed || def.Reject || def.Mitm) && caps.DNS {
+		rs.Progs = append(rs.Progs, others)
+		closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
 	}
 	pre := chain{name: "pre", kind: hFlt, hook: "prerouting", priority: -150}
 	var routes []chain

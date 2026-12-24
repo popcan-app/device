@@ -126,16 +126,22 @@ func uidProgram(uidMap, tagMap int, p Prog) []insn {
 		a.jump(jltImm(7, firstIsolatedUID, 0), "miss")
 		a.jump(jleImm(7, lastIsolatedUID, 0), "match")
 	}
-	if p.Others {
-		a.jump(jgeImm(7, guardedUsers*perUserRange, 0), "match")
+	if p.Others || p.Unlisted {
+		strangers := "miss"
+		if p.Others {
+			strangers = "match"
+		}
+		a.jump(jgeImm(7, guardedUsers*perUserRange, 0), strangers)
 		a.jump(jltImm(7, perUserRange, 0), "miss")
 		a.add(movReg32(8, 7), modImm(8, perUserRange))
 		if p.Unlisted {
 			a.jump(jltImm(8, firstAppUID, 0), "miss")
 			a.jump(jleImm(8, lastAppUID, 0), "match")
 		}
-		a.jump(jltImm(8, firstIsolatedUID, 0), "miss")
-		a.jump(jleImm(8, lastIsolatedUID, 0), "match")
+		if p.Others {
+			a.jump(jltImm(8, firstIsolatedUID, 0), "miss")
+			a.jump(jleImm(8, lastIsolatedUID, 0), "match")
+		}
 	}
 	a.label("miss")
 	a.add(movImm(0, 0), bpfExit())

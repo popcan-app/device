@@ -1,4 +1,4 @@
-# bpf @dns: the socket's owner is one of { 10123, 10000-29999 except { 10124 } }
+# bpf @dns: the socket's owner is one of { 10123, 10000-29999 except { 10124 }, app uids of users 1 to 999 except { 10124 } }
 table ip popcan_dns {
 	chain out {
 		type nat hook output priority -110; policy accept;

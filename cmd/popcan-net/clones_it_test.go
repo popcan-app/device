@@ -108,3 +108,50 @@ func TestKernelClones(t *testing.T) {
 		})
 	}
 }
+
+func TestKernelUnlistedClones(t *testing.T) {
+	dir := t.TempDir()
+	if err := unix.Mount("bpf", dir, "bpf", 0, ""); err != nil {
+		t.Fatalf("mount bpffs: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Unmount(dir, 0) })
+	fakeTagMap(t, dir)
+	bin := copyExecutable(t)
+	farNet(t, bin)
+	d := &daemon{k: linuxKernel{}, caps: probe(), path: t.TempDir() + "/state.json", logf: t.Logf}
+	t.Cleanup(func() { _ = d.k.apply(Ruleset{}) })
+	steered := udpOne(t, 7053)
+	const listed, unknown, isolated = 1110123, 1210123, 1099001
+	for _, tt := range []struct {
+		name, state string
+		dns, tcp    bool
+	}{
+		{"dns listener", `"dns":{"port":7053},"default":{"dns":true}`, true, true},
+		{"default mitm", `"mitm":{"tcp":7300},"default":{"mitm":true}`, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := d.handle([]byte(fmt.Sprintf(`{"method":"apply","params":{%s,"uids":{"%d":{}}}}`, tt.state, listed)))
+			if !strings.Contains(string(r), `"applied":true`) {
+				t.Fatalf("apply: %s", r)
+			}
+			if farLookup(t, unknown) {
+				t.Error("a lookup of a clone nobody listed reached the network")
+			}
+			if tt.dns {
+				expect(t, steered, "")
+			}
+			if out := runAs(t, bin, unknown, "tcp", farAddr+":7000"); (out == "ok") != tt.tcp {
+				t.Errorf("tcp of a clone nobody listed: %s", out)
+			}
+			for _, uid := range []int{listed, isolated} {
+				if !farLookup(t, uid) {
+					t.Errorf("no answer to a lookup of uid %d", uid)
+				}
+				if out := runAs(t, bin, uint32(uid), "tcp", farAddr+":7000"); out != "ok" {
+					t.Errorf("tcp of uid %d: %s", uid, out)
+				}
+			}
+			expectNone(t, steered, "a clone that is not covered")
+		})
+	}
+}
