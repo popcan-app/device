@@ -171,6 +171,9 @@ jobs:
           build-args: |
             ${{ needs.check.outputs.args }}
             POPCAN_VERSION=16-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           provenance: mode=max
           sbom: true
           outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) }}
@@ -183,6 +186,9 @@ jobs:
           target: source
           platforms: linux/${{ matrix.arch }}
           build-args: ${{ needs.check.outputs.args }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           provenance: mode=max
           outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) }}
           cache-from: type=registry,ref=${{ env.IMAGE }}:cache-16-${{ matrix.arch }}
@@ -245,7 +251,10 @@ jobs:
           IT_HOST: local
           IT_BOOT_TIMEOUT: 10m
         run: |
-          IMAGE="$IMAGE@sha256:$(ls "$RUNNER_TEMP/digest")" mise exec -- make it
+          export IMAGE="$IMAGE@sha256:$(ls "$RUNNER_TEMP/digest")"
+          docker pull -q --platform linux/amd64 "$IMAGE"
+          [ "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE")" = "$GITHUB_SHA" ]
+          mise exec -- make it
       - if: failure()
         run: |
           df -h /
