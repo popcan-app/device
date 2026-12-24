@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"runtime"
 
@@ -198,6 +199,17 @@ func numMap(entries map[uint32]byte) (int, error) {
 	return fd, nil
 }
 
+// untilTaken repeats a program load the verifier gave up on because a signal,
+// such as the Go runtime's own preemption, was pending.
+func untilTaken(load func() (int, error)) (fd int, err error) {
+	for range 10 {
+		if fd, err = load(); !errors.Is(err, unix.EAGAIN) {
+			break
+		}
+	}
+	return fd, err
+}
+
 func loadProgram(p []insn, kind, attach uint32) (int, error) {
 	code := make([]byte, 8*len(p))
 	for i, in := range p {
@@ -217,7 +229,7 @@ func loadProgram(p []insn, kind, attach uint32) (int, error) {
 	binary.NativeEndian.PutUint32(attr[28:], uint32(len(log)))
 	binary.NativeEndian.PutUint64(attr[32:], ptr(&log[0]))
 	binary.NativeEndian.PutUint32(attr[68:], attach)
-	fd, err := bpfCall(unix.BPF_PROG_LOAD, attr)
+	fd, err := untilTaken(func() (int, error) { return bpfCall(unix.BPF_PROG_LOAD, attr) })
 	runtime.KeepAlive(code)
 	runtime.KeepAlive(license)
 	runtime.KeepAlive(log)

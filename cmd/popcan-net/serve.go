@@ -190,7 +190,9 @@ func (d *daemon) call(req request) (any, *failure) {
 		}
 		d.state = s
 		d.err = d.k.apply(compile(s, d.caps))
-		if d.err == nil {
+		if d.err != nil {
+			d.logf("apply: %v", d.err)
+		} else {
 			d.closeMoved()
 		}
 		d.syncGuard()

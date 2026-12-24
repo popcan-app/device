@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
@@ -222,12 +223,17 @@ func FuzzHandle(f *testing.F) {
 
 func TestReconcileRetriesFailedApply(t *testing.T) {
 	d, k := newDaemon(t)
+	var logged []string
+	d.logf = func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) }
 	k.fail = errors.New("busy")
 	call(t, d, `{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102}],"uids":{"10123":{"route":"pl"}}}}`)
 	k.socks = []sock{{uid: 10123, proto: tcp, local: netip.MustParseAddrPort("192.0.2.1:40000"), remote: netip.MustParseAddrPort("198.51.100.2:443")}}
 	d.reconcile()
 	if len(k.applied) != 2 || d.status().Applied || len(k.killed) != 0 {
 		t.Fatalf("%d applies, %+v, %d connections closed while the kernel refuses", len(k.applied), d.status(), len(k.killed))
+	}
+	if len(logged) != 1 || !strings.Contains(logged[0], "busy") {
+		t.Fatalf("a refusal that repeats is logged as %q, want it once", logged)
 	}
 	k.fail = nil
 	d.reconcile()
