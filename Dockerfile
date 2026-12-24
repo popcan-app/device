@@ -499,10 +499,11 @@ COPY --from=redroid /vendor/bin/gpu_config.sh /vendor/build.prop /in/
 COPY --from=redroid /odm/etc/build.prop /in/odm.prop
 COPY --from=redroid /system/build.prop /in/system.prop
 COPY --from=redroid /system/product/etc/build.prop /in/product.prop
+COPY --from=redroid /system/system_ext/etc/build.prop /in/system_ext.prop
 COPY --from=emu /ndk_translation.prop /in/
 COPY build/boot-props.sh build/abi.sh build/memory/lmkd.sh build/memory/lmkd.prop /
 RUN set -eux; \
-    mkdir -p /out/vendor/bin /out/odm/etc /out/system/product/etc; \
+    mkdir -p /out/vendor/bin /out/odm/etc /out/system/product/etc /out/system/system_ext/etc; \
     grep -q '^    setprop ro.hardware.gralloc gbm$' /in/gpu_config.sh; \
     sed "s/^    setprop ro.hardware.gralloc gbm\$/    setprop ro.hardware.gralloc cros/" /in/gpu_config.sh > /out/vendor/bin/gpu_config.sh; \
     grep -q "^    setprop ro.hardware.gralloc cros\$" /out/vendor/bin/gpu_config.sh; \
@@ -513,6 +514,9 @@ RUN set -eux; \
     grep -qx 'ro.dalvik.vm.enable_uffd_gc=true' /in/product.prop; \
     sed 's/^ro\.dalvik\.vm\.enable_uffd_gc=true$/ro.dalvik.vm.enable_uffd_gc=false/' /in/product.prop > /out/system/product/etc/build.prop; \
     grep -qx 'ro.dalvik.vm.enable_uffd_gc=false' /out/system/product/etc/build.prop; \
+    grep -qx 'ro.control_privapp_permissions=disable' /in/system_ext.prop; \
+    sed 's/^ro\.control_privapp_permissions=disable$/ro.control_privapp_permissions=enforce/; /^# TODO(b\/78105955)/d' /in/system_ext.prop > /out/system/system_ext/etc/build.prop; \
+    if grep -h '^ro.control_privapp_permissions=' /in/build.prop /in/odm.prop /in/system.prop /in/product.prop; then exit 1; fi; \
     sh /abi.sh "$TARGETARCH" "$NDK_TRANSLATION" /in/ndk_translation.prop /out/vendor/build.prop /out/odm/etc/build.prop /out/system/build.prop; \
     grep -qx 'ro.boot.use_redroid_c2=1' /out/vendor/build.prop; \
     echo 'service.adb.root=1' >> /out/vendor/build.prop; \
@@ -562,6 +566,7 @@ COPY --from=vendor --chown=0:0 --chmod=600 /out/vendor/build.prop /vendor/build.
 COPY --from=vendor --chown=0:0 --chmod=600 /out/odm/etc/build.prop /odm/etc/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/system/build.prop /system/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/system/product/etc/build.prop /system/product/etc/build.prop
+COPY --from=vendor --chown=0:0 --chmod=644 /out/system/system_ext/etc/build.prop /system/system_ext/etc/build.prop
 COPY --chown=0:2000 --chmod=755 vendor/bin/redroid.c2.sh vendor/bin/popcan-cacerts.sh vendor/bin/popcan-services.sh vendor/bin/popcan-contacts.sh vendor/bin/popcan-shutdown.sh /vendor/bin/
 COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan-device.rc vendor/etc/init/popcan-cacerts.rc vendor/etc/init/popcan-net.rc vendor/etc/init/popcan-services.rc vendor/etc/init/popcan-contacts.rc vendor/etc/init/popcan-shutdown.rc /vendor/etc/init/
 COPY --from=chromium --chown=0:0 --chmod=644 /out/webview.apk /system/product/app/webview/webview.apk
