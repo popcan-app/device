@@ -90,8 +90,12 @@ func TestAnAppIsKeptFromAgents(t *testing.T) {
 			_, err := dev.DisplayLaunch(agent, proto.DisplayLaunch{Display: d.ID, URI: "popcanprobe://run?id=x"})
 			return err
 		},
-		"apps.stop":         func() error { _, err := dev.AppsStop(agent, proto.PackageRef{Package: probePkg}); return err },
-		"logs.read":         func() error { _, err := dev.LogsRead(agent, proto.LogFilter{Package: probePkg}); return err },
+		"apps.stop": func() error { _, err := dev.AppsStop(agent, proto.PackageRef{Package: probePkg}); return err },
+		"logs.read": func() error { _, err := dev.LogsRead(agent, proto.LogFilter{Package: probePkg}); return err },
+		"files.list": func() error {
+			_, err := dev.FilesList(agent, proto.FilesList{Path: "/Android/./media/" + probePkg})
+			return err
+		},
 		"appdata.databases": func() error { _, err := dev.AppdataDatabases(agent, proto.PackageRef{Package: probePkg}); return err },
 	}
 	for name, call := range calls {

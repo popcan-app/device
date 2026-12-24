@@ -38,10 +38,20 @@ public final class AgentPolicyTest {
         check("a key", AgentPolicy.ofKey("0|com.example.bank|7|tag|x|10090"), Set.of("com.example.bank"));
         check("no key", AgentPolicy.ofKey("com.example.bank"), Set.of());
         for (String p : new String[] {"/Android/media/com.example.bank", "Android/media/com.example.bank/a.jpg", "//Android//media//com.example.bank/x",
-                "/android/MEDIA/com.example.bank/x"}) {
-            check(p, AgentPolicy.ofPath(p), Set.of("com.example.bank"));
+                "/android/MEDIA/com.example.bank/x", "/Android/./media/com.example.bank", "./Android/media/./com.example.bank/x"}) {
+            check(p, AgentPolicy.inFolder("files.list", p, "com.example.bank"), true);
         }
-        check("a folder of the owner", AgentPolicy.ofPath("/Download/Android/media/com.example.bank"), Set.of());
+        for (String p : new String[] {"/Download/Android/media/com.example.bank", "/Android/media/com.example.bank2", "/Android/media", "/"}) {
+            check(p, AgentPolicy.inFolder("files.list", p, "com.example.bank"), false);
+        }
+        for (String m : new String[] {"files.move", "files.delete"}) {
+            check(m + " of a folder around it", AgentPolicy.inFolder(m, "/Android/./media", "com.example.bank"), true);
+            check(m + " beside it", AgentPolicy.inFolder(m, "/Android/media/com.example.a", "com.example.bank"), false);
+        }
+
+        check("the page", AgentPolicy.page("a/1", "b/2", "c"), "a/1");
+        check("an empty page beside a target", AgentPolicy.page("", "b/2", "c"), "b/2");
+        check("only a browser", AgentPolicy.page("", "", "c"), "c");
 
         check("a page of the browser", AgentPolicy.processOf("chrome_devtools_remote/AB12"), -1);
         check("a page in an app", AgentPolicy.processOf("webview_devtools_remote_4711/AB12"), 4711);

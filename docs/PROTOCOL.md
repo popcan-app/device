@@ -1612,7 +1612,8 @@ device itself keeps to the list `excludePackages` of `a11y.set`, whatever the
   an answer that shows a screen again before it is sent.
 - `ime.*` is `excluded` while the focused editor belongs to such an app, and
   every method whose `package`, notification `key`, web page or folder under
-  `Android/media` does; so is a `display.launch` whose `uri` leads to one.
+  `Android/media` does, a `files.move` or `files.delete` of a folder around
+  that one too; so is a `display.launch` whose `uri` leads to one.
 - `web.pages`, `notifications.list` and `logs.read` leave out what belongs to
   such an app.
 - `a11y.set`, `ui.subscribe`, `ui.views` and `ime.text` are `rejected`.

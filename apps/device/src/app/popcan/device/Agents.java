@@ -51,26 +51,37 @@ final class Agents {
         if (method.startsWith("browser.")) app(Browser.CHROMIUM);
         if (method.startsWith("notifications.") && p.has("key")) apps(AgentPolicy.ofKey(p.optString("key")));
         if (method.startsWith("files.")) {
-            for (String k : new String[] {"path", "from", "to"}) if (p.has(k)) apps(AgentPolicy.ofPath(p.optString(k)));
+            for (String k : new String[] {"path", "from", "to"}) {
+                if (!p.has(k)) continue;
+                for (String pkg : Reach.unread()) if (AgentPolicy.inFolder(method, p.optString(k), pkg)) throw refusal(pkg);
+            }
         }
         if (method.startsWith("web.") && !method.equals("web.pages")) {
-            String page = p.optString("page", p.optString("target", ""));
-            apps(webApps(app, page.isEmpty() ? p.optString("browser") : page));
+            apps(webApps(app, AgentPolicy.page(p.optString("page"), p.optString("target"), p.optString("browser"))));
         }
     }
 
     private static Collection<String> webApps(App app, String page) throws Server.Failure {
+        Collection<String> apps = appsOf(app, page);
+        if (apps == null) throw new Server.Failure("not_found", "no app shows page " + page);
+        return apps;
+    }
+
+    private static Collection<String> appsOf(App app, String page) {
         int pid = AgentPolicy.processOf(page);
         if (pid < 0) return Collections.singleton(Browser.CHROMIUM);
         List<ActivityManager.RunningAppProcessInfo> all = app.getSystemService(ActivityManager.class).getRunningAppProcesses();
         if (all != null) for (ActivityManager.RunningAppProcessInfo i : all) if (i.pid == pid && i.pkgList != null) return Arrays.asList(i.pkgList);
-        throw new Server.Failure("not_found", "no app shows page " + page);
+        return null;
     }
 
     private static JSONObject filter(App app, String method, JSONObject r) throws Exception {
         switch (method) {
             case "web.pages":
-                return keep(r, "pages", o -> AgentPolicy.refused(Reach.unread(), webApps(app, o.optString("page"))) == null);
+                return keep(r, "pages", o -> {
+                    Collection<String> apps = appsOf(app, o.optString("page"));
+                    return apps != null && AgentPolicy.refused(Reach.unread(), apps) == null;
+                });
             case "notifications.list":
                 return keep(r, "notifications", o -> !Reach.unread().contains(o.optString("package")));
             case "logs.read":

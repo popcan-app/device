@@ -1,7 +1,9 @@
 package app.popcan.device;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 
 final class AgentPolicy {
@@ -40,11 +42,18 @@ final class AgentPolicy {
         return parts.length == 3 ? Collections.singleton(parts[1]) : Collections.emptySet();
     }
 
-    /** The app whose folder on the shared storage a path is in; those under data and obb are closed to everybody. */
-    static Collection<String> ofPath(String path) {
-        String[] parts = path.replaceAll("^/+", "").split("/+");
-        boolean media = parts.length > 2 && parts[0].equalsIgnoreCase("Android") && parts[1].equalsIgnoreCase("media");
-        return media ? Collections.singleton(parts[2]) : Collections.emptySet();
+    /** Whose folder on the shared storage a call reaches by a path; those under data and obb are closed to everybody. */
+    static boolean inFolder(String method, String path, String pkg) {
+        List<String> parts = new ArrayList<>();
+        for (String s : path.split("/")) if (!s.isEmpty() && !s.equals(".")) parts.add(s);
+        String[] folder = {"Android", "media", pkg};
+        for (int i = 0; i < Math.min(parts.size(), folder.length); i++) if (!parts.get(i).equalsIgnoreCase(folder[i])) return false;
+        return parts.size() >= folder.length || method.equals("files.move") || method.equals("files.delete");
+    }
+
+    /** The page a web call is about, chosen as popcan-web chooses it. */
+    static String page(String page, String target, String browser) {
+        return !page.isEmpty() ? page : !target.isEmpty() ? target : browser;
     }
 
     /** The process a page belongs to by its name (browser socket/target), or -1 for the browser. */
