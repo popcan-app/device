@@ -3,6 +3,7 @@ package app.popcan.device;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -51,17 +52,27 @@ public class Keyboard extends InputMethodService {
     public boolean onShowInputRequested(int flags, boolean configChange) {
         if (Ime.suppressed(this)) {
             wanted = true;
-            new Handler(Looper.getMainLooper()).post(() -> requestHideSelf(0));
+            new Handler(Looper.getMainLooper()).post(() -> ask(false));
             return false;
         }
         return super.onShowInputRequested(flags, configChange);
     }
 
+    // Android throws when the app that had the editor is gone: then there is nothing to show or hide.
+    private void ask(boolean show) {
+        try {
+            if (show) requestShowSelf(0);
+            else requestHideSelf(0);
+        } catch (RuntimeException e) {
+            Log.d(App.TAG, "keyboard: " + e);
+        }
+    }
+
     void suppress(boolean on) {
         if (on) {
-            requestHideSelf(0);
+            ask(false);
         } else if (wanted && getCurrentInputEditorInfo() != null && getCurrentInputEditorInfo().inputType != 0) {
-            requestShowSelf(0);
+            ask(true);
         }
         wanted = false;
         updateInputViewShown();

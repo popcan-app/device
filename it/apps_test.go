@@ -405,6 +405,27 @@ func TestImeSuppress(t *testing.T) {
 	typeSuppressed(t, ctx, "quiet")
 }
 
+func TestImeSuppressAfterTheAppIsGone(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 2*time.Minute)
+	before, err := dev.ImeState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = dev.ImeSuppress(ctxFor(t, time.Minute), proto.ImeSuppress{On: before.Suppressed}) })
+	if _, err := dev.ImeSuppress(ctx, proto.ImeSuppress{On: false}); err != nil {
+		t.Fatal(err)
+	}
+	imeEditor(t, ctx)
+	imeState(t, ctx, func(s proto.ImeState) bool { return s.Active && s.Editor != nil && s.Editor.Package == probePkg })
+	if _, err := dev.AppsStop(ctx, proto.PackageRef{Package: probePkg}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := dev.ImeSuppress(ctx, proto.ImeSuppress{On: true}); err != nil || !s.Suppressed {
+		t.Fatalf("ime.suppress: %+v %v", s, err)
+	}
+}
+
 func TestRestartImeSuppress(t *testing.T) {
 	phase(t, "restart")
 	ctx := ctxFor(t, 2*time.Minute)
