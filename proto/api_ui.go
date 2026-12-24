@@ -114,6 +114,7 @@ type UITree struct {
 type Tree struct {
 	Windows   []Window `json:"windows"`
 	Truncated bool     `json:"truncated"`
+	Moving    bool     `json:"moving,omitempty"`
 }
 
 type Selector struct {
@@ -174,6 +175,7 @@ type UIFind struct {
 
 type Matches struct {
 	Matches []Node `json:"matches"`
+	Moving  bool   `json:"moving,omitempty"`
 }
 
 type UIAct struct {
@@ -204,7 +206,8 @@ type UIWait struct {
 }
 
 type UIWaited struct {
-	Match *Node `json:"match,omitempty"`
+	Match  *Node `json:"match,omitempty"`
+	Moving bool  `json:"moving,omitempty"`
 }
 
 type UIScrollTo struct {
@@ -216,6 +219,7 @@ type UIScrollTo struct {
 type UIScrolled struct {
 	Match   Node `json:"match"`
 	Scrolls int  `json:"scrolls"`
+	Moving  bool `json:"moving,omitempty"`
 }
 
 type UIWatch struct {

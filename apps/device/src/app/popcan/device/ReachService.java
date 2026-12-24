@@ -10,6 +10,7 @@ public final class ReachService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         instance = this;
+        Ui.listening();
         Reach.serviceChanged();
     }
 
@@ -36,6 +37,7 @@ public final class ReachService extends AccessibilityService {
     private void gone() {
         if (instance != this) return;
         instance = null;
+        Ui.listening();
         Reach.serviceChanged();
     }
 }

@@ -892,6 +892,17 @@ The review also expected 0.7 s for such a press on an idle display. That was not
 
 The suite presses by `nodeId` on one display while a page scrolls on another (1.53 s before, at best), asks for the first snapshot beside an empty web view (2.05 s before), and taps a link that moved while nobody looked, by selector and by `nodeId`. The last one passed before too; it guards the shorter way.
 
+## 124. An answer says when the page still moves, and an element scrolled out has no place (2026-12-24, amends 122, 123)
+
+From the live check of 122 and 123. Decided by the agent; the maintainer may revisit.
+
+- **`moving:true` instead of silence.** A read waits up to 1.5 s for a page to stop, and a hard fling goes on for longer, so the tree could list a link that had already left the screen. 122 turned such a mark down because every caller would have to ask again; it now comes only when the wait was not enough. Waiting longer would hold up every read beside a page that never stops, such as a carousel. The mark covers scrolls up to 300 ms before the read and all during it, in apps too.
+- **A swipe nobody listened to counts.** The device hears of scrolls only while it is connected to Android's accessibility, which it leaves after 15 s without a call. A read that connects right after a drag on that display (within 5 s) can't tell, and says `moving` rather than nothing.
+- **No inverted bounds.** Android cuts the edges of a view off at its parents one by one, so a view scrolled out had its left right of its right, and the point between them could be on something else. Such an element now has no width or no height at its left and top edge. Selectors that relate elements use the same rectangle.
+- **A press that needs a point is refused** for an element without an area, `rejected`, by `ref` and `nodeId`; `ui.capture` of one is `not_found` with any `pad`. An accessibility click needs no point and still works there.
+
+`ui.act` by `ref` or `nodeId` on a page that is still moving after the wait presses where the element was a moment before, as it did.
+
 ## 125. Clones follow their own route, and the build's and boot's checks do what they say (2026-12-24, amends 28, 31, 64, 69, 86, 100, 106)
 
 - **A clone's copy of an app is an app like any other.** popcan-net refused everything from users 1 to 999 while any app was on a route, from the time when the image had no such users, and lookups before it looked at routes. Now a uid that `apply` lists follows its choice, lookups included. One that isn't listed is direct when there is no `default`, as for user 0: the system app leaves a direct app out only then, and sends `reject` while a stored choice waits for its app. With a `default` the system app lists every app it knows, so an unlisted uid is one it hasn't seen yet: it gets nothing while an app is on a route or the default is `reject` or has `mitm`, and with only a DNS listener its lookups go there. Isolated processes, whose app the kernel can't tell, stay refused for every user. Listing every direct clone always was the other way; it would have switched Private DNS off for a phone where nothing is steered.

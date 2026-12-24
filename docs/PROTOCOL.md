@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -187,6 +187,7 @@ Features and what they bring, beyond the methods named after them:
 | `uiBridge` | `ui.subscribe`, `ui.global`, the events `ui.snapshot`, `ui.delta`, `ui.announce`, `ui.focus`, `ui.scrolled` and `ui.paneTitle`, `nodeId` and `display` on every `Node`, the node semantics (`actions`, `customActions`, `stateDescription`, `heading`, `collection`, `range`, `expanded`, `checkedState`, …), `nodeId` in `ui.act` and `ui.capture`, the `ui.act` actions after `showOnScreen`, and password values left out of the tree ([UI bridge](#ui-bridge)) |
 | `dexopt` | `packages.dexopt`, `packages.dexopt.state`, `packages.dexopt.cancel`: Android's background compilation of apps on request ([App compilation](#app-compilation)) |
 | `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
+| `uiMoving` | `moving` in the answers of `ui.tree`, `ui.find`, `ui.wait` and `ui.scrollTo`: the positions are of something that was scrolling ([UI tree](#ui-tree)) |
 
 ## Requests and replies
 
@@ -292,11 +293,11 @@ may change.
 | `nfc.reader` | | `{id, listening}`: a reader held to the phone, for apps' host card emulation |
 | `nfc.transceive` | `{id?, data, timeoutMs?=5000}` | `{seq, data}`: sends a command APDU to the phone and returns its response |
 | `nfc.remove` | `{id?}` | takes the tag, card or reader away |
-| `ui.tree` | `{display?, compact?=false}` | `{windows:[Window], truncated}`: every window of every display (or one) with its nodes |
-| `ui.find` | `Selector & {limit?=20}` | `{matches:[Node]}` |
+| `ui.tree` | `{display?, compact?=false}` | `{windows:[Window], truncated, moving?}`: every window of every display (or one) with its nodes |
+| `ui.find` | `Selector & {limit?=20}` | `{matches:[Node], moving?}` |
 | `ui.act` | `(Selector \| {ref} \| {nodeId}) & {action?="click", value?, progress?, start?, end?, granularity?, extendSelection?, customId?, timeoutMs?=5000}` | `{ref, nodeId?, via:"accessibility"\|"tap"}`; `nodeId`, the actions after `showOnScreen` and their parameters: feature `uiBridge` |
-| `ui.wait` | `Selector & {gone?=false, timeoutMs?=5000}` | `{match?}` |
-| `ui.scrollTo` | `Selector & {container?, maxScrolls?=20}` | `{match, scrolls}` |
+| `ui.wait` | `Selector & {gone?=false, timeoutMs?=5000}` | `{match?, moving?}` |
+| `ui.scrollTo` | `Selector & {container?, maxScrolls?=20}` | `{match, scrolls, moving?}` |
 | `ui.watch` | `{on?=true, display?}` | `{watching, displays?}`: `ui.changed` events while on. Without `display` it watches every display (or stops); with it, it adds or removes that display (`displays` lists them), and removing one while every display is watched is `bad_params`. Global, not per connection. `display`: feature `uiWatchDisplays` |
 | `ui.capture` | `(Selector \| {ref} \| {nodeId}) & {pad?=0, maxSize?, timeoutMs?=5000}` | `{ref, display, bounds, width, height, png}`: the screen cropped to the element (base64 PNG) |
 | `ui.views` | | `{text}`: the focused activity's View hierarchy (`dumpsys activity top`) |
@@ -1352,10 +1353,15 @@ A page that nobody watches is not laid out again after a scroll or a
 change (Chromium stops drawing while the display is idle), so `ui.tree`,
 `ui.find`, `ui.wait`, `ui.act`, `ui.capture` and `ui.scrollTo` first wake
 the display when it is idle and a web page runs anywhere, which takes
-0.7 s, and then read every position anew. A call right after a swipe, while
-the page still moves, gives the positions of that moment: wait for the page
-to stop before you tap a point of your own, or use `ui.act`, which waits
-until the element stands still. An element of an app named by its `nodeId` is
+0.7 s, and then read every position anew. They wait at most 1.5 s for a page
+to stop, and a hard fling takes longer. With feature `uiMoving` the answers of
+`ui.tree`, `ui.find`, `ui.wait` and `ui.scrollTo` then have `moving:true`:
+something on the displays asked about, a page or a list of an app, scrolled
+less than 300 ms before the positions were read or while they were, or was
+dragged in the last 5 s when the device had only just begun to listen. Ask
+again until it is gone before you tap a point of your own, or use `ui.act` with
+a selector, which waits until the element stands still. The field is left out
+when nothing is known to move. An element of an app named by its `nodeId` is
 used at once: only a page can be behind its tree.
 
 The stream of `ui.subscribe` waits for nobody: a web view that has no page yet
@@ -1375,6 +1381,9 @@ page). One that stays empty is left alone for 10 s.
 - `nodeId` (feature `uiBridge`) stays the same for as long as the view (or
   the web element) lives, whatever happens around it; see
   [UI bridge](#ui-bridge). `display` is the node's display.
+- `bounds` is `[left, top, right, bottom]` in display pixels, cut to what the
+  element's parents show of it. One that is scrolled out has no width or no
+  height (`right` = `left` or `bottom` = `top`), and nothing to press.
 - `role` is `button`, `textbox`, `checkbox`, `radio`, `switch`, `combobox`,
   `option`, `slider`, `progressbar`, `image`, `text`, `heading`, `link`,
   `list`, `document`, `group`, …: from Chromium's role for web content,
@@ -1425,6 +1434,10 @@ them is not a node, its image and texts are siblings in the page, so on
 the web `near` and the directions are the reliable relations, and
 `inside` works where the card has a role (`<li>`, `<article>`, ARIA). A
 text-only `<div>` has role `text`.
+
+A press by `ref` or `nodeId` that needs a point (`tap`, and `click` or
+`longClick` on an element that offers no such action) is `rejected` when the
+element is scrolled out; use `showOnScreen` or `ui.scrollTo` first.
 
 `ui.act` with a selector waits up to `timeoutMs` for a match that is
 visible, enabled and whose bounds stayed the same for 100 ms, then acts:

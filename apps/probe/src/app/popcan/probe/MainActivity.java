@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("sheet")) sheet(getIntent().getStringExtra("id"), getIntent().getStringExtra("sheet"));
         if (getIntent().hasExtra("overlay")) overlay(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("popup")) popup(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("row")) row(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
         String apk = getIntent().getStringExtra("install");
@@ -728,6 +729,20 @@ public class MainActivity extends Activity {
             p.showAtLocation(root, android.view.Gravity.TOP | android.view.Gravity.END, 0, 0);
             log("popup " + id + " shown");
         });
+    }
+
+    private void row(String id) {
+        int side = getResources().getDisplayMetrics().widthPixels / 4;
+        LinearLayout items = new LinearLayout(this);
+        for (int i = 0; i < 4; i++) {
+            android.view.View v = new android.view.View(this);
+            v.setContentDescription("Item " + i);
+            items.addView(v, new LinearLayout.LayoutParams(side, side));
+        }
+        android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(this);
+        scroll.addView(items);
+        root.addView(scroll, new LinearLayout.LayoutParams(side * 3 / 2, side));
+        root.post(() -> log("row " + id + " shown"));
     }
 
     private void overlay(String id) {

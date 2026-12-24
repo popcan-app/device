@@ -34,7 +34,6 @@ import org.json.JSONObject;
 
 final class Ui {
     private static final long IDLE_MS = 15000;
-    private static final long STILL_MS = 300;
     private static final long SETTLE_MS = 1500;
     private static final int MAX_NODES = 5000;
     private static final int MAX_MATCHES = 50;
@@ -51,7 +50,7 @@ final class Ui {
     private static final java.util.Map<Integer, Runnable> changeTimers = new java.util.HashMap<>();
     private static volatile boolean web;
     private static volatile long emptyUntil;
-    private static final java.util.Map<Integer, Long> scrolledAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Scrolls scrolls = new Scrolls();
 
     private Ui() {}
 
@@ -134,6 +133,7 @@ final class Ui {
         info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
         u.setServiceInfo(info);
         u.setOnAccessibilityEventListener(e -> onEvent(e, false));
+        listening();
         long until = SystemClock.uptimeMillis() + 3000;
         while (u.getWindowsOnAllDisplays().size() == 0 && SystemClock.uptimeMillis() < until) SystemClock.sleep(50);
         automation = u;
@@ -152,14 +152,19 @@ final class Ui {
 
     private static void still(int display) {
         long until = SystemClock.uptimeMillis() + SETTLE_MS;
-        for (long now; (now = SystemClock.uptimeMillis()) < until && now - scrolledAt(display) < STILL_MS; SystemClock.sleep(50)) Hwc.boost();
+        for (long now; (now = SystemClock.uptimeMillis()) < until && !scrolls.still(display, now); SystemClock.sleep(50)) Hwc.boost();
     }
 
-    private static long scrolledAt(int display) {
-        if (display >= 0) return scrolledAt.getOrDefault(display, -STILL_MS);
-        long last = -STILL_MS;
-        for (long at : scrolledAt.values()) last = Math.max(last, at);
-        return last;
+    static void listening() {
+        scrolls.hear(SystemClock.uptimeMillis());
+    }
+
+    static void dragged(int display) {
+        scrolls.dragged(display, SystemClock.uptimeMillis());
+    }
+
+    private static JSONObject moving(JSONObject r, int display, long start) throws Exception {
+        return scrolls.moving(display, start) ? r.put("moving", true) : r;
     }
 
     private static final class Pace {
@@ -262,15 +267,9 @@ final class Ui {
 
     static void onEvent(AccessibilityEvent e, boolean reach) {
         if (handler == null || reach == (Reach.bridge() == null)) return;
-        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) scrolled(e.getDisplayId());
+        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) scrolls.scrolled(e.getDisplayId(), SystemClock.uptimeMillis());
         AccessibilityEvent copy = new AccessibilityEvent(e);
         handler.post(() -> handle(copy));
-    }
-
-    private static void scrolled(int display) {
-        long now = SystemClock.uptimeMillis();
-        scrolledAt.values().removeIf(at -> now - at > STILL_MS);
-        scrolledAt.put(display, now);
     }
 
     private static void handle(AccessibilityEvent e) {
@@ -344,6 +343,7 @@ final class Ui {
     }
 
     private static JSONObject treeOnce(JSONObject p) throws Exception {
+        long start = SystemClock.uptimeMillis();
         boolean compact = p.optBoolean("compact", false);
         JSONArray ws = new JSONArray();
         int[] budget = {MAX_NODES};
@@ -358,7 +358,7 @@ final class Ui {
             }
             ws.put(o);
         }
-        return new JSONObject().put("windows", ws).put("truncated", budget[0] <= 0);
+        return moving(new JSONObject().put("windows", ws).put("truncated", budget[0] <= 0), p.optInt("display", -1), start);
     }
 
     static final class Walk {
@@ -510,9 +510,7 @@ final class Ui {
         if (n.getPackageName() != null) o.put("package", n.getPackageName().toString());
         if (display < 0 && n.getWindow() != null) display = n.getWindow().getDisplayId();
         if (display >= 0) o.put("display", display);
-        Rect r = new Rect();
-        n.getBoundsInScreen(r);
-        o.put("bounds", bounds(r));
+        o.put("bounds", bounds(rect(n)));
         if (n.isClickable()) o.put("clickable", true);
         if (n.isLongClickable()) o.put("longClickable", true);
         if (n.isCheckable()) o.put("checked", n.isChecked());
@@ -693,6 +691,15 @@ final class Ui {
         action(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_TEXT_SUGGESTIONS, "showTextSuggestions");
     }
 
+    // Android cuts the edges of a view off at its parents one by one, so one scrolled out ends up with its left right of its right.
+    private static Rect rect(AccessibilityNodeInfo n) {
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        r.right = Math.max(r.left, r.right);
+        r.bottom = Math.max(r.top, r.bottom);
+        return r;
+    }
+
     private static JSONArray bounds(Rect r) {
         return new JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom);
     }
@@ -797,9 +804,7 @@ final class Ui {
             c.direction = d;
             c.anchors = new ArrayList<>();
             for (Match m : searchAll(compile(sub(q, d), depth + 1), sub(q, d), MAX_ANCHORS)) {
-                Rect r = new Rect();
-                m.node.getBoundsInScreen(r);
-                c.anchors.add(r);
+                c.anchors.add(rect(m.node));
             }
             c.maxDistance = q.optInt("maxDistance", d.equals("near") ? 300 : Integer.MAX_VALUE);
         }
@@ -834,8 +839,7 @@ final class Ui {
             if (!ok) return false;
         }
         if (c.direction != null) {
-            Rect n = new Rect();
-            m.node.getBoundsInScreen(n);
+            Rect n = rect(m.node);
             double best = Double.MAX_VALUE;
             for (Rect a : c.anchors) {
                 boolean side;
@@ -972,11 +976,15 @@ final class Ui {
         int limit = Math.min(p.optInt("limit", 20), MAX_MATCHES);
         boolean before = web;
         fresh(p.optInt("display", -1));
+        long start = SystemClock.uptimeMillis();
         List<Match> ms = search(p, limit);
-        if (web && !before) ms = search(p, limit);
+        if (web && !before) {
+            start = SystemClock.uptimeMillis();
+            ms = search(p, limit);
+        }
         JSONArray a = new JSONArray();
         for (Match m : ms) a.put(describe(m.node, m.ref));
-        return new JSONObject().put("matches", a);
+        return moving(new JSONObject().put("matches", a), p.optInt("display", -1), start);
     }
 
     // Only a page can be behind its tree, so a view of an app is used as it is found.
@@ -1052,8 +1060,7 @@ final class Ui {
             if (ms.size() > index) {
                 Match m = ms.get(index);
                 m.node.refresh();
-                Rect r = new Rect();
-                m.node.getBoundsInScreen(r);
+                Rect r = rect(m.node);
                 if (m.node.isEnabled() && !r.isEmpty() && r.equals(last)) return m;
                 last = r;
             } else {
@@ -1070,9 +1077,12 @@ final class Ui {
         boolean gone = p.optBoolean("gone", false);
         Pace pace = new Pace(p.optInt("display", -1));
         for (;;) {
+            long start = SystemClock.uptimeMillis();
             List<Match> ms = search(p, 1);
             if (gone && ms.isEmpty()) return new JSONObject();
-            if (!gone && !ms.isEmpty()) return new JSONObject().put("match", describe(ms.get(0).node, ms.get(0).ref));
+            if (!gone && !ms.isEmpty()) {
+                return moving(new JSONObject().put("match", describe(ms.get(0).node, ms.get(0).ref)), p.optInt("display", -1), start);
+            }
             if (SystemClock.uptimeMillis() > deadline) throw new Server.Failure("timeout", gone ? "the element is still there" : "nothing matches");
             pace.next(100);
         }
@@ -1223,8 +1233,8 @@ final class Ui {
     }
 
     private static void tap(AccessibilityNodeInfo n, int ms) throws Exception {
-        Rect r = new Rect();
-        n.getBoundsInScreen(r);
+        Rect r = rect(n);
+        if (r.isEmpty()) throw new Server.Failure("rejected", "the element is off screen; scroll it into view first");
         int display = n.getWindow() != null ? n.getWindow().getDisplayId() : 0;
         Input.tap(new JSONObject().put("display", display).put("x", r.centerX()).put("y", r.centerY()).put("ms", ms));
     }
@@ -1232,8 +1242,8 @@ final class Ui {
     static JSONObject capture(JSONObject p) throws Exception {
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         Match m = ready(p, deadline);
-        Rect r = new Rect();
-        m.node.getBoundsInScreen(r);
+        Rect r = rect(m.node);
+        if (r.isEmpty()) throw new Server.Failure("not_found", "the element is off screen");
         int pad = Math.max(0, Math.min(p.optInt("pad", 0), 500));
         r.inset(-pad, -pad);
         int display = m.node.getWindow() != null ? m.node.getWindow().getDisplayId() : 0;
@@ -1298,12 +1308,15 @@ final class Ui {
         JSONObject sel = new JSONObject(p.toString()).put("visibleOnly", false);
         Pace pace = new Pace(p.optInt("display", -1));
         for (int i = 0; i <= max; i++) {
+            long start = SystemClock.uptimeMillis();
             List<Match> ms = search(sel, 1);
             if (!ms.isEmpty()) {
                 Match m = ms.get(0);
                 if (!m.node.isVisibleToUser()) m.node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
                 m.node.refresh();
-                if (m.node.isVisibleToUser()) return new JSONObject().put("match", describe(m.node, m.ref)).put("scrolls", i);
+                if (m.node.isVisibleToUser()) {
+                    return moving(new JSONObject().put("match", describe(m.node, m.ref)).put("scrolls", i), p.optInt("display", -1), start);
+                }
             }
             AccessibilityNodeInfo container = p.has("container") ? resolve(p.getString("container")).node : scrollable(p);
             if (container == null || !container.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) break;
@@ -1325,8 +1338,7 @@ final class Ui {
             while (!stack.isEmpty() && budget-- > 0) {
                 AccessibilityNodeInfo n = stack.remove(stack.size() - 1);
                 if (n.isScrollable() && n.isVisibleToUser()) {
-                    Rect r = new Rect();
-                    n.getBoundsInScreen(r);
+                    Rect r = rect(n);
                     if (r.width() * r.height() > area) {
                         area = r.width() * r.height();
                         best = n;

@@ -237,6 +237,7 @@ final class Input {
                 float k = (float) i / steps;
                 SystemClock.sleep(FRAME_MS);
                 step(s, MotionEvent.ACTION_MOVE, one(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k), false, settle, first);
+                if (x1 != x2 || y1 != y2) Ui.dragged(d);
             }
             step(s, MotionEvent.ACTION_UP, one(x2, y2), true, settle, first);
         });
@@ -290,6 +291,7 @@ final class Input {
                     throw new Server.Failure("bad_params", x.getMessage());
                 }
                 step(s, action, ps, !type.equals("move"), settle, first);
+                if (type.equals("move")) Ui.dragged(d);
             }
         }));
     }
