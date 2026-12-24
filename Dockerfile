@@ -530,7 +530,7 @@ RUN set -eux; \
     grep -q '^    mount debugfs debugfs /sys/kernel/debug mode=755$' /in/redroid.common.rc; \
     for f in init.rc redroid.common.rc; do \
       sed -E '/^\s*write \/proc\/sys\/(kernel|vm|fs|abi|debug|dev|user)\//d' "/in/$f" > "/out/$f"; \
-      ! grep -E 'write /proc/sys/' "/out/$f" | grep -v '/proc/sys/net/'; \
+      if grep -E 'write /proc/sys/' "/out/$f" | grep -v '/proc/sys/net/'; then exit 1; fi; \
     done; \
     sed -i '/^    mount debugfs debugfs \/sys\/kernel\/debug mode=755$/d' /out/redroid.common.rc; \
     printf '\non early-init && property:ro.boot.redroid_gpu_mode=host\n    mount debugfs debugfs /sys/kernel/debug mode=755\n\non early-init && property:ro.boot.redroid_gpu_mode=auto\n    mount debugfs debugfs /sys/kernel/debug mode=755\n' >> /out/redroid.common.rc; \

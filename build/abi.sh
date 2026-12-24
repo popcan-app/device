@@ -7,7 +7,7 @@
 set -eu
 arch=$1 translate=$2 ndkprop=$3 vendor=$4 odm=$5 system=$6
 for f in "$vendor" "$odm" "$system"; do
-  ! grep -E '^ro\.[a-z]+\.product\.cpu\.abilist32=.+' "$f"
+  if grep -E '^ro\.[a-z]+\.product\.cpu\.abilist32=.+' "$f"; then echo "abi.sh: $f names a 32-bit ABI" >&2; exit 1; fi
 done
 if [ "$arch" = arm64 ]; then
   grep -qx 'ro.vendor.product.cpu.abilist=arm64-v8a' "$vendor"
@@ -28,5 +28,5 @@ fi
 sed -i -e 's/^ro.dalvik.vm.native.bridge=libnb.so$/ro.dalvik.vm.native.bridge=0/' -e '/^ro.dalvik.vm.isa.arm64=/d' "$vendor"
 for f in "$vendor" "$odm" "$system"; do
   sed -i -E 's/^(ro\.[a-z]+\.product\.cpu\.abilist(64)?)=x86_64,arm64-v8a$/\1=x86_64/' "$f"
-  ! grep -q 'arm64-v8a' "$f"
+  if grep 'arm64-v8a' "$f"; then echo "abi.sh: $f still names arm64-v8a" >&2; exit 1; fi
 done
