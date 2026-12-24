@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -217,4 +218,53 @@ func FuzzHandle(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestReconcileRetriesFailedApply(t *testing.T) {
+	d, k := newDaemon(t)
+	k.fail = errors.New("busy")
+	call(t, d, `{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102}],"uids":{"10123":{"route":"pl"}}}}`)
+	k.socks = []sock{{uid: 10123, proto: tcp, local: netip.MustParseAddrPort("192.0.2.1:40000"), remote: netip.MustParseAddrPort("198.51.100.2:443")}}
+	d.reconcile()
+	if len(k.applied) != 2 || d.status().Applied || len(k.killed) != 0 {
+		t.Fatalf("%d applies, %+v, %d connections closed while the kernel refuses", len(k.applied), d.status(), len(k.killed))
+	}
+	k.fail = nil
+	d.reconcile()
+	if st := d.status(); len(k.applied) != 3 || !st.Applied || st.Error != "" || len(k.killed) != 1 {
+		t.Fatalf("%d applies, %+v, %d connections closed after the kernel took the rules", len(k.applied), st, len(k.killed))
+	}
+	d.reconcile()
+	if len(k.applied) != 3 {
+		t.Fatal("applied again without a failure")
+	}
+}
+
+func TestReconcileRetriesFailedLoad(t *testing.T) {
+	d, k := newDaemon(t)
+	if err := os.WriteFile(d.path, []byte(`{"routes":[{"id":"pl","tcp":7102}],"uids":{"10123":{"route":"pl"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k.fail = errors.New("busy")
+	d.load()
+	k.fail = nil
+	d.reconcile()
+	if len(k.applied) != 2 || !k.applied[1].routed() || !d.status().Applied {
+		t.Fatalf("%d applies, %+v", len(k.applied), d.status())
+	}
+}
+
+func TestReconcileReportsFailedRepair(t *testing.T) {
+	d, k := newDaemon(t)
+	call(t, d, `{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102}],"uids":{"10123":{"route":"pl"}}}}`)
+	k.broken, k.fail = true, errors.New("busy")
+	d.reconcile()
+	if d.status().Applied {
+		t.Fatal("missing rules are reported as applied")
+	}
+	k.fail = nil
+	d.reconcile()
+	if !d.status().Applied {
+		t.Fatalf("%+v", d.status())
+	}
 }

@@ -125,18 +125,26 @@ func (d *daemon) status() status {
 func (d *daemon) reconcile() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	retry := d.err != nil
 	if d.caps.Redirect && !d.caps.DNS && d.k.dnsReady() {
-		d.caps.DNS = true
+		d.caps.DNS, retry = true, true
 		d.logf("available: dns=true")
-		d.err = d.k.apply(compile(d.state, d.caps))
 	}
-	fixed, err := d.k.repair(compile(d.state, d.caps))
-	if err != nil {
+	rs := compile(d.state, d.caps)
+	fixed, err := retry, error(nil)
+	if retry {
+		err = d.k.apply(rs)
+	} else {
+		fixed, err = d.k.repair(rs)
+	}
+	switch {
+	case err == nil && fixed:
+		d.logf("reconcile: rules applied")
+	case err != nil && (d.err == nil || d.err.Error() != err.Error()):
 		d.logf("reconcile: %v", err)
-	} else if fixed {
-		d.logf("reconcile: restored rules")
 	}
-	if d.err == nil && err == nil {
+	d.err = err
+	if err == nil {
 		d.closeMoved()
 	}
 	d.syncGuard()
