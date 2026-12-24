@@ -234,10 +234,16 @@ func displaySize(t *testing.T, display int) (float64, float64) {
 
 func landed(t *testing.T, since int64, x, y int) {
 	t.Helper()
-	down := probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, "PROBE touch ACTION_DOWN display=0 ") }, 10*time.Second)
+	landedOn(t, 0, "ACTION_DOWN", since, x, y)
+}
+
+func landedOn(t *testing.T, display int, action string, since int64, x, y int) {
+	t.Helper()
+	prefix := fmt.Sprintf("PROBE touch %s display=%d ", action, display)
+	down := probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix) }, 10*time.Second)
 	var gx, gy int
 	if _, err := fmt.Sscanf(down[strings.Index(down, " x="):], " x=%d y=%d", &gx, &gy); err != nil || gx < x-80 || gx > x+80 || gy < y-80 || gy > y+80 {
-		t.Fatalf("the app got %q, want its down at %d,%d", down, x, y)
+		t.Fatalf("the app got %q, want it at %d,%d", down, x, y)
 	}
 }
 

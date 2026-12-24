@@ -772,8 +772,8 @@ the system app; after a restart of it (or of the device) they are gone and
 `display.list` shows only Android's. Each display created gets a new name
 (`popcan-<n>`, counting from 1 since the system app started), so a name is
 never reused for another display while the system app runs.
-`display.screenshot` reads frames the system app receives itself for Popcan
-displays; display 0 is captured through the UI tree's `UiAutomation` client
+`display.screenshot` has the window manager capture a Popcan display when
+asked, at its full size; display 0 is captured through the UI tree's `UiAutomation` client
 (`takeScreenshot()`), which connects it as any `ui.*` call does (see
 [UI tree](#ui-tree)), so for the next 15 seconds Android reports an
 accessibility client to apps that ask. Prefer JPEG with `maxSide` for
@@ -785,9 +785,19 @@ connection whose replies come in order.
 Coordinates are pixels of the display. Each display has its own input
 queue: gestures on one display run in order, gestures on different displays
 run at the same time. Replies on one connection come in request order, so a
-client that drives several displays in parallel sends `wait:false` (the
-reply `{queued:true}` comes at once and errors are not reported) or uses
+client that drives several displays in parallel sends `wait:false` or uses
 one connection per display. A gesture longer than 60 s is cut there.
+
+With `wait:false` the reply to `input.tap`, `input.swipe` and to an
+`input.touch` that opens with a `down` comes as soon as the first touch
+reached a window, normally within milliseconds and before the gesture is
+done: `{queued:true}`, or `rejected` when nothing took it. When that is not
+known after 1 s, because an earlier gesture of the display still runs or
+the first touch has a longer `delayMs`, the reply is `{queued:true}` too.
+What happens to a gesture after its first touch is not reported, and
+`input.key` and a touch that goes on from an earlier call answer at once.
+An image from before DECISIONS 119 answered every `wait:false` call at once
+and reported nothing.
 
 A gesture briefly speeds the compositor up (20 frames a second for 0.4 s)
 so that its result is drawn and a screenshot taken next shows it.
@@ -798,7 +808,7 @@ or `rejected` when nothing on the display took one, such as a tap on an
 empty display or where no window is, or a key on a display without a
 focused window, or when Android couldn't dispatch it in time. A rejected or broken-off gesture is cancelled for whatever
 window got its first events, so the display's next gesture starts clean;
-the same happens with `wait:false`, whose errors are not reported. A tap
+the same happens with `wait:false`. A tap
 sent right after `display.launch` may come before the app's window is
 there and be `rejected`; wait for the app (`ui.wait`, or a screenshot) or
 retry.

@@ -6,9 +6,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.UserHandle;
 import android.util.DisplayMetrics;
 import android.view.Display;
@@ -32,14 +37,36 @@ final class Displays {
 
     private static final class Owned {
         final VirtualDisplay display;
+        final ImageReader sink;
 
-        Owned(VirtualDisplay display) {
+        Owned(VirtualDisplay display, ImageReader sink) {
             this.display = display;
+            this.sink = sink;
         }
     }
 
     private static final Map<Integer, Owned> owned = new ConcurrentHashMap<>();
     private static final AtomicInteger names = new AtomicInteger();
+    private static Handler sinks;
+
+    // SurfaceFlinger gives no touches to the windows of a display without a surface, and its
+    // size there is the surface's, not the display's: one pixel is all it renders.
+    private static synchronized ImageReader sink() {
+        if (sinks == null) {
+            HandlerThread t = new HandlerThread("popcan-display-sink");
+            t.start();
+            sinks = new Handler(t.getLooper());
+        }
+        ImageReader r = ImageReader.newInstance(1, 1, PixelFormat.RGBA_8888, 2);
+        r.setOnImageAvailableListener(Displays::discard, sinks);
+        return r;
+    }
+
+    private static void discard(ImageReader r) {
+        try (Image i = r.acquireLatestImage()) {
+        } catch (IllegalStateException ignored) {
+        }
+    }
 
     static JSONObject create(Context c, JSONObject p) throws Exception {
         int w = p.optInt("width", 1080), h = p.optInt("height", 2400), dpi = p.optInt("dpi", 420);
@@ -50,10 +77,14 @@ final class Displays {
         String name = p.has("name") ? Limits.text(p, "name") : "popcan-" + names.incrementAndGet();
         int flags = FLAG_PUBLIC | FLAG_OWN_CONTENT_ONLY | FLAG_SUPPORTS_TOUCH | FLAG_DESTROY_CONTENT_ON_REMOVAL | FLAG_TRUSTED | FLAG_OWN_FOCUS;
         if (p.optBoolean("decorations")) flags |= FLAG_SYSTEM_DECORATIONS;
-        VirtualDisplay vd = c.getSystemService(DisplayManager.class).createVirtualDisplay(name, w, h, dpi, null, flags);
-        if (vd == null) throw new Server.Failure("rejected", "the display was not created");
+        ImageReader sink = sink();
+        VirtualDisplay vd = c.getSystemService(DisplayManager.class).createVirtualDisplay(name, w, h, dpi, sink.getSurface(), flags);
+        if (vd == null) {
+            sink.close();
+            throw new Server.Failure("rejected", "the display was not created");
+        }
         int id = vd.getDisplay().getDisplayId();
-        owned.put(id, new Owned(vd));
+        owned.put(id, new Owned(vd, sink));
         return describe(vd.getDisplay());
     }
 
@@ -64,6 +95,7 @@ final class Displays {
         Owned o = owned.remove(id);
         if (o == null) throw new Server.Failure("not_found", "no Popcan display " + id);
         o.display.release();
+        o.sink.close();
         Input.forget(id);
         return new JSONObject();
     }

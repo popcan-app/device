@@ -97,13 +97,25 @@ final class Input {
     }
 
     private static JSONObject schedule(JSONObject p, int display, Gesture g) throws Exception {
+        return schedule(p, display, null, g);
+    }
+
+    private static JSONObject schedule(JSONObject p, int display, FirstTouch first, Gesture g) throws Exception {
         Hwc.boost();
         ExecutorService w = workers.computeIfAbsent(display, d -> Executors.newSingleThreadExecutor());
         Future<?> f = w.submit(() -> {
-            g.run();
+            try {
+                g.run();
+            } catch (Exception e) {
+                if (first != null) first.failed(e);
+                throw e;
+            }
             return null;
         });
-        if (!p.optBoolean("wait", true)) return new JSONObject().put("queued", true);
+        if (!p.optBoolean("wait", true)) {
+            if (first != null) first.await(FirstTouch.WAIT_MS);
+            return new JSONObject().put("queued", true);
+        }
         try {
             f.get(MAX_GESTURE_MS, TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.ExecutionException e) {
@@ -155,9 +167,10 @@ final class Input {
         }
     }
 
-    private static void step(Pointers.Stroke s, int action, Pointers.P[] ps, boolean wait, boolean settle) throws Exception {
+    private static void step(Pointers.Stroke s, int action, Pointers.P[] ps, boolean wait, boolean settle, FirstTouch first) throws Exception {
         if (!settle || !Pointers.starts(action)) {
             if (!s.follow(CLOCK, action, ps, wait)) throw rejected();
+            first.landed();
             return;
         }
         Cover c = new Cover(ps);
@@ -216,16 +229,16 @@ final class Input {
         return new Pointers.P[] {new Pointers.P(0, x, y)};
     }
 
-    private static void line(int d, float x1, float y1, float x2, float y2, long ms, boolean settle) throws Exception {
+    private static void line(int d, float x1, float y1, float x2, float y2, long ms, boolean settle, FirstTouch first) throws Exception {
         gesture(d, settle, s -> {
-            step(s, MotionEvent.ACTION_DOWN, one(x1, y1), true, settle);
+            step(s, MotionEvent.ACTION_DOWN, one(x1, y1), true, settle, first);
             long steps = Math.max(1, ms / FRAME_MS);
             for (long i = 1; i <= steps; i++) {
                 float k = (float) i / steps;
                 SystemClock.sleep(FRAME_MS);
-                step(s, MotionEvent.ACTION_MOVE, one(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k), false, settle);
+                step(s, MotionEvent.ACTION_MOVE, one(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k), false, settle, first);
             }
-            step(s, MotionEvent.ACTION_UP, one(x2, y2), true, settle);
+            step(s, MotionEvent.ACTION_UP, one(x2, y2), true, settle, first);
         });
     }
 
@@ -233,7 +246,8 @@ final class Input {
         float x = (float) p.getDouble("x"), y = (float) p.getDouble("y");
         long ms = Math.max(0, Math.min(MAX_GESTURE_MS, p.optLong("ms", 50)));
         int d = display(p);
-        return schedule(p, d, () -> line(d, x, y, x, y, ms, settles(p)));
+        FirstTouch first = new FirstTouch();
+        return schedule(p, d, first, () -> line(d, x, y, x, y, ms, settles(p), first));
     }
 
     static JSONObject swipe(JSONObject p) throws Exception {
@@ -241,14 +255,18 @@ final class Input {
         float x2 = (float) p.getDouble("x2"), y2 = (float) p.getDouble("y2");
         long ms = Math.max(1, Math.min(MAX_GESTURE_MS, p.optLong("ms", 300)));
         int d = display(p);
-        return schedule(p, d, () -> line(d, x1, y1, x2, y2, ms, settles(p)));
+        FirstTouch first = new FirstTouch();
+        return schedule(p, d, first, () -> line(d, x1, y1, x2, y2, ms, settles(p), first));
     }
 
     static JSONObject touch(JSONObject p) throws Exception {
         JSONArray events = Limits.items(p, "events");
         int d = display(p);
         boolean settle = settles(p);
-        return schedule(p, d, () -> gesture(d, settle, s -> {
+        FirstTouch first = new FirstTouch();
+        JSONObject opening = events.optJSONObject(0);
+        boolean starts = opening != null && "down".equals(opening.optString("type"));
+        return schedule(p, d, starts ? first : null, () -> gesture(d, settle, s -> {
             for (int i = 0; i < events.length(); i++) {
                 JSONObject e = events.getJSONObject(i);
                 long delay = Math.max(0, Math.min(MAX_GESTURE_MS, e.optLong("delayMs", 0)));
@@ -271,7 +289,7 @@ final class Input {
                 } catch (IllegalArgumentException x) {
                     throw new Server.Failure("bad_params", x.getMessage());
                 }
-                step(s, action, ps, !type.equals("move"), settle);
+                step(s, action, ps, !type.equals("move"), settle, first);
             }
         }));
     }

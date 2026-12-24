@@ -830,3 +830,15 @@ A review of 117 found three gaps in `packages.dexopt`.
 - **What the suite proves.** `TestDexopt` cancelled a second job, which had next to nothing left to do, and never checked how it ended: it was `cancelled` 7 ms after its start in the run 117 quotes, and ended by itself in the run on `main`. The figures in 117 are from the earlier run, on a branch. The test now cancels the first job once dex2oat works, requires `cancelled`, and runs a second one to its end. `TestKeyframeOnAStillScreen` allows 2 s instead of 5.
 
 The helper's restart is covered by unit tests only, not on a booted image.
+
+## 119. Extra displays draw into one pixel, and a refused touch is always reported (2026-12-24, amends 85)
+
+Taps and swipes on a display made by `display.create` never reached a window: `rejected` with `wait`, and with `wait:false` a success although the touch was lost. Display 0 worked.
+
+**The cause** is 85's null surface. SurfaceFlinger makes no display for a virtual display without a surface, so the input dispatcher knows no such display and marks every window there `NOT_TOUCHABLE`. On one display with one window, on the published image: without a surface `inputConfig=NOT_TOUCHABLE` and "No DisplayInfo found!", with a surface neither, and both again once the surface was taken away.
+
+- **A 1 × 1 surface.** `Displays` gives each display the surface of an `ImageReader` of one pixel and drops its frames. The composition has the surface's size, while the windows, their coordinates, streams (which mirror the display into the encoder's own surface) and screenshots keep the display's. An animated page on a 1080 × 1920 display, with the compositor awake for a stream elsewhere, cost SurfaceFlinger 1 % of a core without a surface, 3 % with one pixel and 31 % with a surface of full size; without any stream all three were below 1 %.
+- **Not chosen.** Attaching a surface only while a gesture runs makes the first touch wait for a composition, and the display's windows change under every other gesture. A full-size surface is what 85 removed.
+- **`wait:false` reports a refusal.** The reply to a tap, a swipe and a touch that opens with a `down` waits until the first touch reached a window or was refused, for 1 s at most (`FirstTouch`, host test `FirstTouchTest`). It still doesn't wait for the gesture's end. Keys and continued touches answer at once as before.
+
+**Verified** (amd64, a server with 2 vCPU). `TestInputOnAnExtraDisplay`: taps, swipes and touches with and without `wait`, and typed text, reach the probe with no stream open, with one and after it closed; on an empty display each is `rejected`. It fails on the published image. arm64 and the memory of a 2 GiB host were not measured.
