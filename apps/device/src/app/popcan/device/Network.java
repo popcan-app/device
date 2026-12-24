@@ -539,6 +539,17 @@ final class Network {
         }
     }
 
+    private static void helperChanged() {
+        synchronized (Network.class) {
+            try {
+                helper = request("state", new JSONObject());
+                Server.emit("net.changed", stateLocked());
+            } catch (Server.Failure | JSONException e) {
+                Log.d(App.TAG, "net state: " + e.getMessage());
+            }
+        }
+    }
+
     private static void privateDns(boolean steering) {
         ContentResolver cr = app.getContentResolver();
         try {
@@ -583,6 +594,7 @@ final class Network {
                 while ((line = in.readLine()) != null) {
                     try {
                         JSONObject rep = new JSONObject(line);
+                        if (rep.optString("event").equals("state")) work.post(Network::helperChanged);
                         CompletableFuture<JSONObject> f = pending.get(rep.optInt("id", -1));
                         if (f != null) f.complete(rep);
                     } catch (JSONException e) {

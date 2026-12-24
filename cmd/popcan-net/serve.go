@@ -33,6 +33,7 @@ type daemon struct {
 	err     error
 	logf    func(format string, a ...any)
 	g       *guardian
+	clients map[chan struct{}]bool
 }
 
 type request struct {
@@ -125,6 +126,7 @@ func (d *daemon) status() status {
 func (d *daemon) reconcile() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	defer d.tell(d.status())
 	retry := d.err != nil
 	if d.caps.Redirect && !d.caps.DNS && d.k.dnsReady() {
 		d.caps.DNS, retry = true, true
@@ -148,6 +150,34 @@ func (d *daemon) reconcile() {
 		d.closeMoved()
 	}
 	d.syncGuard()
+}
+
+func (d *daemon) tell(old status) {
+	if st := d.status(); st.Applied == old.Applied && st.Error == old.Error && st.Available == old.Available {
+		return
+	}
+	for c := range d.clients {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (d *daemon) listen() (changed chan struct{}, stop func()) {
+	changed = make(chan struct{}, 1)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.clients == nil {
+		d.clients = map[chan struct{}]bool{}
+	}
+	d.clients[changed] = true
+	return changed, func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		delete(d.clients, changed)
+		close(changed)
+	}
 }
 
 func (d *daemon) closeMoved() {
@@ -253,13 +283,27 @@ func (d *daemon) handle(line []byte) []byte {
 }
 
 func (d *daemon) serve(rw io.ReadWriter) {
+	var mu sync.Mutex
+	write := func(line []byte) error {
+		mu.Lock()
+		defer mu.Unlock()
+		_, err := rw.Write(line)
+		return err
+	}
+	changed, stop := d.listen()
+	defer stop()
+	go func() {
+		for range changed {
+			_ = write([]byte(`{"event":"state"}` + "\n"))
+		}
+	}()
 	sc := bufio.NewScanner(rw)
 	sc.Buffer(make([]byte, 64*1024), maxLine)
 	for sc.Scan() {
 		if len(sc.Bytes()) == 0 {
 			continue
 		}
-		if _, err := rw.Write(d.handle(sc.Bytes())); err != nil {
+		if err := write(d.handle(sc.Bytes())); err != nil {
 			return
 		}
 	}
