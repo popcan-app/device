@@ -1355,7 +1355,12 @@ the display when it is idle and a web page runs anywhere, which takes
 0.7 s, and then read every position anew. A call right after a swipe, while
 the page still moves, gives the positions of that moment: wait for the page
 to stop before you tap a point of your own, or use `ui.act`, which waits
-until the element stands still.
+until the element stands still. An element of an app named by its `nodeId` is
+used at once: only a page can be behind its tree.
+
+The stream of `ui.subscribe` waits for nobody: a web view that has no page yet
+is sent empty, and looked at again every 0.3 s for 1.5 s (5 s for the first
+page). One that stays empty is left alone for 10 s.
 
 `Node`:
 

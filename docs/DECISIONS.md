@@ -879,3 +879,15 @@ More than 3 s after a swipe in Chromium the tree still had the links where they 
 The price is 0.7 s for a read while the display is idle and a web renderer runs. The other way was to mark such an answer as stale; every caller would then have had to wait and ask again by itself.
 
 Images now carry `org.opencontainers.image.revision` and `.source`, checked before the boot in CI. Only the version in `hello` told the commit until now.
+
+## 123. Reads wait only for the page they are about (2026-12-24, amends 122)
+
+A review of 122 found waits that helped nobody.
+
+- **A view of an app named by its `nodeId` is used at once.** 122 made every `ui.act` wait until nothing scrolled, on any display: a press in an app took 1.5 s while a page moved on another one. Only a page can be behind its tree, so an element is looked up first, and the wait and the fresh read come only when it belongs to a page or is not found. A `ref` is a place and not an identity, so it still gets a fresh read.
+- **Scrolling counts per display.** A call that names no display, or a `ref`, still waits for all of them.
+- **The stream never sleeps.** Since 122 a web view that stayed empty, as an ad slot may, held up the snapshots and deltas of every subscribed display for 1.5 s, and the first page of all for 5 s, which is older. The stream now sends what is there and looks again every 0.3 s for the same time (`EmptyPage`, host test `EmptyPageTest`).
+
+The review also expected 0.7 s for such a press on an idle display. That was not so: `ui.act` ends the idle state itself before it checks for it, and took 1 to 12 ms.
+
+The suite presses by `nodeId` on one display while a page scrolls on another (1.53 s before, at best), asks for the first snapshot beside an empty web view (2.05 s before), and taps a link that moved while nobody looked, by selector and by `nodeId`. The last one passed before too; it guards the shorter way.

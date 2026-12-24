@@ -34,7 +34,6 @@ import org.json.JSONObject;
 
 final class Ui {
     private static final long IDLE_MS = 15000;
-    private static final long EMPTY_MS = 10000;
     private static final long STILL_MS = 300;
     private static final long SETTLE_MS = 1500;
     private static final int MAX_NODES = 5000;
@@ -52,7 +51,7 @@ final class Ui {
     private static final java.util.Map<Integer, Runnable> changeTimers = new java.util.HashMap<>();
     private static volatile boolean web;
     private static volatile long emptyUntil;
-    private static volatile long scrolledAt;
+    private static final java.util.Map<Integer, Long> scrolledAt = new java.util.concurrent.ConcurrentHashMap<>();
 
     private Ui() {}
 
@@ -90,22 +89,30 @@ final class Ui {
         }
     }
 
-    static void sawNode(AccessibilityNodeInfo n) {
-        if (n.getChildCount() != 0) return;
+    static boolean emptyWeb(AccessibilityNodeInfo n) {
+        if (n.getChildCount() != 0) return false;
         CharSequence c = n.getClassName();
         CharSequence d = n.getContentDescription();
-        if ((c != null && "android.webkit.WebView".contentEquals(c)) || (d != null && "Web View".contentEquals(d))) {
-            boolean first = !web && Reach.bridge() == null;
-            if (!first && SystemClock.uptimeMillis() < emptyUntil) return;
-            if (first) setWeb(true);
-            long until = SystemClock.uptimeMillis() + (first ? 5000 : 1500);
-            do {
-                Hwc.boost();
-                SystemClock.sleep(200);
-                clearCache();
-            } while (SystemClock.uptimeMillis() < until && (!n.refresh() || n.getChildCount() == 0));
-            emptyUntil = n.getChildCount() == 0 ? SystemClock.uptimeMillis() + EMPTY_MS : 0;
-        }
+        return (c != null && "android.webkit.WebView".contentEquals(c)) || (d != null && "Web View".contentEquals(d));
+    }
+
+    static boolean firstWeb() {
+        if (web || Reach.bridge() != null) return false;
+        setWeb(true);
+        return true;
+    }
+
+    private static void sawNode(AccessibilityNodeInfo n) {
+        if (!emptyWeb(n)) return;
+        boolean first = firstWeb();
+        if (!first && SystemClock.uptimeMillis() < emptyUntil) return;
+        long until = SystemClock.uptimeMillis() + (first ? EmptyPage.FIRST_MS : EmptyPage.WAIT_MS);
+        do {
+            Hwc.boost();
+            SystemClock.sleep(200);
+            clearCache();
+        } while (SystemClock.uptimeMillis() < until && (!n.refresh() || n.getChildCount() == 0));
+        emptyUntil = n.getChildCount() == 0 ? SystemClock.uptimeMillis() + EmptyPage.QUIET_MS : 0;
     }
 
     private static synchronized UiAutomation ui() throws Exception {
@@ -135,13 +142,24 @@ final class Ui {
 
     // A page nobody watches is not laid out again after a scroll, and Chromium does not report every move, so positions
     // are asked for anew once the page has caught up and stands still (DECISIONS 122).
-    private static void fresh() throws Exception {
+    private static void fresh(int display) throws Exception {
         if (!Screenshots.rendersWeb()) return;
         if (Reach.bridge() == null) ui();
         if (Hwc.idle()) Hwc.wake();
-        long until = SystemClock.uptimeMillis() + SETTLE_MS;
-        for (long now; (now = SystemClock.uptimeMillis()) < until && now - scrolledAt < STILL_MS; SystemClock.sleep(50)) Hwc.boost();
+        still(display);
         clearCache();
+    }
+
+    private static void still(int display) {
+        long until = SystemClock.uptimeMillis() + SETTLE_MS;
+        for (long now; (now = SystemClock.uptimeMillis()) < until && now - scrolledAt(display) < STILL_MS; SystemClock.sleep(50)) Hwc.boost();
+    }
+
+    private static long scrolledAt(int display) {
+        if (display >= 0) return scrolledAt.getOrDefault(display, -STILL_MS);
+        long last = -STILL_MS;
+        for (long at : scrolledAt.values()) last = Math.max(last, at);
+        return last;
     }
 
     private static final class Pace {
@@ -149,8 +167,8 @@ final class Ui {
         private final boolean web = Screenshots.rendersWeb();
         private long cleared;
 
-        Pace() throws Exception {
-            fresh();
+        Pace(int display) throws Exception {
+            fresh(display);
             cleared = SystemClock.uptimeMillis();
         }
 
@@ -163,7 +181,7 @@ final class Ui {
         }
     }
 
-    private static synchronized void clearCache() {
+    static synchronized void clearCache() {
         ReachService r = Reach.bridge();
         if (r != null) r.clearCache();
         if (automation == null) return;
@@ -244,9 +262,15 @@ final class Ui {
 
     static void onEvent(AccessibilityEvent e, boolean reach) {
         if (handler == null || reach == (Reach.bridge() == null)) return;
-        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) scrolledAt = SystemClock.uptimeMillis();
+        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) scrolled(e.getDisplayId());
         AccessibilityEvent copy = new AccessibilityEvent(e);
         handler.post(() -> handle(copy));
+    }
+
+    private static void scrolled(int display) {
+        long now = SystemClock.uptimeMillis();
+        scrolledAt.values().removeIf(at -> now - at > STILL_MS);
+        scrolledAt.put(display, now);
     }
 
     private static void handle(AccessibilityEvent e) {
@@ -314,7 +338,7 @@ final class Ui {
 
     static JSONObject tree(JSONObject p) throws Exception {
         boolean before = web;
-        fresh();
+        fresh(p.optInt("display", -1));
         JSONObject r = treeOnce(p);
         return web && !before ? treeOnce(p) : r;
     }
@@ -340,6 +364,7 @@ final class Ui {
     static final class Walk {
         final int windowId, display;
         final java.util.Set<String> seen = new java.util.HashSet<>();
+        boolean empty;
 
         Walk(int windowId, int display) {
             this.windowId = windowId;
@@ -946,7 +971,7 @@ final class Ui {
         if (!selector(p)) throw new Server.Failure("bad_params", "give at least one of role, name, text, desc, id, class, package, inside, has, near, above, below, leftOf, rightOf");
         int limit = Math.min(p.optInt("limit", 20), MAX_MATCHES);
         boolean before = web;
-        fresh();
+        fresh(p.optInt("display", -1));
         List<Match> ms = search(p, limit);
         if (web && !before) ms = search(p, limit);
         JSONArray a = new JSONArray();
@@ -954,11 +979,37 @@ final class Ui {
         return new JSONObject().put("matches", a);
     }
 
+    // Only a page can be behind its tree, so a view of an app is used as it is found.
     private static Match resolveId(String id) throws Exception {
         int window = UiIds.window(id);
         if (window < 0) throw new Server.Failure("bad_params", "nodeId: as ui.tree, ui.find or ui.subscribe gave it");
         AccessibilityNodeInfo cached = UiStream.lookup(id);
-        if (cached != null && cached.refresh()) return new Match(cached, null);
+        if (cached != null && cached.refresh()) {
+            if (inPage(cached)) {
+                still(displayOf(cached));
+                cached.refresh();
+            }
+            return new Match(cached, null);
+        }
+        Match m = walkTo(id, window);
+        if (m != null && m.node.refresh() && !inPage(m.node)) return m;
+        fresh(m == null ? -1 : displayOf(m.node));
+        m = walkTo(id, window);
+        if (m == null) throw new Server.Failure("not_found", "the element " + id + " is gone");
+        return m;
+    }
+
+    private static boolean inPage(AccessibilityNodeInfo n) {
+        Bundle x = n.getExtras();
+        return x != null && x.getString("AccessibilityNodeInfo.chromeRole") != null;
+    }
+
+    private static int displayOf(AccessibilityNodeInfo n) {
+        AccessibilityWindowInfo w = n.getWindow();
+        return w == null ? -1 : w.getDisplayId();
+    }
+
+    private static Match walkTo(String id, int window) throws Exception {
         for (AccessibilityWindowInfo w : windows(new JSONObject())) {
             if (w.getId() != window) continue;
             AccessibilityNodeInfo root = w.getRoot();
@@ -986,12 +1037,12 @@ final class Ui {
                 }
             }
         }
-        throw new Server.Failure("not_found", "the element " + id + " is gone");
+        return null;
     }
 
     private static Match ready(JSONObject p, long deadline) throws Exception {
-        Pace pace = new Pace();
         if (p.has("nodeId")) return resolveId(p.getString("nodeId"));
+        Pace pace = new Pace(p.has("ref") ? -1 : p.optInt("display", -1));
         if (p.has("ref")) return resolve(p.getString("ref"));
         if (!selector(p)) throw new Server.Failure("bad_params", "give nodeId, ref or a selector");
         int index = p.optInt("index", 0);
@@ -1017,7 +1068,7 @@ final class Ui {
         if (!selector(p)) throw new Server.Failure("bad_params", "give a selector");
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         boolean gone = p.optBoolean("gone", false);
-        Pace pace = new Pace();
+        Pace pace = new Pace(p.optInt("display", -1));
         for (;;) {
             List<Match> ms = search(p, 1);
             if (gone && ms.isEmpty()) return new JSONObject();
@@ -1245,7 +1296,7 @@ final class Ui {
         if (!selector(p)) throw new Server.Failure("bad_params", "give a selector");
         int max = Math.min(p.optInt("maxScrolls", 20), 100);
         JSONObject sel = new JSONObject(p.toString()).put("visibleOnly", false);
-        Pace pace = new Pace();
+        Pace pace = new Pace(p.optInt("display", -1));
         for (int i = 0; i <= max; i++) {
             List<Match> ms = search(sel, 1);
             if (!ms.isEmpty()) {

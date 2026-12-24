@@ -36,6 +36,8 @@ final class UiStream {
         Map<String, AccessibilityNodeInfo> nodes = new HashMap<>();
         final Map<String, JSONObject> scrolled = new LinkedHashMap<>();
         final Map<String, String> live = new HashMap<>();
+        final EmptyPage page = new EmptyPage();
+        boolean anew;
 
         Sub(int display, int throttle) {
             this.display = display;
@@ -324,6 +326,9 @@ final class UiStream {
         Map<String, AccessibilityNodeInfo> live = new HashMap<>();
         JSONArray windows = new JSONArray();
         int[] budget = {MAX_NODES};
+        boolean empty = false;
+        if (s.anew) Ui.clearCache();
+        s.anew = false;
         try {
             for (AccessibilityWindowInfo w : Ui.windowsOn(s.display)) {
                 windows.put(Ui.window(w));
@@ -331,10 +336,12 @@ final class UiStream {
                 if (root == null) continue;
                 Ui.Walk k = new Ui.Walk(w.getId(), s.display);
                 walk(root, k.id(root, null, 0), null, k, budget, nodes, live);
+                empty |= k.empty;
             }
         } catch (Exception e) {
             return;
         }
+        lookAgain(s, empty);
         Map<String, String> now = new LinkedHashMap<>();
         for (Map.Entry<String, JSONObject> e : nodes.entrySet()) now.put(e.getKey(), e.getValue().toString());
         String ws = windows.toString();
@@ -375,10 +382,20 @@ final class UiStream {
         if (name != null) Server.emit(name, out);
     }
 
+    private static void lookAgain(Sub s, boolean empty) {
+        long wait = s.page.next(empty, empty && Ui.firstWeb(), SystemClock.uptimeMillis());
+        if (wait < 0) return;
+        Hwc.boost();
+        s.anew = true;
+        synchronized (UiStream.class) {
+            if (subs.get(s.display) == s) schedule(s, wait);
+        }
+    }
+
     private static void walk(AccessibilityNodeInfo n, String id, String parent, Ui.Walk k, int[] budget, Map<String, JSONObject> out,
             Map<String, AccessibilityNodeInfo> live) throws Exception {
         if (budget[0]-- <= 0) return;
-        Ui.sawNode(n);
+        k.empty |= Ui.emptyWeb(n);
         List<AccessibilityNodeInfo> cs = new ArrayList<>();
         List<String> ids = k.kids(n, id, cs, null);
         JSONObject o = Ui.describe(n, null, id, k.display).put("windowId", k.windowId);
