@@ -102,7 +102,7 @@ func lookupUID(a *asm, uidMap int) {
 	a.jump(jneImm(0, 0, 0), "found")
 }
 
-func uidProgram(uidMap, tagMap int, rest, isolated, others bool) []insn {
+func uidProgram(uidMap, tagMap int, p Prog) []insn {
 	var a asm
 	a.add(movReg(6, 1), bpfHelper(bpfFuncSocketUID), movReg(7, 0), stxW(10, 0, -4))
 	lookupUID(&a, uidMap)
@@ -118,19 +118,21 @@ func uidProgram(uidMap, tagMap int, rest, isolated, others bool) []insn {
 	}
 	a.label("app")
 	a.jump(jltImm(7, firstAppUID, 0), "miss")
-	if rest {
+	if p.Rest {
 		a.jump(jleImm(7, lastAppUID, 0), "match")
 	}
-	if isolated {
+	if p.Isolated {
 		a.jump(jltImm(7, firstIsolatedUID, 0), "miss")
 		a.jump(jleImm(7, lastIsolatedUID, 0), "match")
 	}
-	if others {
+	if p.Others {
 		a.jump(jgeImm(7, guardedUsers*perUserRange, 0), "match")
 		a.jump(jltImm(7, perUserRange, 0), "miss")
 		a.add(movReg32(8, 7), modImm(8, perUserRange))
-		a.jump(jltImm(8, firstAppUID, 0), "miss")
-		a.jump(jleImm(8, lastAppUID, 0), "match")
+		if p.Unlisted {
+			a.jump(jltImm(8, firstAppUID, 0), "miss")
+			a.jump(jleImm(8, lastAppUID, 0), "match")
+		}
 		a.jump(jltImm(8, firstIsolatedUID, 0), "miss")
 		a.jump(jleImm(8, lastIsolatedUID, 0), "match")
 	}
@@ -245,7 +247,7 @@ func loadUIDProgram(p Prog) (int, error) {
 			defer unix.Close(tags)
 		}
 	}
-	return loadProgram(uidProgram(m, tags, p.Rest, p.Isolated, p.Others), unix.BPF_PROG_TYPE_SOCKET_FILTER, 0)
+	return loadProgram(uidProgram(m, tags, p), unix.BPF_PROG_TYPE_SOCKET_FILTER, 0)
 }
 
 func xtBPFInfo(fd int) []byte {

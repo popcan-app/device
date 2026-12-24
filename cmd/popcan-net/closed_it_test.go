@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -111,20 +112,22 @@ func closedClient(mode, addr string) {
 				fmt.Printf("ip %v: %v %s\n", args, err, out)
 			}
 		}
-		pc, err := net.ListenPacket("udp", ":7000")
-		if err != nil {
-			say(err)
-			return
-		}
-		go func() {
-			b := make([]byte, 64)
-			for {
-				n, from, err := pc.ReadFrom(b)
-				if err == nil {
-					_, _ = pc.WriteTo(b[:n], from)
-				}
+		for _, port := range []string{":7000", ":53"} {
+			pc, err := net.ListenPacket("udp", port)
+			if err != nil {
+				say(err)
+				return
 			}
-		}()
+			go func() {
+				b := make([]byte, 64)
+				for {
+					n, from, err := pc.ReadFrom(b)
+					if err == nil {
+						_, _ = pc.WriteTo(b[:n], from)
+					}
+				}
+			}()
+		}
 		l, err := net.Listen("tcp", ":7000")
 		if err != nil {
 			say(err)
@@ -418,14 +421,20 @@ func TestKernelOtherUsers(t *testing.T) {
 			}
 		}
 	}
-	others := []uint32{1010123, 1020123, 1099001, 25610123, 99910123, 100000123}
+	apps, strangers := []uint32{1010123, 1020123, 25610123, 99910123}, []uint32{1099001, 99999001, 100000123}
 	apply(`"uids":{"10123":{"mitm":true}}`)
-	for _, uid := range others {
+	for _, uid := range slices.Concat(apps, strangers) {
 		reach(uid, true)
 	}
-	for _, state := range []string{`"uids":{"10123":{"route":"pl"}}`, `"default":{"reject":true},"uids":{"10026":{}}`} {
-		apply(state)
-		for _, uid := range others {
+	for _, tt := range []struct {
+		state string
+		apps  bool
+	}{{`"uids":{"10123":{"route":"pl"}}`, true}, {`"default":{"reject":true},"uids":{"10026":{}}`, false}} {
+		apply(tt.state)
+		for _, uid := range apps {
+			reach(uid, tt.apps)
+		}
+		for _, uid := range strangers {
 			reach(uid, false)
 		}
 		for _, uid := range []uint32{0, 1000, 10026, 65532, 101000, 1001000} {

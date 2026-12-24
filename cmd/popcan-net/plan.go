@@ -121,7 +121,9 @@ type DNSRules struct {
 }
 
 // Prog matches the owners in UIDs; with Rest also every app uid in neither
-// UIDs nor Except, with Isolated the isolated processes' uids.
+// UIDs nor Except, with Isolated the isolated processes' uids. Others are the
+// isolated processes of users 1 and up and every uid of users nobody guards;
+// with Unlisted also the app uids of users 1 and up in neither UIDs nor Except.
 type Prog struct {
 	Name     string
 	UIDs     []uint32
@@ -129,6 +131,7 @@ type Prog struct {
 	Rest     bool
 	Isolated bool
 	Others   bool
+	Unlisted bool
 	Tagged   bool
 }
 
@@ -253,10 +256,14 @@ func compile(s State, caps Caps) Ruleset {
 		return rs
 	}
 	routed := len(routeUIDs) > 0 || def.Route != direct
-	listed := func(not string) []uint32 {
+	others := Prog{Name: progOthers, Others: true}
+	if s.Default != nil {
+		others.Unlisted, others.Except = true, s.sortedUIDs()
+	}
+	listedOff := func(route string) []uint32 {
 		var out []uint32
 		for _, uid := range s.sortedUIDs() {
-			if not == "" || s.UIDs[uid].Route != not {
+			if s.UIDs[uid].Route != route {
 				out = append(out, uid)
 			}
 		}
@@ -273,7 +280,7 @@ func compile(s State, caps Caps) Ruleset {
 		name := routeProg(r.ID)
 		prog := Prog{Name: name, UIDs: uids}
 		if def.Route == r.ID {
-			prog.Rest, prog.Except = true, listed(r.ID)
+			prog.Rest, prog.Except = true, listedOff(r.ID)
 		}
 		rs.Progs = append(rs.Progs, prog)
 		match := stmt{op: opBPF, s: name}
@@ -284,12 +291,13 @@ func compile(s State, caps Caps) Ruleset {
 		mangleOut.rules = append(mangleOut.rules, rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "udp")}})
 	}
 	if (routed || def.Reject) && caps.DNS {
-		prog := Prog{Name: progLeak, Isolated: true, Others: true}
+		prog := others
+		prog.Name, prog.Isolated = progLeak, true
 		if !resolver {
 			prog.UIDs = []uint32{aidDNS}
 		}
 		if def.Reject {
-			prog.Rest, prog.Except = true, listed("")
+			prog.Rest = true
 		}
 		rs.Progs = append(rs.Progs, prog)
 		leak := stmt{op: opBPF, s: progLeak}
@@ -357,7 +365,7 @@ func compile(s State, caps Caps) Ruleset {
 	if routed || def.Reject {
 		closed.rules = append(closed.rules, rule{{op: opIsolated}, {op: opGoto, s: closedAll}})
 		if caps.DNS {
-			rs.Progs = append(rs.Progs, Prog{Name: progOthers, Others: true})
+			rs.Progs = append(rs.Progs, others)
 			closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
 		}
 	}
@@ -551,7 +559,10 @@ func (r Ruleset) Text() string {
 			uids = append(uids, fmt.Sprintf("%d-%d", firstIsolatedUID, lastIsolatedUID))
 		}
 		if p.Others {
-			uids = append(uids, fmt.Sprintf("app and isolated uids of users 1 to %d", guardedUsers-1), fmt.Sprintf("%d and up", guardedUsers*perUserRange))
+			uids = append(uids, fmt.Sprintf("isolated uids of users 1 to %d", guardedUsers-1), fmt.Sprintf("%d and up", guardedUsers*perUserRange))
+		}
+		if p.Unlisted {
+			uids = append(uids, fmt.Sprintf("app uids of users 1 to %d except { %s }", guardedUsers-1, strings.Join(nums(p.Except), ", ")))
 		}
 		fmt.Fprintf(&b, "# bpf @%s: %s is one of { %s }\n", p.Name, how, strings.Join(uids, ", "))
 	}

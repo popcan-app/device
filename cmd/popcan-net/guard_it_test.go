@@ -55,7 +55,7 @@ func TestGuardKernel(t *testing.T) {
 
 	bin := copyExecutable(t)
 	refused := func(out string) bool { return strings.Contains(out, "refused") }
-	for _, uid := range []uint32{10123, 20123, 99001, 1010123, 1099001, 12345678} {
+	for _, uid := range []uint32{10123, 20123, 99001, 1010123, 1099001, 12310123, 100012345} {
 		for _, addr := range []string{"127.0.0.1:5555", "127.0.0.2:5555", "10.99.0.1:5555", "127.0.0.1:9000", "10.99.0.1:8080", "10.99.0.2:80"} {
 			if out := runAs(t, bin, uid, "tcp", addr); !refused(out) {
 				t.Errorf("app uid %d reached %s: %s", uid, addr, out)
