@@ -36,6 +36,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 ## Commands
 
 - `make check`: the gate (Go tests and vet for linux, shell syntax, `formula check`)
+- `make root-tests`: the tests of `cmd/popcan-net` and `cmd/popcan-init` that need root and a real kernel, each in a fresh privileged container on a Linux Docker host; a CI job of its own
 - `make vuln`: `go mod verify` and govulncheck over the linux build, a CI job of its own
 - `make image`: one platform, `PLATFORM=linux/arm64` by default; run it in the Lima VM, not on the Mac
 - `make licenses`, `make source`: build only the licence stages (and check them) or the GPL source target into `bin/`

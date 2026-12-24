@@ -318,9 +318,6 @@ func TestKernelMoved(t *testing.T) {
 }
 
 func TestKernelSquat(t *testing.T) {
-	if out, err := exec.Command("mount", "-o", "remount,rw", "/proc/sys").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
 	bin := copyExecutable(t)
 	g := linuxGuard{}
 	tcpSquat, udpSquat := startAs(t, bin, 10123, "squat-tcp", "0.0.0.0:7102", 0), startAs(t, bin, 10123, "squat-udp", "0.0.0.0:7102", 0)
