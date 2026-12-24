@@ -78,14 +78,21 @@ final class Displays {
         int flags = FLAG_PUBLIC | FLAG_OWN_CONTENT_ONLY | FLAG_SUPPORTS_TOUCH | FLAG_DESTROY_CONTENT_ON_REMOVAL | FLAG_TRUSTED | FLAG_OWN_FOCUS;
         if (p.optBoolean("decorations")) flags |= FLAG_SYSTEM_DECORATIONS;
         ImageReader sink = sink();
-        VirtualDisplay vd = c.getSystemService(DisplayManager.class).createVirtualDisplay(name, w, h, dpi, sink.getSurface(), flags);
-        if (vd == null) {
-            sink.close();
-            throw new Server.Failure("rejected", "the display was not created");
+        VirtualDisplay vd = null;
+        boolean kept = false;
+        try {
+            vd = c.getSystemService(DisplayManager.class).createVirtualDisplay(name, w, h, dpi, sink.getSurface(), flags);
+            if (vd == null) throw new Server.Failure("rejected", "the display was not created");
+            Display d = vd.getDisplay();
+            owned.put(d.getDisplayId(), new Owned(vd, sink));
+            kept = true;
+            return describe(d);
+        } finally {
+            if (!kept) {
+                if (vd != null) vd.release();
+                sink.close();
+            }
         }
-        int id = vd.getDisplay().getDisplayId();
-        owned.put(id, new Owned(vd, sink));
-        return describe(vd.getDisplay());
     }
 
     static JSONObject remove(Context c, JSONObject p) throws Exception {
@@ -94,6 +101,7 @@ final class Displays {
         Browser.close(c, id);
         Owned o = owned.remove(id);
         if (o == null) throw new Server.Failure("not_found", "no Popcan display " + id);
+        Input.forget(id);
         o.display.release();
         o.sink.close();
         Input.forget(id);

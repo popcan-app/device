@@ -7,6 +7,7 @@
 # created by adb if missing) is written to /data/misc/adb/adb_keys; ADB_KEY= skips it.
 # MGMT_NETWORK creates the container on that (internal) network and connects UPLINK_NETWORK
 # (default bridge) before the start, as Popcan's provider does with its sidecar network.
+# DOCKER_ARGS (split at spaces) are more arguments for docker create.
 # ADB_PORT (default 5555) is published on 127.0.0.1; ADB_PORT= publishes nothing.
 set -euo pipefail
 
@@ -32,9 +33,12 @@ for d in /dev/fuse /dev/net/tun /dev/loop-control; do args+=(--device "$d:$d:rwm
 args+=(--device /dev/null:/dev/kmsg:rwm)
 [ ! -e /dev/dma_heap/system ] || args+=(--device /dev/dma_heap/system:/dev/dma_heap/system:rwm)
 args+=(--device-cgroup-rule 'b 7:* rwm' --device-cgroup-rule "c $binder:* rwm")
-args+=(--cgroupns private -v "$name-data:/data")
+args+=(--cgroupns private --stop-timeout 30 -v "$name-data:/data")
 [ -z "$port" ] || args+=(-p "127.0.0.1:$port:5555")
 while IFS= read -r e; do args+=(-e "$e"); done < <(compgen -e | grep '^POPCAN_' || true)
+
+read -ra extra <<< "${DOCKER_ARGS:-}"
+args+=("${extra[@]}")
 
 docker rm -f "$name" >/dev/null 2>&1 || true
 [ -z "$mgmt" ] || args+=(--network "$mgmt")

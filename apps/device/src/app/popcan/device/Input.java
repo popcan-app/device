@@ -10,8 +10,6 @@ import android.view.MotionEvent;
 import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
@@ -23,7 +21,7 @@ final class Input {
     private static final int FRAME_MS = 8;
     private static final long MAX_GESTURE_MS = 60_000;
     private static final int LOG_MS = 1000, LOG_LAG_MS = 30;
-    private static final Map<Integer, ExecutorService> workers = new ConcurrentHashMap<>();
+    private static final Map<Integer, Lane> lanes = new ConcurrentHashMap<>();
     private static final Map<Integer, Long> backs = new ConcurrentHashMap<>();
     private static final Pointers.Clock CLOCK = new Pointers.Clock() {
         @Override
@@ -87,8 +85,8 @@ final class Input {
     }
 
     static void forget(int display) {
-        ExecutorService w = workers.remove(display);
-        if (w != null) w.shutdownNow();
+        Lane l = lanes.remove(display);
+        if (l != null) l.close();
         backs.remove(display);
     }
 
@@ -97,27 +95,26 @@ final class Input {
     }
 
     private static JSONObject schedule(JSONObject p, int display, Gesture g) throws Exception {
-        return schedule(p, display, null, g);
+        return schedule(p, display, null, 0, g);
     }
 
-    private static JSONObject schedule(JSONObject p, int display, FirstTouch first, Gesture g) throws Exception {
+    private static JSONObject schedule(JSONObject p, int display, FirstTouch first, long delay, Gesture g) throws Exception {
         Hwc.boost();
-        ExecutorService w = workers.computeIfAbsent(display, d -> Executors.newSingleThreadExecutor());
-        Future<?> f = w.submit(() -> {
-            try {
-                g.run();
-            } catch (Exception e) {
-                if (first != null) first.failed(e);
-                throw e;
-            }
-            return null;
-        });
-        if (!p.optBoolean("wait", true)) {
-            if (first != null) first.await(FirstTouch.WAIT_MS);
-            return new JSONObject().put("queued", true);
-        }
+        Lane lane = lanes.computeIfAbsent(display, d -> new Lane());
+        long patience = FirstTouch.patience(lane.busy(), delay);
         try {
+            Future<Void> f = lane.submit(first, () -> {
+                g.run();
+                return null;
+            });
+            if (!p.optBoolean("wait", true)) {
+                JSONObject out = new JSONObject().put("queued", true);
+                if (first != null && !first.await(patience)) out.put("pending", true);
+                return out;
+            }
             f.get(MAX_GESTURE_MS, TimeUnit.MILLISECONDS);
+        } catch (Lane.Gone | java.util.concurrent.CancellationException e) {
+            throw new Server.Failure("not_found", "display " + display + " was removed");
         } catch (java.util.concurrent.ExecutionException e) {
             Throwable c = e.getCause();
             if (c instanceof Exception) throw (Exception) c;
@@ -247,7 +244,7 @@ final class Input {
         long ms = Math.max(0, Math.min(MAX_GESTURE_MS, p.optLong("ms", 50)));
         int d = display(p);
         FirstTouch first = new FirstTouch();
-        return schedule(p, d, first, () -> line(d, x, y, x, y, ms, settles(p), first));
+        return schedule(p, d, first, 0, () -> line(d, x, y, x, y, ms, settles(p), first));
     }
 
     static JSONObject swipe(JSONObject p) throws Exception {
@@ -256,7 +253,7 @@ final class Input {
         long ms = Math.max(1, Math.min(MAX_GESTURE_MS, p.optLong("ms", 300)));
         int d = display(p);
         FirstTouch first = new FirstTouch();
-        return schedule(p, d, first, () -> line(d, x1, y1, x2, y2, ms, settles(p), first));
+        return schedule(p, d, first, 0, () -> line(d, x1, y1, x2, y2, ms, settles(p), first));
     }
 
     static JSONObject touch(JSONObject p) throws Exception {
@@ -266,7 +263,7 @@ final class Input {
         FirstTouch first = new FirstTouch();
         JSONObject opening = events.optJSONObject(0);
         boolean starts = opening != null && "down".equals(opening.optString("type"));
-        return schedule(p, d, starts ? first : null, () -> gesture(d, settle, s -> {
+        return schedule(p, d, starts ? first : null, starts ? opening.optLong("delayMs", 0) : 0, () -> gesture(d, settle, s -> {
             for (int i = 0; i < events.length(); i++) {
                 JSONObject e = events.getJSONObject(i);
                 long delay = Math.max(0, Math.min(MAX_GESTURE_MS, e.optLong("delayMs", 0)));

@@ -60,6 +60,8 @@ func (o *Opt[T]) UnmarshalJSON(b []byte) error {
 
 type Queued struct {
 	Queued bool `json:"queued,omitempty"`
+	// Pending says that a touch sent without waiting may still be refused.
+	Pending bool `json:"pending,omitempty"`
 }
 
 func call[R any](ctx context.Context, a API, method string, params any) (R, error) {

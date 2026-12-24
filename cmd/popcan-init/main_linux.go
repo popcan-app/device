@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -45,6 +47,9 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--guard" {
 		if err := guard(); err != nil {
 			fmt.Fprintln(os.Stderr, "popcan-init guard:", err)
+			if err := endAndroid(); err != nil {
+				fmt.Fprintln(os.Stderr, "popcan-init guard: Android runs unguarded:", err)
+			}
 			os.Exit(1)
 		}
 		return
@@ -94,7 +99,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init: app isolation:", err)
 		os.Exit(1)
 	}
-	if err := exec.Command("/proc/self/exe", "--guard").Start(); err != nil {
+	watch := exec.Command("/proc/self/exe", "--guard")
+	watch.Stderr = os.Stderr
+	if err := watch.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init: start guard:", err)
 		os.Exit(1)
 	}
@@ -224,6 +231,9 @@ func guard() error {
 	if err := os.MkdirAll(decoyDir, 0o700); err != nil {
 		return err
 	}
+	if err := coverSysrq(); err != nil {
+		return err
+	}
 	for _, file := range guarded {
 		cur, err := os.ReadFile(file)
 		if err != nil {
@@ -237,7 +247,19 @@ func guard() error {
 			return fmt.Errorf("bind %s over %s: %w", decoy, file, err)
 		}
 	}
-	return coverSysrq()
+	return nil
+}
+
+// endAndroid kills Android's init, and the container with it, once the guard
+// exits. A signal from inside its own pid namespace never kills init, but the
+// kernel's own SIGKILL for a tracer that is gone does.
+func endAndroid() error {
+	runtime.LockOSThread()
+	_, _, errno := unix.Syscall6(unix.SYS_PTRACE, unix.PTRACE_SEIZE, 1, 0, unix.PTRACE_O_EXITKILL, 0, 0)
+	if errno != 0 {
+		return fmt.Errorf("ptrace: %w", errno)
+	}
+	return nil
 }
 
 // coverSysrq keeps the node's sysrq away from Android: a shutdown that runs

@@ -113,4 +113,50 @@ func TestInputOnAnExtraDisplay(t *testing.T) {
 	if err != nil || s.Width != w || s.Height != h || !isJPEG(s.JPEG) {
 		t.Fatalf("screenshot %dx%d: %v", s.Width, s.Height, err)
 	}
+
+	const outside = w + 200
+	no := false
+	if q, err := dev.InputTap(ctx, proto.Tap{Display: d.ID, X: outside, Y: 700, Wait: &no}); !proto.IsCode(err, proto.CodeRejected) {
+		t.Fatalf("a tap where no window is: %+v %v, want rejected", q, err)
+	}
+	quick := func(what string, send func() (proto.Queued, error)) {
+		t.Helper()
+		start := time.Now()
+		q, err := send()
+		if took := time.Since(start); err != nil || !q.Queued || !q.Pending || took > 700*time.Millisecond {
+			t.Fatalf("%s: %+v %v after %v, want pending at once", what, q, err, took)
+		}
+	}
+	quick("a touch that starts late", func() (proto.Queued, error) {
+		return dev.InputTouch(ctx, proto.Touch{Display: d.ID, Wait: &no, Events: []proto.TouchEvent{
+			{Type: "down", Pointers: []proto.Pointer{{X: 300, Y: 700}}, DelayMs: 1500},
+			{Type: "up", Pointers: []proto.Pointer{{X: 300, Y: 700}}, DelayMs: 60},
+		}})
+	})
+	if _, err := dev.InputTap(ctx, proto.Tap{Display: d.ID, X: 300, Y: 700}); err != nil {
+		t.Fatalf("a tap behind the late touch: %v", err)
+	}
+	if q, err := dev.InputSwipe(ctx, proto.Swipe{Display: d.ID, X1: 300, Y1: 700, X2: 420, Y2: 500, Ms: 8000, Wait: &no}); err != nil || q.Pending {
+		t.Fatalf("a long swipe: %+v %v, want it landed", q, err)
+	}
+	quick("a tap nothing will take, behind the swipe", func() (proto.Queued, error) {
+		return dev.InputTap(ctx, proto.Tap{Display: d.ID, X: outside, Y: 700, Wait: &no})
+	})
+	dropped := make(chan error, 1)
+	go func() {
+		_, err := dev.Lane(d.ID).InputTap(ctx, proto.Tap{Display: d.ID, X: 300, Y: 700})
+		dropped <- err
+	}()
+	time.Sleep(500 * time.Millisecond)
+	if err := dev.DisplayRemove(ctx, proto.DisplayRef{ID: d.ID}); err != nil {
+		t.Fatalf("display.remove: %v", err)
+	}
+	select {
+	case err := <-dropped:
+		if !proto.IsCode(err, proto.CodeNotFound) {
+			t.Fatalf("a tap dropped with its display: %v, want not_found", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a tap dropped with its display never answers")
+	}
 }

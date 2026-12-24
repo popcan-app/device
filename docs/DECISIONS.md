@@ -853,3 +853,16 @@ Taps and swipes on a display made by `display.create` never reached a window: `r
 - **The host is kept out of it.** Init's shutdown path is written for a phone it owns. `/proc/sysrq-trigger`, which it writes to when a shutdown runs late, is the node's and is covered. `swapoff(2)`, which it calls on the node's zram, and on f2fs the ioctl that shuts `/data`'s filesystem down are refused by a seccomp filter.
 
 **Verified** (amd64, the same server): three stops of an idle phone took 1.7 to 1.8 s with exit code 0. The suite changes an app's access right before a stop, requires code 0 within 10 s, and finds the change after the restart. arm64 and a phone under heavy load were not measured.
+
+## 121. A guard that fails ends the phone, and a touch of unknown outcome says so (2026-12-24, amends 119, 120)
+
+A review of 119 and 120.
+
+- **The guard fails closed.** Since 120 every stop runs init's shutdown, which reaches for the node's sysrq when it is late. The guard covered `/proc/sysrq-trigger` last, any earlier error left it open, Android booted on, and the message went nowhere. It now comes first, the message reaches the container's log, and any failure of the guard ends the container. A process can't signal the init of its own pid namespace, so the guard attaches to it with `PTRACE_O_EXITKILL` and exits: the kernel then kills init. Where the kernel forbids `ptrace` altogether (Yama scope 3) this fails too and is only logged.
+- **`pending`.** 119's title promised too much: a touch whose outcome wasn't known after 1 s was answered like one that landed. The reply now has `pending:true`. Popcan answers 202 instead of 204.
+- **No long waits behind another gesture.** Requests on a connection are handled in turn, so a tap queued behind a long gesture held up everything else for 1 s. It now waits 100 ms, enough for the tap before it to end, and a first touch with a longer `delayMs` isn't waited for.
+- **A removed display answers.** `display.remove` dropped the queued gestures without a word: a waiting caller got a timeout after 60 s. They end with `not_found` (`Lane`, host test `LaneTest`).
+- **A stop takes at least 2.5 s.** Android 16 writes changes of permissions and app ops 1 to 2 s after the last one (`AccessPersistence`), and its shutdown doesn't write what is still held back. A stop that was over 1.0 s after such a change lost it: the suite's `TestRestartKeepsTheLastChange` failed once in CI, and passed before only because the stop happened to be slower. `popcan-shutdown` now waits out that delay beside Android's shutdown.
+- **Stop timeout in the container.** `scripts/boot.sh` and Popcan's provider create it with 30 s, so a plain `docker stop`, a restart of Docker and a reboot of the host don't fall back to 10 s.
+
+The suite checks on the booted image that sysrq is covered, on every boot, and that a container whose guard fails ends with code 137.

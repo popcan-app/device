@@ -4,6 +4,7 @@
 # scripts/boot.sh does on an internal management network plus an uplink, starts a peer on the
 # management network (and, as a far host behind the uplink, on the uplink), runs the suite from a sidecar sharing the device's network namespace,
 # counting what every app uid sends from the first second of a boot (phase count),
+# checks that the node's sysrq is out of Android's reach and that a phone whose guard fails ends,
 # stops the device cleanly (exit code 0 within 30 s) and starts it for the restart and again
 # phases, and removes every container, network and volume
 # it made (IT_KEEP=1 keeps them). IT_PREBUILT=1 reuses the probe and fixtures already in
@@ -43,9 +44,9 @@ prepare() {
 
 cleanup() {
   [ -z "${IT_KEEP:-}" ] || return 0
-  docker rm -f "$name-sidecar" "$name-device" "$name-peer" >/dev/null 2>&1 || true
+  docker rm -f "$name-sidecar" "$name-device" "$name-peer" "$name-unguarded" >/dev/null 2>&1 || true
   docker network rm "$name-mgmt" "$name-uplink" >/dev/null 2>&1 || true
-  docker volume rm "$name-device-data" >/dev/null 2>&1 || true
+  docker volume rm "$name-device-data" "$name-unguarded-data" >/dev/null 2>&1 || true
   docker image rm "$name-sidecar" >/dev/null 2>&1 || true
 }
 
@@ -59,12 +60,35 @@ suite() {
 
 bounce() {
   local began=$SECONDS took code
-  docker stop -t 30 "$name-device" >/dev/null
+  docker stop "$name-device" >/dev/null
   took=$((SECONDS - began))
   code=$(docker inspect -f '{{.State.ExitCode}}' "$name-device")
   echo "it: stopped in $took s, exit code $code"
   docker start "$name-device" >/dev/null
   [ "$code" = 0 ] && [ "$took" -le 10 ]
+}
+
+guarded() {
+  # shellcheck disable=SC2016
+  docker exec "$name-device" /system/bin/sh -c '
+    [ /proc/sysrq-trigger -ef /dev/.popcan-sysctl/sysrq-trigger ] || { echo "it: the sysrq trigger of the node is open"; exit 1; }
+    n=$(grep "^Seccomp_filters:" /proc/1/status | tr -dc 0-9)
+    [ "${n:-2}" -ge 2 ] || { echo "it: init has $n seccomp filters"; exit 1; }'
+}
+
+unguarded() {
+  local state=
+  IMAGE=$image NAME=$name-unguarded ADB_KEY= ADB_PORT= DOCKER_ARGS="-v /dev/null:/dev/.popcan-sysctl" bash scripts/boot.sh >/dev/null
+  for _ in $(seq 60); do
+    state=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$name-unguarded")
+    [ "${state% *}" = running ] || break
+    sleep 1
+  done
+  docker logs "$name-unguarded" 2>&1 | grep 'popcan-init' || true
+  docker rm -f "$name-unguarded" >/dev/null
+  docker volume rm "$name-unguarded-data" >/dev/null
+  echo "it: a phone whose guard failed is: $state"
+  [ "$state" = "exited 137" ]
 }
 
 run() {
@@ -92,12 +116,16 @@ run() {
   status=0
   suite "" "${run_args[@]}" || status=$?
   if [ -z "${IT_RUN:-}" ]; then
+    guarded || status=1
     suite stop -test.run '^TestStop' || status=$?
     bounce || status=1
     suite count >/dev/null
     suite restart -test.run '^TestRestart|^TestHello$' || status=$?
     bounce || status=1
     suite again -test.run '^TestAgain|^TestHello$' || status=$?
+    guarded || status=1
+    docker stop "$name-device" >/dev/null
+    unguarded || status=1
   fi
   return $status
 }

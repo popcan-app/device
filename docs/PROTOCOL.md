@@ -792,12 +792,15 @@ With `wait:false` the reply to `input.tap`, `input.swipe` and to an
 `input.touch` that opens with a `down` comes as soon as the first touch
 reached a window, normally within milliseconds and before the gesture is
 done: `{queued:true}`, or `rejected` when nothing took it. When that is not
-known after 1 s, because an earlier gesture of the display still runs or
-the first touch has a longer `delayMs`, the reply is `{queued:true}` too.
-What happens to a gesture after its first touch is not reported, and
+known in time the reply is `{queued:true, pending:true}`: the touch may
+still be refused, and that refusal is not reported. The reply waits 1 s at
+most, 100 ms while an earlier gesture of the display still runs, and not at
+all when the first touch's own `delayMs` is longer than that. A caller that
+has to know sends `wait:true`. `display.remove` answers the gestures that
+still wait for their turn with `not_found`. What happens to a gesture after its first touch is not reported, and
 `input.key` and a touch that goes on from an earlier call answer at once.
 An image from before DECISIONS 119 answered every `wait:false` call at once
-and reported nothing.
+and reported nothing, one from before DECISIONS 121 never says `pending`.
 
 A gesture briefly speeds the compositor up (20 frames a second for 0.4 s)
 so that its result is drawn and a screenshot taken next shows it.
