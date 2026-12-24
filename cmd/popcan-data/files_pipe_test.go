@@ -38,3 +38,26 @@ func TestAppFilesPipeRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestQueryPipeRefused(t *testing.T) {
+	l := testLayout(t)
+	pipe := l.root("data", "com.example.app") + "/pipe.db"
+	if err := unix.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held, err := unix.Open(pipe, unix.O_RDWR|unix.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(held)
+	done := make(chan bool, 1)
+	go func() { done <- isSQLite(pipe) }()
+	select {
+	case ok := <-done:
+		if ok {
+			t.Fatal("a named pipe passes for a database")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a named pipe with a silent writer blocks a query")
+	}
+}

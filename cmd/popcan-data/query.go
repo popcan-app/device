@@ -226,6 +226,9 @@ func isSQLite(p string) bool {
 		return false
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
 	b := make([]byte, len(sqliteMagic))
 	if _, err := io.ReadFull(f, b); err != nil {
 		return false
