@@ -20,6 +20,7 @@ test:
 	go run ./cmd/pins versions/16.yaml >/dev/null
 	sh build/memory/test.sh
 	sh build/checks_test.sh
+	bash scripts/bump-browser_test.sh
 	cc -std=c11 -O2 -Wall -Wextra -Werror -o "$${TMPDIR:-/tmp}/popcan-rate-test" build/hwcomposer/rate_test.c && "$${TMPDIR:-/tmp}/popcan-rate-test"
 	sh scripts/go-licenses.sh check
 	go test ./...

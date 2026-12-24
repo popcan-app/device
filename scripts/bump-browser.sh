@@ -4,6 +4,7 @@ set -euo pipefail
 repo=${1:-popcan-app/browser}
 tag=${2:-}
 root=$(cd "$(dirname "$0")/.." && pwd)
+[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "unexpected repository: '$repo'" >&2; exit 1; }
 
 if [[ -z $tag ]]; then
   tag=$(gh release view --repo "$repo" --json tagName -q .tagName)
@@ -18,8 +19,11 @@ v=$versions
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+builder="^https://github\\.com/${repo//./\\.}/\\.github/workflows/[a-z0-9_-]+\\.yml@refs/heads/main\$"
 for arch in x86_64 arm64; do
   gh release download "$tag" --repo "$repo" --pattern "SHA256SUMS-$arch.txt" --dir "$tmp"
+  gh attestation verify "$tmp/SHA256SUMS-$arch.txt" --repo "$repo" --cert-identity-regex "$builder" --deny-self-hosted-runners >/dev/null ||
+    { echo "SHA256SUMS-$arch.txt of release $tag was not built by $repo's CI from main" >&2; exit 1; }
 done
 
 sha_of() {
@@ -37,14 +41,18 @@ for h in "$cr_amd64" "$wv_amd64" "$cr_arm64" "$wv_arm64"; do
 done
 
 gh release download "$tag" --repo "$repo" --pattern "chromium-$v-arm64.apk" --dir "$tmp"
-cert=$(apksigner verify --print-certs "$tmp/chromium-$v-arm64.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
-[[ $cert =~ ^[0-9a-f]{64}$ ]] || { echo "failed to read signer cert sha256" >&2; exit 1; }
+got=$(shasum -a 256 "$tmp/chromium-$v-arm64.apk" | cut -d' ' -f1)
+[[ $got == "$cr_arm64" ]] || { echo "chromium-$v-arm64.apk of release $tag is not the file in SHA256SUMS-arm64.txt" >&2; exit 1; }
+pinned=$(sed -nE 's/^cert=\$\{CHROMIUM_CERT:-([0-9a-f]{64})\}$/\1/p' "$root/build/chromium/fetch.sh")
+[[ $pinned =~ ^[0-9a-f]{64}$ ]] || { echo "no pinned certificate in build/chromium/fetch.sh" >&2; exit 1; }
+cert=$(apksigner verify --print-certs "$tmp/chromium-$v-arm64.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u)
+[[ $cert == "$pinned" ]] || { echo "release $tag is signed by '$cert', not by the pinned certificate $pinned; installed browsers can't be updated to it" >&2; exit 1; }
 
-python3 - "$root" "$repo" "$tag" "$v" "$cr_amd64" "$cr_arm64" "$wv_amd64" "$wv_arm64" "$cert" <<'PY'
+python3 - "$root" "$repo" "$tag" "$v" "$cr_amd64" "$cr_arm64" "$wv_amd64" "$wv_arm64" <<'PY'
 import re, sys
 from pathlib import Path
 
-root, repo, tag, version, ca, cr, wa, wr, cert = sys.argv[1:10]
+root, repo, tag, version, ca, cr, wa, wr = sys.argv[1:9]
 root = Path(root)
 
 v = (root / "versions/16.yaml").read_text()
@@ -61,7 +69,6 @@ if n != 1:
 
 f = (root / "build/chromium/fetch.sh").read_text()
 f = re.sub(r"REPO=\$\{CHROMIUM_REPO:-[^}]+\}", f"REPO=${{CHROMIUM_REPO:-{repo}}}", f)
-f = re.sub(r"cert=\$\{CHROMIUM_CERT:-[^}]+\}", f"cert=${{CHROMIUM_CERT:-{cert}}}", f)
 (root / "build/chromium/fetch.sh").write_text(f)
 
 n = (root / "NOTICE").read_text()
