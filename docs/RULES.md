@@ -1,4 +1,4 @@
-<!-- formula-rules v6 -->
+<!-- formula-rules v7 -->
 # Rules
 
 The rules every repository of the popcan-app workspace follows. This file is normative: "must" and "never" are requirements, "should" is the default that needs a reason recorded in `docs/DECISIONS.md` to depart from. It is generic on purpose; facts about one repository (its packages, its trust boundaries, its extra rules) live in that repository's `AGENTS.md` and `docs/`.
@@ -25,7 +25,11 @@ Each rule has an id. When a rule is enforced automatically, the ids of the `form
 - **WORK-4. Shared build resources.** Never `go clean -cache -modcache`, wipe `~/.bun/install/cache` or a Docker builder another repository uses. Check free disk before image builds; redroid and Chromium images take tens of gigabytes. After Docker or Lima work, prune and trim the VM disk. Run heavy builds one at a time.
 - **WORK-5. No commits or pushes without an instruction.** Neither agents nor tools commit, push, tag, rename or change the visibility of a repository unless the maintainer asked for that action, or `AGENTS.local.md` on that machine grants a standing permission for that repository (which never covers renaming, deleting or changing visibility).
 - **WORK-6. Decisions and questions are written down.** A decision taken without the maintainer goes to `docs/DECISIONS.md`, numbered and dated, with its reason; what only the maintainer can decide goes to `docs/QUESTIONS.md`, each question with a recommended answer. An answered question moves to `docs/DECISIONS.md`.
-- **WORK-7. Bounded parallel work.** At most three agents work on one task at a time; independent repositories may each have their own three.
+- **WORK-7. Bounded parallel work.** At most three agents work on one task at a time, unless the maintainer raises the number for that piece of work; independent repositories may each have their own three. Work is split by package or folder, so that no two agents change the same files.
+- **WORK-8. Nobody waits idle.** An agent never sits in a `sleep` or polling loop until CI, a build or another agent is done. A long command runs in the background while the agent does the next thing; when nothing is left, it hands over and ends.
+- **WORK-9. Check locally, push once.** While iterating, an agent runs `make check-fast` and hands over commits, not pushes. One integrator per wave of work rebases them, runs the full `make check` once and pushes them together; only the integrator follows CI, in the background, while the next wave starts. While `main` is red nothing is pushed but its fix. A fix that cannot wait, such as a security hole in use, may go alone.
+- **WORK-10. Review before the push.** Review starts on the local commit, beside the checks and not after them. A small, clear finding is fixed by the reviewer with its test; anything else goes back once, as one list.
+- **WORK-11. Live checks once per stage.** A test server, a VM or a phone is used once for all changes of a stage and only for what changed. Security boundaries, the installer and device images are checked as soon as they change.
 
 ## MOD: modules and contracts
 
@@ -55,7 +59,7 @@ Each rule has an id. When a rule is enforced automatically, the ids of the `form
 
 - **TEST-1. No change without tests.** Every change ships its tests in the same change: every Go package with code has a `_test.go`, every TypeScript package a `*.test.ts(x)`, every kit component a story. **Checks:** `TEST-PRESENT`, `UI-STORIES`.
 - **TEST-2. Tests sit next to the code.** Go tests are table-driven `_test.go` files beside the code with fixtures in `testdata/`; anything that parses, validates, orders or merges gets a fuzz target or property test. TypeScript tests run with `bun test` beside the code. Kit stories cover long, short and empty text, many and zero items, loading, error, disabled and right-to-left.
-- **TEST-3. No network, no wall clock.** Tests never reach beyond loopback: `httptest`, fakes and in-process servers. No `time.Sleep` where a clock can be injected; bun fake timers in TypeScript. Tests against real third-party services sit behind `//go:build network` and run with `make network`.
+- **TEST-3. No network, no wall clock.** Tests never reach beyond loopback: `httptest`, fakes and in-process servers. No `time.Sleep` where a clock can be injected or `testing/synctest` fits; bun fake timers in TypeScript. Tests against real third-party services sit behind `//go:build network` and run with `make network`.
 - **TEST-4. Conformance suites.** Every contract ships its suite in `<contract>test`, and every implementation's tests call it. Security properties (strangers, replay, hostile and oversized input) belong in the suite, not in one implementation.
 - **TEST-5. Attack tests at every break-in point.** Wherever an attacker can push, a test writes the attack down. Break-in points in popcan include the agent proxy and its allowlist; OAuth, PKCE, refresh rotation and token capabilities; owner approvals; everything a device or app produces (screen text, UI tree, WebView DOM, logcat, traffic, APK metadata); script hosts and sanitizers; uploads; signed requests between nodes. Typical attacks: forged, replayed, reordered, expired, truncated, oversized and malformed input; a revoked or wrong sender; cross-origin requests; every limit hit at once. In the kit: hostile strings rendered (bidi controls, giant, control characters) and no HTML injection.
 - **TEST-6. Regression test before the fix.** Every bug gets a test written before the fix and shown to fail on the old code. A failing fuzz input is committed under `testdata/fuzz/`.
@@ -64,6 +68,8 @@ Each rule has an id. When a rule is enforced automatically, the ids of the `form
 - **TEST-9. Real servers only in local containers.** Integration tests against real servers, Android images included, run only in containers or a Lima VM on the local machine (`//go:build it`, `make it`).
 - **TEST-10. Platform code is tested on its platform.** Linux-only code (container providers, Android images) is tested on Linux, in a container or VM; every Go repository compile-checks `GOOS=linux GOARCH=amd64` and `arm64`.
 - **TEST-11. Golden files and generated artifacts.** Rendered output (configs, specs, reports) is covered by golden files in `testdata/` updated with `go test ./... -update`. The kit has no browser visual tests; markup snapshots, when needed, render with `react-dom/server` in `bun test`.
+- **TEST-12. The gate stays fast.** `make check` should end within 3 minutes on the maintainer's machine, and no CI job that runs on a push should take more than 8. A change that breaks this limit speeds something up or records why in `docs/DECISIONS.md`. Go tests without shared state call `t.Parallel()`; one test that needs more than 5 seconds is made faster, split or moved to a nightly target.
+- **TEST-13. CI runs side by side, slow suites at night.** Lint, Go tests, TypeScript and images are separate jobs, and a large Go suite is split into shards. Fuzzing and other suites of more than 10 minutes run nightly; a manual run chooses which jobs it starts. Machine-translated dependencies may be left out of the race detector on a push when that is proven to give no false reports and to keep finding races in our own code; the nightly run instruments everything.
 
 ## SEC: security and data
 
