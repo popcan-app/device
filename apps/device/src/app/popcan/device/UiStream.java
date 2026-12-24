@@ -196,6 +196,7 @@ final class UiStream {
         } catch (Exception ignored) {
         }
         if (dirties(e.getEventType())) {
+            Hwc.boost();
             synchronized (UiStream.class) {
                 if (subs.get(display) == s) schedule(s, s.throttle);
             }

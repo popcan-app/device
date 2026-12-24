@@ -18,6 +18,7 @@ final class Hwc {
     private static final long FRESH_MS = 700;
     private static volatile Handler handler;
     private static volatile long lastBoost;
+    private static volatile long heldUntil;
 
     private Hwc() {}
 
@@ -42,8 +43,26 @@ final class Hwc {
         handler().post(() -> send("boost\n"));
     }
 
+    // A fling or an animation that a touch began goes on after the boost of the touch has ended.
+    static void hold(long ms) {
+        heldUntil = SystemClock.uptimeMillis() + ms;
+        handler().removeCallbacks(HOLD);
+        handler().post(HOLD);
+    }
+
+    private static final Runnable HOLD = new Runnable() {
+        @Override
+        public void run() {
+            boost();
+            if (SystemClock.uptimeMillis() < heldUntil) handler().postDelayed(this, BOOST_AGAIN_MS);
+        }
+    };
+
+    static boolean idle() {
+        return "1".equals(SystemProperties.get("debug.popcan.hwc.idle", ""));
+    }
+
     static void wake() {
-        if (!"1".equals(SystemProperties.get("debug.popcan.hwc.idle", ""))) return;
         long end = SystemClock.uptimeMillis() + FRESH_MS;
         do {
             lastBoost = SystemClock.uptimeMillis();

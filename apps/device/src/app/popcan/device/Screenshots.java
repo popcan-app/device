@@ -63,7 +63,7 @@ final class Screenshots {
             }
             throw new Server.Failure("not_found", "no display " + id);
         }
-        if (rendersWeb()) Hwc.wake();
+        if (Hwc.idle() && rendersWeb()) Hwc.wake();
         Hwc.boost();
         try {
             initCapture();
@@ -92,7 +92,7 @@ final class Screenshots {
         throw new Server.Failure("not_ready", "no frame yet");
     }
 
-    private static boolean rendersWeb() {
+    static boolean rendersWeb() {
         App a = App.instance;
         if (a == null) return false;
         List<ActivityManager.RunningAppProcessInfo> l = a.getSystemService(ActivityManager.class).getRunningAppProcesses();

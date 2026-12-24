@@ -19,6 +19,7 @@ final class Input {
     private static final int MODE_ASYNC = 0;
     private static final int MODE_WAIT_FOR_RESULT = 1;
     private static final int FRAME_MS = 8;
+    private static final long AFTER_MS = 1500;
     private static final long MAX_GESTURE_MS = 60_000;
     private static final int LOG_MS = 1000, LOG_LAG_MS = 30;
     private static final Map<Integer, Lane> lanes = new ConcurrentHashMap<>();
@@ -105,6 +106,7 @@ final class Input {
         try {
             Future<Void> f = lane.submit(first, () -> {
                 g.run();
+                if (Screenshots.rendersWeb()) Hwc.hold(AFTER_MS);
                 return null;
             });
             if (!p.optBoolean("wait", true)) {
@@ -165,6 +167,7 @@ final class Input {
     }
 
     private static void step(Pointers.Stroke s, int action, Pointers.P[] ps, boolean wait, boolean settle, FirstTouch first) throws Exception {
+        Hwc.boost();
         if (!settle || !Pointers.starts(action)) {
             if (!s.follow(CLOCK, action, ps, wait)) throw rejected();
             first.landed();

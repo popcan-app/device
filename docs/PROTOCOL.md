@@ -1348,6 +1348,15 @@ it is removed from the enabled list when the client disconnects. From
 then on the page is in the same tree, so one selector finds a native
 button and a web button alike.
 
+A page that nobody watches is not laid out again after a scroll or a
+change (Chromium stops drawing while the display is idle), so `ui.tree`,
+`ui.find`, `ui.wait`, `ui.act`, `ui.capture` and `ui.scrollTo` first wake
+the display when it is idle and a web page runs anywhere, which takes
+0.7 s, and then read every position anew. A call right after a swipe, while
+the page still moves, gives the positions of that moment: wait for the page
+to stop before you tap a point of your own, or use `ui.act`, which waits
+until the element stands still.
+
 `Node`:
 
 ```json

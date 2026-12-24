@@ -866,3 +866,16 @@ A review of 119 and 120.
 - **Stop timeout in the container.** `scripts/boot.sh` and Popcan's provider create it with 30 s, so a plain `docker stop`, a restart of Docker and a reboot of the host don't fall back to 10 s.
 
 The suite checks on the booted image that sysrq is covered, on every boot, and that a container whose guard fails ends with code 137.
+
+## 122. The UI tree of a page nobody watches is read anew, and the image names its commit (2026-12-24, amends 26, 85, 95, 114)
+
+More than 3 s after a swipe in Chromium the tree still had the links where they were before, so taps computed from it missed: 12 of 12 in the new test on the image before this change. Two causes:
+
+- **The page stood still.** Without a stream the boost of a touch ends after 400 ms, mostly before the fling it started does. Chromium then draws nothing and lays nothing out (85, 88), so its accessibility tree keeps the positions of that moment. After every input while a web renderer runs, the boost now goes on for 1.5 s; long gestures renew it as they move.
+- **Nobody told the client.** Even after Chromium had the new positions, `UiAutomation` answered from its cache, since Chromium doesn't send an event for every node that moved. `ui.tree`, `ui.find`, `ui.wait`, `ui.act`, `ui.capture` and `ui.scrollTo` now wake an idle display as screenshots do (95), wait up to 1.5 s until nothing has scrolled for 300 ms, drop the cache and read. The accessibility service of 114's mode has the same cache and is treated alike.
+- **An empty web view gets 1.5 s.** A page that has just loaded had no tree yet, and the answer was an empty web view. One that stays empty is not waited for again for 10 s.
+- **The bridge keeps up.** While `ui.subscribe` holds a display, every change keeps the frames coming, so the deltas end with where the page stopped.
+
+The price is 0.7 s for a read while the display is idle and a web renderer runs. The other way was to mark such an answer as stale; every caller would then have had to wait and ask again by itself.
+
+Images now carry `org.opencontainers.image.revision` and `.source`, checked before the boot in CI. Only the version in `hello` told the commit until now.
