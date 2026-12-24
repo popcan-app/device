@@ -46,9 +46,9 @@ In the image built from it:
   (https://github.com/popcan-app/browser) from Chromium sources with
   Popcan's patches: BSD-3-Clause, with the licences of bundled third-party code
   shown at chrome://credits and in the WebView's about page.
-- Popcan Store 0.1.0 (app.popcan.store), GPL-3.0-only, built by
+- Popcan Store 0.2.0 (app.popcan.store), GPL-3.0-only, built by
   popcan-app/store (https://github.com/popcan-app/store) from commit
-  9e6167d7d4326746b367f1a5993695c79dba5303. The image carries the released APK
+  3a6775ba81e3717704b5cdcfb20deee4269690b5. The image carries the released APK
   unchanged, as a separate program beside the others; none of its code is in
   this repository. Its own notices are in the APK under assets/licences/, its
   complete source is described in docs/SOURCE.md.

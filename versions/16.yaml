@@ -38,11 +38,11 @@ services:
 # Popcan Store from github.com/popcan-app/store: GPL-3.0-only, the released APK
 # (one for both architectures) and the source archive released with it.
 store:
-  version: 0.1.0
-  commit: 9e6167d7d4326746b367f1a5993695c79dba5303
+  version: 0.2.0
+  commit: 3a6775ba81e3717704b5cdcfb20deee4269690b5
   cert-sha256: 7e7446d330ca6fd985be628e1ab376bcfe76692e0c3896d0bc5d9d273463092d
-  sha256: ac9207bd23933baf471034c712f482c0bc2db267d4f5c91ad58f00396f9e0515
-  source-sha256: 911a140650aa1a1b04db3ee622d3715b0304eeaef09de0d043086a1f997ba74f
+  sha256: 88fc692bc4ed55e8687e2fa3cded713656d5e24083f1d845825cb7a8563da153
+  source-sha256: 4730b2a708ca07de8db96e27fd3f2d6f649ea2339f5868f85a6eddc379c2c882
 
 # Vulkan drivers built from source with GPU=mesa (amd64 only).
 mesa:

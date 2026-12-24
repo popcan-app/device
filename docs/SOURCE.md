@@ -6,7 +6,7 @@ Every image has a source image next to it, `ghcr.io/popcan-app/device:<tag>-sour
 
 ## Popcan Store (GPL-3.0-only)
 
-`/system/priv-app/PopcanStore/PopcanStore.apk` is Popcan Store 0.1.0, the APK released by [popcan-app/store](https://github.com/popcan-app/store/releases/tag/v0.1.0), unchanged. Its complete corresponding source, with the libraries it links, is `popcan-store-0.1.0-source.tar.gz`: in the source image, and attached to that release. It is commit `9e6167d7d4326746b367f1a5993695c79dba5303` of that repository. The licence text is `LICENSES/GPL-3.0.txt`.
+`/system/priv-app/PopcanStore/PopcanStore.apk` is Popcan Store 0.2.0, the APK released by [popcan-app/store](https://github.com/popcan-app/store/releases/tag/v0.2.0), unchanged. Its complete corresponding source, with the libraries it links, is `popcan-store-0.2.0-source.tar.gz`: in the source image, and attached to that release. It is commit `3a6775ba81e3717704b5cdcfb20deee4269690b5` of that repository. The licence text is `LICENSES/GPL-3.0.txt`.
 
 The store is a program of its own: the system app starts it and talks to it through Android, shares no code with it, and the image works without it.
 
