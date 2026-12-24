@@ -21,6 +21,7 @@ const (
 	privApp       = "/system/priv-app"
 	packagesList  = "/data/system/packages.list"
 	systemAppData = "/data/user_de/0/" + systemApp
+	systemHint    = systemPackagesVar + "=off boots without system packages, and Android then deletes their data"
 )
 
 type sysReport struct {
@@ -38,20 +39,23 @@ type sysEntry struct {
 // into a mirror of /system/priv-app, deletes those marked for removal and
 // leaves a report in /dev/.popcan-system-packages/boot.json.
 func applySystemPackages(on bool) error {
-	st, ok, err := loadSystemState()
-	if err != nil || !ok {
-		return err
-	}
 	rep := sysReport{Mounted: []sysEntry{}, Removed: []sysEntry{}}
 	if !on {
 		rep.Disabled = true
 		return writeSystemReport(rep)
 	}
+	st, ok, err := loadSystemState()
+	if err != nil {
+		return fmt.Errorf("%w; %s", err, systemHint)
+	}
+	if !ok {
+		return nil
+	}
 	var mount []sysPackage
 	for _, p := range st.Packages {
 		if p.mounted() {
 			if err := verifySystemPackage(p); err != nil {
-				return fmt.Errorf("%s (%s): %w; %s=off boots without system packages, and Android then deletes their data", p.Package, p.ID, err, systemPackagesVar)
+				return fmt.Errorf("%s (%s): %w; %s", p.Package, p.ID, err, systemHint)
 			}
 			mount = append(mount, p)
 			continue
