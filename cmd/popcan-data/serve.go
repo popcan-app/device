@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/popcan-app/device/internal/peer"
 )
 
 const (
@@ -154,7 +156,7 @@ func decodeRequest(line []byte) (request, *failure) {
 	default:
 		return r, fail("unknown_method", "unknown op")
 	}
-	if r.Package == devicePackage {
+	if r.Package == peer.DevicePackage {
 		return r, fail("rejected", "the system app's own data is not exported or replaced")
 	}
 	return r, nil

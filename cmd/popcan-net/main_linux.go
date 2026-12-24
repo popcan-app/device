@@ -4,15 +4,13 @@ package main
 
 import (
 	"flag"
-	"io"
 	"log"
 	"net"
-	"os"
 	"os/exec"
 	"strconv"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/popcan-app/device/internal/peer"
 )
 
 const maxConns = 8
@@ -54,25 +52,10 @@ func (linuxKernel) flushDNS(netIDs []int) error {
 
 func (linuxKernel) dnsReady() bool { return probeDNS() == nil }
 
-func peerUID(c *net.UnixConn) (uint32, bool) {
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return 0, false
-	}
-	var cred *unix.Ucred
-	var cerr error
-	if err := raw.Control(func(fd uintptr) {
-		cred, cerr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
-	}); err != nil || cerr != nil {
-		return 0, false
-	}
-	return cred.Uid, true
-}
-
 func main() {
 	statePath := flag.String("state", "/data/vendor/popcan-net/state.json", "desired state, kept across boots")
 	socket := flag.String("socket", "popcan.net", "abstract socket name")
-	packages := flag.String("packages", "/data/system/packages.list", "package list naming the system app's uid")
+	packages := flag.String("packages", peer.PackagesList, "package list naming the system app's uid")
 	interval := flag.Duration("interval", 2*time.Second, "how often rules netd flushed are restored")
 	guardOnly := flag.Bool("guard", false, "record the container's network, apply the app guard and exit (popcan-init, before Android)")
 	masquerade := flag.String("masquerade", "", "apply IPv4 masquerade rule on outbound interface (e.g. eth0) and exit")
@@ -136,32 +119,11 @@ func main() {
 		go func() {
 			defer func() { <-slots }()
 			defer c.Close()
-			uid, ok := peerUID(c)
-			if !ok {
-				return
-			}
-			list, _ := readCapped(*packages, maxPackagesList)
-			if !allowedPeer(uid, list) {
-				log.Printf("refused peer uid %d", uid)
+			if uid, ok := peer.Admit(c, *packages); !ok {
+				log.Printf("refused peer uid %d", int32(uid))
 				return
 			}
 			d.serve(c)
 		}()
 	}
-}
-
-func readCapped(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) > max {
-		return nil, os.ErrInvalid
-	}
-	return b, nil
 }

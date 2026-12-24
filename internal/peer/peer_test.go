@@ -23,6 +23,7 @@ func TestAllowed(t *testing.T) {
 		{"prefix of the package name", 10072, "app.popcan.device.x 10072 0 /x default 3003\n", false},
 		{"uid not a number", 10071, "app.popcan.device 1007l 0 /x default\n", false},
 		{"uid below apps", 1000, "app.popcan.device 1000 0 /x default\n", false},
+		{"uid of another user", 1010071, "app.popcan.device 1010071 0 /x default\n", false},
 		{"first line wins", 10150, "app.popcan.device 10071 0 /x\napp.popcan.device 10150 0 /x\n", false},
 	}
 	for _, tt := range tests {
@@ -32,4 +33,18 @@ func TestAllowed(t *testing.T) {
 			}
 		})
 	}
+}
+
+func FuzzPackageUID(f *testing.F) {
+	f.Add(list)
+	f.Add("app.popcan.device 99999999999 0\n")
+	f.Fuzz(func(t *testing.T, list string) {
+		u, ok := PackageUID([]byte(list), DevicePackage)
+		if ok && (u < firstAppUID || u > lastAppUID) {
+			t.Fatalf("uid %d accepted", u)
+		}
+		if Allowed(10150, []byte(list)) && u != 10150 {
+			t.Fatal("peer allowed without its own line")
+		}
+	})
 }

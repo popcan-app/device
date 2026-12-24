@@ -12,6 +12,7 @@ const (
 	PackagesList    = "/data/system/packages.list"
 	maxPackagesList = 8 << 20
 	firstAppUID     = 10000
+	lastAppUID      = 19999
 )
 
 func PackageUID(list []byte, pkg string) (uint32, bool) {
@@ -24,7 +25,7 @@ func PackageUID(list []byte, pkg string) (uint32, bool) {
 			continue
 		}
 		u, err := strconv.ParseUint(string(f[1]), 10, 32)
-		if err != nil || u < firstAppUID {
+		if err != nil || u < firstAppUID || u > lastAppUID {
 			return 0, false
 		}
 		return uint32(u), true

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/popcan-app/device/internal/peer"
 	"golang.org/x/sys/unix"
 )
 
@@ -58,7 +59,7 @@ func main() {
 		return
 	}
 	socket := flag.String("socket", "popcan.data", "abstract socket name")
-	packages := flag.String("packages", "/data/system/packages.list", "package list naming apps and the system app's uid")
+	packages := flag.String("packages", peer.PackagesList, "package list naming apps and the system app's uid")
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("popcan-data: ")
@@ -86,13 +87,8 @@ func main() {
 		go func() {
 			defer func() { <-slots }()
 			defer c.Close()
-			uid, ok := peerUID(c)
-			if !ok {
-				return
-			}
-			list, _ := readCapped(*packages, maxPackagesList)
-			if !allowedPeer(uid, list) {
-				log.Printf("refused peer uid %d", uid)
+			if uid, ok := peer.Admit(c, *packages); !ok {
+				log.Printf("refused peer uid %d", int32(uid))
 				return
 			}
 			s := &session{conn: c, self: self, packages: *packages, hub: hub}
@@ -160,7 +156,7 @@ func (s *session) serve() {
 		s.mcsEvents()
 		return
 	}
-	list, _ := readCapped(s.packages, maxPackagesList)
+	list, _ := peer.ReadList(s.packages)
 	a, err := lookup(list, req.Package)
 	if errors.Is(err, errNotInstalled) {
 		s.failed(fail("not_found", "%s is not installed", req.Package))
@@ -498,37 +494,6 @@ func relabel(l layout, pkg string, parts []string) {
 	}
 }
 
-func peerUID(c *net.UnixConn) (uint32, bool) {
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return 0, false
-	}
-	var cred *unix.Ucred
-	var cerr error
-	if err := raw.Control(func(fd uintptr) {
-		cred, cerr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
-	}); err != nil || cerr != nil {
-		return 0, false
-	}
-	return cred.Uid, true
-}
-
-func readCapped(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) > max {
-		return nil, os.ErrInvalid
-	}
-	return b, nil
-}
-
 type mcsWake struct {
 	User    int    `json:"user"`
 	Package string `json:"package"`
@@ -595,7 +560,7 @@ func (h *mcsHub) setStandby(user int, watch bool) (bool, *failure) {
 		h.mu.Unlock()
 		return false, nil
 	}
-	list, _ := readCapped(h.packages, maxPackagesList)
+	list, _ := peer.ReadList(h.packages)
 	a, err := lookup(list, gmsPackage)
 	if err != nil {
 		return false, nil

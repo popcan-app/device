@@ -483,10 +483,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd ./cmd
 COPY proto ./proto
+COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-init ./cmd/popcan-init && \
     CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-net ./cmd/popcan-net
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-data ./cmd/popcan-data
-COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-web ./cmd/popcan-web
 COPY NOTICE THIRD-PARTY-GO ./
 COPY scripts/go-licenses.sh ./scripts/

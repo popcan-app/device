@@ -15,21 +15,6 @@ import (
 
 const maxConns = 8
 
-func peerCred(c *net.UnixConn) (*unix.Ucred, bool) {
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return nil, false
-	}
-	var cred *unix.Ucred
-	var cerr error
-	if err := raw.Control(func(fd uintptr) {
-		cred, cerr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
-	}); err != nil || cerr != nil {
-		return nil, false
-	}
-	return cred, true
-}
-
 func verifiedDial(packages string) dialFunc {
 	return func(ctx context.Context, socket string) (net.Conn, error) {
 		c, err := dialAbstract(ctx, socket)
@@ -39,7 +24,7 @@ func verifiedDial(packages string) dialFunc {
 		uc, ok := c.(*net.UnixConn)
 		var cred *unix.Ucred
 		if ok {
-			cred, ok = peerCred(uc)
+			cred, ok = peer.Cred(uc)
 		}
 		var chromium uint32
 		var have bool
@@ -88,16 +73,12 @@ func main() {
 		go func() {
 			defer func() { <-slots }()
 			defer c.Close()
-			cred, ok := peerCred(c)
+			uid, ok := peer.Admit(c, *packages)
 			if !ok {
+				log.Printf("refused peer uid %d", int32(uid))
 				return
 			}
-			list, _ := peer.ReadList(*packages)
-			if !peer.Allowed(cred.Uid, list) {
-				log.Printf("refused peer uid %d", cred.Uid)
-				return
-			}
-			o.serve(context.WithValue(context.Background(), rootPeer{}, cred.Uid == 0), c)
+			o.serve(context.WithValue(context.Background(), rootPeer{}, uid == 0), c)
 		}()
 	}
 }

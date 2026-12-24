@@ -181,9 +181,6 @@ func TestLookup(t *testing.T) {
 	if _, err := lookup(list, "com.example.none"); err != errNotInstalled {
 		t.Fatal(err)
 	}
-	if !allowedPeer(10026, list) || !allowedPeer(0, list) || allowedPeer(10123, list) || allowedPeer(2000, list) {
-		t.Fatal("peer rule")
-	}
 }
 
 func entryBytes(prio byte, tag, msg string, sec, nsec, lid, uid uint32, pid int32) []byte {
