@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 fail() { echo "build/checks: $*" >&2; exit 1; }
 
 cd "$here/.."
-if grep -nE '^[[:space:]]*(then |do |else )?! ' Dockerfile $(find build scripts vendor -name '*.sh') | grep -v '||'; then
+if grep -nE '(^|;)[[:space:]]*(RUN |then |do |else )?! ' Dockerfile $(find build scripts vendor -name '*.sh') | grep -v '||'; then
   fail "a negated command never fails a script, write: if command; then exit 1; fi"
 fi
 
