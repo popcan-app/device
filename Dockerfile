@@ -701,10 +701,23 @@ FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS version
 ARG POPCAN_VERSION=dev
 RUN set -eu; mkdir /out; printf '%s\n' "$POPCAN_VERSION" | grep -qxE '[A-Za-z0-9._+-]{1,64}'; printf '%s\n' "$POPCAN_VERSION" > /out/version
 
+FROM prune AS layers
+COPY --from=dexopt --chown=0:0 /out/system/ /rootfs/system/
+COPY --from=version --chown=0:0 --chmod=644 /out/version /rootfs/system/etc/popcan/version
+COPY build/layers/split.sh /
+RUN --mount=type=bind,from=redroid,target=/base set -eux; \
+    sh /split.sh /rootfs /base /layers; \
+    (cd /rootfs && getcap -r . 2>/dev/null | sort) > /caps.rootfs; \
+    for l in /layers/*; do (cd "$l" && getcap -r . 2>/dev/null); done | sort > /caps.layers; \
+    diff /caps.rootfs /caps.layers
+
 FROM scratch
-COPY --from=prune /rootfs/ /
-COPY --from=dexopt --chown=0:0 /out/system/ /system/
-COPY --from=version --chown=0:0 --chmod=644 /out/version /system/etc/popcan/version
+COPY --link --from=layers /layers/1-base/ /
+COPY --link --from=layers /layers/2-boot-image/ /
+COPY --link --from=layers /layers/3-framework/ /
+COPY --link --from=layers /layers/4-browser/ /
+COPY --link --from=layers /layers/5-services/ /
+COPY --link --from=layers /layers/6-popcan/ /
 ENTRYPOINT ["/popcan-init"]
 CMD ["qemu=1", "androidboot.hardware=redroid", "androidboot.redroid_gpu_mode=guest", "androidboot.use_memfd=true"]
 
