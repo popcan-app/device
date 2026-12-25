@@ -194,7 +194,7 @@ final class Input {
         private final Pointers.P[] at;
         private final long since = System.currentTimeMillis() - 10;
         Occlusion.Found found;
-        boolean gone;
+        boolean gone, starting;
 
         Cover(Pointers.P[] at) {
             this.at = at;
@@ -203,17 +203,19 @@ final class Input {
         @Override
         public int check() {
             read();
-            if (found == null && !gone) {
+            if (found == null && !gone && !starting) {
                 SystemClock.sleep(LOG_LAG_MS);
                 read();
             }
             if (found != null) return COVERED;
+            if (starting) return STARTING;
             return gone ? GONE : UNKNOWN;
         }
 
         private void read() {
             found = null;
             gone = false;
+            starting = false;
             try {
                 JSONObject r = DataHelper.call(new JSONObject().put("op", "logs").put("follow", false).put("since", since).put("max", 200)
                         .put("uids", new JSONArray().put(android.os.Process.SYSTEM_UID)).put("tags", new JSONArray().put(Occlusion.TAG))
@@ -223,6 +225,7 @@ final class Input {
                 for (int i = 0; entries != null && i < entries.length(); i++) lines.add(entries.getJSONObject(i).optString("message"));
                 found = Occlusion.find(lines, at);
                 gone = Occlusion.gone(lines);
+                starting = Occlusion.starting(lines);
             } catch (Exception e) {
                 found = null;
             }

@@ -72,6 +72,17 @@ public final class OcclusionTest {
         check("an occlusion line is no removed window", Occlusion.gone(List.of(
                 "Untrusted touch due to occlusion by com.overlay/10090 (obscuring opacity = 0.90, maximum allowed = 0.80)", unconnected)), false);
 
+        String sink = "e8f950c ActivityRecordInputSink lt.example.app/.MainActivity";
+        String misdirected = "Dropping injected touch event: Injected event targeted at uid 10075 would be dispatched to window '" + sink + "' owned by uid 1000.";
+        String sinking = "Not sending touch gesture to " + sink + " because it has config NO_INPUT_CHANNEL";
+        check("only the app's sink", Occlusion.starting(List.of(misdirected, sinking, sinking)), true);
+        check("a sink is no removed window", Occlusion.gone(List.of(misdirected, sinking, sinking)), false);
+        check("nothing logged is no sink", Occlusion.starting(List.of()), false);
+        check("a removed window is no sink", Occlusion.starting(List.of(unconnected)), false);
+        check("another window came after the sink", Occlusion.starting(List.of(misdirected, sinking,
+                "Dropping injected touch event: Injected event targeted at uid 10075 would be dispatched to window 'a1 Dialog' owned by uid 1000.")), false);
+        check("a drop beats a sink", Occlusion.starting(List.of(sinking, "Dropping untrusted touch event due to com.overlay/10090")), false);
+
         check("nothing dropped", Occlusion.find(List.of("Dropping event because no targets were found: MotionEvent(...)"), at), null);
         check("bad uid", Occlusion.find(List.of("Dropping untrusted touch event due to x/abc"), at), null);
         check("long names cut", Occlusion.clean("x".repeat(500)).length(), 128);

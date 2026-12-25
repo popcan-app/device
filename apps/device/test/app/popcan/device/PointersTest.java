@@ -231,6 +231,44 @@ public final class PointersTest {
             return Pointers.Cover.GONE;
         }), Pointers.REFUSED);
 
+        for (int shows : new int[] {0, 2, Integer.MAX_VALUE}) {
+            c = new FakeClock();
+            long pressed = c.t;
+            d = new Dispatcher();
+            d.window = false;
+            d.clock = c;
+            d.owner = 1000;
+            Dispatcher app = d;
+            int[] checks = new int[1];
+            s = new Pointers.Stroke(d, 10075, c.t, true);
+            int r = s.press(c, Pointers.DOWN, one, true, () -> {
+                if (checks[0]++ == shows) {
+                    app.window = true;
+                    app.owner = 10075;
+                }
+                return Pointers.Cover.STARTING;
+            });
+            check("a press before the app's window is up " + shows, r, shows == Integer.MAX_VALUE ? Pointers.REFUSED : Pointers.LANDED);
+            check("stays within the settle time " + shows, c.t - pressed <= Pointers.SETTLE_MS, true);
+            int sent = 0;
+            for (String l : d.log) if (l.startsWith("DOWN") && !l.equals("DOWN?")) sent++;
+            check("goes untargeted only once " + shows, sent, r == Pointers.LANDED ? 3 : 2);
+        }
+
+        c = new FakeClock();
+        d = new Dispatcher();
+        d.window = false;
+        d.clock = c;
+        d.owner = 1000;
+        Dispatcher dialog = d;
+        int[] looks = new int[1];
+        s = new Pointers.Stroke(d, 10075, c.t, true);
+        check("a window of another uid that comes up instead is refused", s.press(c, Pointers.DOWN, one, true, () -> {
+            dialog.window = true;
+            return looks[0]++ == 0 ? Pointers.Cover.STARTING : Pointers.Cover.UNKNOWN;
+        }), Pointers.REFUSED);
+        check("and never touched", String.join(" ", d.log).endsWith("DOWN?"), true);
+
         for (int removals : new int[] {1, 2}) {
             c = new FakeClock();
             d = new Dispatcher();

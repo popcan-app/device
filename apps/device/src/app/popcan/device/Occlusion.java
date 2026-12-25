@@ -9,6 +9,7 @@ final class Occlusion {
     private static final String ENTRY = "* package=";
     private static final String DROP = "Dropping untrusted touch event due to ", OCCLUDED = "Untrusted touch due to occlusion";
     private static final String UNCONNECTED = "Not sending touch to ", NO_CONNECTION = " because there's no corresponding connection";
+    private static final String MISDIRECTED = "Dropping injected touch event: ", SINKING = "Not sending touch gesture to ", SINK = " ActivityRecordInputSink ";
     private static final int MAX_NAME = 128;
     private static final float NEAR = 1.5f;
 
@@ -54,6 +55,16 @@ final class Occlusion {
             if (t.startsWith(UNCONNECTED) && t.endsWith(NO_CONNECTION)) unconnected = true;
         }
         return unconnected;
+    }
+
+    static boolean starting(List<String> messages) {
+        boolean sink = false;
+        for (String m : messages) {
+            String t = m.trim();
+            if (t.startsWith(DROP) || t.startsWith(STACK) || t.startsWith(OCCLUDED)) return false;
+            if (t.startsWith(MISDIRECTED) || t.startsWith(SINKING) || t.startsWith(UNCONNECTED)) sink = t.contains(SINK);
+        }
+        return sink;
     }
 
     static List<Found> parse(List<String> messages) {

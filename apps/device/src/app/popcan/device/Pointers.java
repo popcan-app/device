@@ -80,7 +80,7 @@ final class Pointers {
     }
 
     interface Cover {
-        int UNKNOWN = 0, COVERED = 1, GONE = 2;
+        int UNKNOWN = 0, COVERED = 1, GONE = 2, STARTING = 3;
 
         int check();
     }
@@ -140,7 +140,8 @@ final class Pointers {
         }
 
         int press(Clock c, int action, P[] ps, boolean wait, Cover cover) throws Exception {
-            boolean first = true, refused = false;
+            boolean first = true, refused = false, starting = false;
+            int top = uid;
             long from = c.now();
             while (true) {
                 long t = c.now();
@@ -148,7 +149,12 @@ final class Pointers {
                 try {
                     ok = send(t, action, ps, wait);
                 } catch (Mismatch m) {
-                    if (!first || !starts(action)) return REFUSED;
+                    if (!starts(action)) return REFUSED;
+                    if (!first) {
+                        if (!starting || cover.check() != Cover.STARTING || c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return REFUSED;
+                        c.sleep(SETTLE_STEP_MS);
+                        continue;
+                    }
                     uid = -1;
                     first = false;
                     continue;
@@ -162,6 +168,10 @@ final class Pointers {
                 if (!starts(action) || c.now() - t >= SLOW_MS) return REFUSED;
                 int k = cover.check();
                 if (k == Cover.COVERED) return COVERED;
+                if (k == Cover.STARTING) {
+                    starting = true;
+                    uid = top;
+                }
                 if (k == Cover.UNKNOWN || uid < 0 || c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return REFUSED;
                 c.sleep(SETTLE_STEP_MS);
             }
