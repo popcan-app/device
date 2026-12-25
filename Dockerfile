@@ -180,7 +180,7 @@ RUN set -eux; \
 COPY apps/device/ /w/app/
 COPY apps/build.sh /w/
 RUN set -eux; mkdir /w/test-classes; \
-    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/src/app/popcan/device/Pointers.java /w/app/src/app/popcan/device/Pcm.java /w/app/src/app/popcan/device/Levels.java /w/app/src/app/popcan/device/NetChoice.java /w/app/src/app/popcan/device/FrameSize.java /w/app/src/app/popcan/device/Grants.java \
+    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/src/app/popcan/device/LockedAgain.java /w/app/src/app/popcan/device/Pointers.java /w/app/src/app/popcan/device/Pcm.java /w/app/src/app/popcan/device/Levels.java /w/app/src/app/popcan/device/NetChoice.java /w/app/src/app/popcan/device/FrameSize.java /w/app/src/app/popcan/device/Grants.java \
       /w/app/src/app/popcan/device/Occlusion.java /w/app/src/app/popcan/device/ServicesWord.java \
       /w/app/src/app/popcan/device/StoreJson.java /w/app/src/app/popcan/device/StoreReply.java /w/app/src/app/popcan/device/StoreSigners.java \
       /w/app/src/app/popcan/device/StoreJobs.java /w/app/src/app/popcan/device/TrustedChromium.java \
@@ -202,7 +202,7 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/test/app/popcan/device/FirstTouchTest.java /w/app/test/app/popcan/device/LaneTest.java \
       /w/app/test/app/popcan/device/EmptyPageTest.java /w/app/test/app/popcan/device/ScrollsTest.java \
       /w/app/test/app/popcan/device/PlatformAppsTest.java /w/app/test/app/popcan/device/AgentPolicyTest.java \
-      /w/app/test/app/popcan/device/OverwriteTest.java /w/app/test/app/popcan/device/CalendarPageTest.java; \
+      /w/app/test/app/popcan/device/OverwriteTest.java /w/app/test/app/popcan/device/LockedAgainTest.java /w/app/test/app/popcan/device/CalendarPageTest.java; \
     java -cp /w/test-classes app.popcan.device.SplitsTest; \
     java -cp /w/test-classes app.popcan.device.PointersTest; \
     java -cp /w/test-classes app.popcan.device.PcmTest; \
@@ -237,6 +237,7 @@ RUN set -eux; mkdir /w/test-classes; \
     java -cp /w/test-classes app.popcan.device.PlatformAppsTest; \
     java -cp /w/test-classes app.popcan.device.AgentPolicyTest; \
     java -cp /w/test-classes app.popcan.device.OverwriteTest; \
+    java -cp /w/test-classes app.popcan.device.LockedAgainTest; \
     java -cp /w/test-classes app.popcan.device.CalendarPageTest; \
     rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \

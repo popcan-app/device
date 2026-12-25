@@ -528,8 +528,11 @@ final class Profiles {
             throw new Server.Failure("rejected", "failed to start user " + userId);
         }
         long deadline = SystemClock.uptimeMillis() + START_TIMEOUT_MS;
+        LockedAgain locked = new LockedAgain();
         while (SystemClock.uptimeMillis() < deadline) {
-            if (isRunning(um, handle) && isUnlocked(um, handle)) return;
+            boolean running = isRunning(um, handle);
+            if (running && isUnlocked(um, handle)) return;
+            if (locked.unlockNow(SystemClock.uptimeMillis(), running && !hasKey(userId))) unlock(am, userId);
             SystemClock.sleep(50);
         }
         throw new Server.Failure("timeout", "profile user " + userId + " did not unlock");
@@ -563,6 +566,15 @@ final class Profiles {
             }
             SystemClock.sleep(50);
         }
+    }
+
+    private static boolean hasKey(int userId) throws Exception {
+        return (Boolean) StorageManager.class.getMethod("isCeStorageUnlocked", int.class).invoke(null, userId);
+    }
+
+    private static void unlock(Object am, int userId) throws Exception {
+        Log.i(App.TAG, "profile " + userId + " was locked while it started, unlocking it again");
+        am.getClass().getMethod("unlockUser2", int.class, Class.forName("android.os.IProgressListener")).invoke(am, userId, null);
     }
 
     private static boolean isRunning(UserManager um, UserHandle handle) throws Exception {

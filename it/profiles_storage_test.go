@@ -82,6 +82,30 @@ func TestProfileStorageEndsBesideAnother(t *testing.T) {
 	}
 }
 
+func TestProfileStartsRightAfterItsStop(t *testing.T) {
+	phase(t, "")
+	since := time.Now().UnixMilli()
+	user := cloneProfile(t, "it-quick", true)
+	storageUp(t, since, user)
+	begun := time.Now().UnixMilli()
+	for round := range 24 {
+		again := time.Now().UnixMilli()
+		if _, err := dev.ProfilesStop(ctxFor(t, time.Minute), proto.ProfileStop{User: user}); err != nil {
+			t.Fatal(err)
+		}
+		if round%2 == 0 {
+			eventually(t, 30*time.Second, "Android locks the stopped profile", func() bool {
+				return tagSays(t, again, "ActivityManager", "CE storage for user #")
+			})
+		} else {
+			time.Sleep(time.Duration(round) * 20 * time.Millisecond)
+		}
+		startAgain(t, user)
+	}
+	t.Logf("locked again by Android: %t, unlocked again: %t",
+		tagSays(t, begun, "ActivityManager", "got locked unexpectedly"), tagSays(t, begun, "Popcan", "unlocking it again"))
+}
+
 const mediaPkg = "com.android.providers.media.module"
 
 func probeDoes(t *testing.T, what string, params url.Values) {
