@@ -140,7 +140,7 @@ final class Pointers {
         }
 
         int press(Clock c, int action, P[] ps, boolean wait, Cover cover) throws Exception {
-            boolean first = true, refused = false, starting = false;
+            boolean first = true, refused = false;
             int top = uid;
             long from = c.now();
             while (true) {
@@ -151,7 +151,8 @@ final class Pointers {
                 } catch (Mismatch m) {
                     if (!starts(action)) return REFUSED;
                     if (!first) {
-                        if (!starting || cover.check() != Cover.STARTING || c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return REFUSED;
+                        if (cover.check() != Cover.STARTING || c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return REFUSED;
+                        refused = false;
                         c.sleep(SETTLE_STEP_MS);
                         continue;
                     }
@@ -164,14 +165,11 @@ final class Pointers {
                     owned = starts(action) && uid >= 0 && (closing || refused);
                     return LANDED;
                 }
-                refused = true;
                 if (!starts(action) || c.now() - t >= SLOW_MS) return REFUSED;
                 int k = cover.check();
                 if (k == Cover.COVERED) return COVERED;
-                if (k == Cover.STARTING) {
-                    starting = true;
-                    uid = top;
-                }
+                refused = k == Cover.GONE;
+                if (k == Cover.STARTING) uid = top;
                 if (k == Cover.UNKNOWN || uid < 0 || c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return REFUSED;
                 c.sleep(SETTLE_STEP_MS);
             }

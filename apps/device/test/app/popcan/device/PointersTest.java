@@ -269,6 +269,42 @@ public final class PointersTest {
         }), Pointers.REFUSED);
         check("and never touched", String.join(" ", d.log).endsWith("DOWN?"), true);
 
+        c = new FakeClock();
+        d = new Dispatcher();
+        d.window = true;
+        d.clock = c;
+        d.coveredUntil = Long.MAX_VALUE;
+        Dispatcher left = d;
+        int[] steps = new int[1];
+        s = new Pointers.Stroke(d, 10075, c.t, false);
+        check("a removed window that leaves only the sink is waited for", s.press(c, Pointers.DOWN, one, true, () -> {
+            left.coveredUntil = 0;
+            left.owner = steps[0]++ == 0 ? 1000 : 10075;
+            return steps[0] == 1 ? Pointers.Cover.GONE : Pointers.Cover.STARTING;
+        }), Pointers.LANDED);
+
+        c = new FakeClock();
+        d = new Dispatcher();
+        d.clock = c;
+        d.owner = 1000;
+        d.removals = 1;
+        FakeClock fresh = c;
+        Dispatcher menuApp = d;
+        int[] presses = new int[1];
+        boolean[] ended = new boolean[1];
+        Pointers.gesture(d, c, 10075, false, st -> {
+            presses[0]++;
+            st.press(fresh, Pointers.DOWN, one, true, () -> {
+                menuApp.window = true;
+                menuApp.owner = 10075;
+                return Pointers.Cover.STARTING;
+            });
+            fresh.t += 50;
+            ended[0] = st.follow(fresh, Pointers.UP, one, true);
+        });
+        check("a window that came up and goes away on the down gets no second tap", presses[0], 1);
+        check("and its up is refused", ended[0], false);
+
         for (int removals : new int[] {1, 2}) {
             c = new FakeClock();
             d = new Dispatcher();

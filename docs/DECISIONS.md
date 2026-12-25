@@ -1059,5 +1059,7 @@ Decided by the agent; the maintainer may revisit.
 
 A tap two seconds after a browser came back to the front was `rejected`. The activity was on top, but it had not finished drawing: with nobody watching, the compositor runs slowly, and Chromium needed two seconds for its first picture. Until then the only input window at the point is the activity's own `ActivityRecordInputSink`, which belongs to uid 1000 and takes no touches. The targeted press was refused as another uid's window, the untargeted one reached nothing, and 79 gave up at once. The tap itself speeds the compositor up, and the browser finished drawing 62 ms later.
 
-- **The sink counts as a window on its way.** When the dispatcher's last word about the point names a sink, and nothing was dropped as untrusted, the first touch is sent again every 50 ms within the same second, aimed at the top app only.
+- **The sink counts as a window on its way.** When the dispatcher's last word about the point names a sink of uid 1000, and nothing was dropped as untrusted, the first touch is sent again every 50 ms within the same second, aimed at the top app only.
 - **Nobody else gets the touch.** A window of another uid that appears during the wait is never touched, as in 79.
+- **No restart for it.** A `down` that waited only for the window to come up is not sent again when that window goes away on it: it was not closing before the `down`, which is what 79 asks for.
+- **The price.** A point where the top app never has a window, beside a dialog-sized activity for example, is `rejected` after that second instead of at once.
