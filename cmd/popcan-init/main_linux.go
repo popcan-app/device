@@ -30,14 +30,21 @@ const (
 // writes are removed at build time): netbpfload relaxes unprivileged BPF and
 // exits, rebooting Android, when the write fails, so each gets a plain file
 // bind-mounted over it that takes the write instead of the kernel.
-// kptr_restrict and mmap_rnd_bits stay real: init aborts unless it can raise
-// them, and raising them only hardens the node.
 var guarded = []string{
 	"/proc/sys/kernel/unprivileged_bpf_disabled", "/proc/sys/kernel/modprobe", "/proc/sys/kernel/sysrq",
 	"/proc/sys/kernel/hung_task_timeout_secs", "/proc/sys/kernel/hung_task_check_count", "/proc/sys/kernel/hung_task_warnings",
 	"/proc/sys/kernel/sched_schedstats", "/proc/sys/kernel/perf_event_paranoid",
 	"/proc/sys/vm/watermark_scale_factor", "/proc/sys/vm/watermark_boost_factor", "/proc/sys/vm/mmap_min_addr",
 }
+
+// realSysctls stay writable: init aborts unless it can raise them, and raising
+// them only hardens the node.
+var realSysctls = []string{
+	"/proc/sys/kernel/kptr_restrict", "/proc/sys/vm/mmap_rnd_bits", "/proc/sys/vm/mmap_rnd_compat_bits",
+}
+
+// nodeProc are the other parts of /proc that reach the node's kernel.
+var nodeProc = []string{"/proc/irq", "/proc/bus", "/proc/fs"}
 
 const decoyDir = "/dev/.popcan-sysctl"
 
@@ -176,30 +183,37 @@ func mountCgroup() error {
 	return nil
 }
 
-// protectSysctls makes /proc/sys read-only except /proc/sys/net in the
-// wrapper's own view. Android's init mounts a fresh procfs over /proc, which
-// hides these binds, so guard repeats them on top of that mount.
-func protectSysctls() error {
-	steps := []struct {
-		target string
-		flags  uintptr
-	}{
-		{procSys, syscall.MS_BIND},
-		{procSys, syscall.MS_BIND | syscall.MS_REMOUNT | syscall.MS_RDONLY | procFlags},
-		{procSysNet, syscall.MS_BIND},
-		{procSysNet, syscall.MS_BIND | syscall.MS_REMOUNT | procFlags},
+// protectSysctls makes /proc/sys read-only except /proc/sys/net and the files
+// in writable. Android's init mounts a fresh procfs over /proc, which hides
+// these binds, so guard repeats them on top of that mount.
+func protectSysctls(writable ...string) error {
+	if err := bindSelf(procSys, syscall.MS_RDONLY); err != nil {
+		return err
 	}
-	for _, s := range steps {
-		if err := syscall.Mount(s.target, s.target, "", s.flags, ""); err != nil {
-			return fmt.Errorf("mount %s (flags %#x): %w", s.target, s.flags, err)
+	if err := bindSelf(procSysNet, 0); err != nil {
+		return err
+	}
+	for _, file := range writable {
+		if err := bindSelf(file, 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
 	}
 	return nil
 }
 
-// guard waits for init's own procfs mount on /proc and then bind-mounts the
-// guarded sysctls read-only on top of it; the container's mounts propagate
-// to the mount namespaces init creates later.
+func bindSelf(target string, access uintptr) error {
+	if err := syscall.Mount(target, target, "", syscall.MS_BIND, ""); err != nil {
+		return fmt.Errorf("bind %s: %w", target, err)
+	}
+	if err := syscall.Mount(target, target, "", syscall.MS_BIND|syscall.MS_REMOUNT|access|procFlags, ""); err != nil {
+		return fmt.Errorf("remount %s: %w", target, err)
+	}
+	return nil
+}
+
+// guard waits for init's own procfs mount on /proc, makes what reaches the
+// node's kernel read-only in it and binds the guarded sysctls' plain files on
+// top; the mount namespaces init creates later copy these mounts.
 func guard() error {
 	initial, err := procMounts()
 	if err != nil {
@@ -224,6 +238,14 @@ func guard() error {
 	}
 	if err := coverSysrq(); err != nil {
 		return err
+	}
+	if err := protectSysctls(realSysctls...); err != nil {
+		return err
+	}
+	for _, dir := range nodeProc {
+		if err := bindSelf(dir, syscall.MS_RDONLY); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	for _, file := range guarded {
 		cur, err := os.ReadFile(file)

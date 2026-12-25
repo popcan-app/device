@@ -4,7 +4,7 @@
 # scripts/boot.sh does on an internal management network plus an uplink, starts a peer on the
 # management network (and, as a far host behind the uplink, on the uplink), runs the suite from a sidecar sharing the device's network namespace,
 # counting what every app uid sends from the first second of a boot (phase count),
-# checks that the node's sysrq is out of Android's reach and that a phone whose guard fails ends,
+# checks that the node's sysrq and kernel settings are out of Android's reach and that a phone whose guard fails ends,
 # stops the device cleanly (exit code 0 within 30 s) and starts it for the restart and again
 # phases, and removes every container, network and volume
 # it made (IT_KEEP=1 keeps them). The device's log of every boot stays in IT_WORK/logcat.txt.
@@ -82,6 +82,16 @@ guarded() {
   # shellcheck disable=SC2016
   docker exec "$name-device" /system/bin/sh -c '
     [ /proc/sysrq-trigger -ef /dev/.popcan-sysctl/sysrq-trigger ] || { echo "it: the sysrq trigger of the node is open"; exit 1; }
+    for f in kernel/core_pattern kernel/core_pipe_limit kernel/panic kernel/panic_on_oops fs/suid_dumpable fs/file-max vm/drop_caches vm/overcommit_memory; do
+      [ -e "/proc/sys/$f" ] || { echo "it: no /proc/sys/$f"; exit 1; }
+      if (: >> "/proc/sys/$f") 2>/dev/null; then echo "it: root in the phone can write /proc/sys/$f"; exit 1; fi
+    done
+    if grep -q " /sys/kernel/debug " /proc/1/mountinfo; then echo "it: the debugfs of the node is mounted"; exit 1; fi
+    for f in /proc/[0-9]*/mountinfo; do
+      if grep -q " / /proc rw" "$f" 2>/dev/null && ! grep -q " /sys /proc/sys ro," "$f" 2>/dev/null; then
+        echo "it: $(tr "\0" " " < "${f%/mountinfo}/cmdline") sees the kernel settings of the node writable"; exit 1
+      fi
+    done
     n=$(grep "^Seccomp_filters:" /proc/1/status | tr -dc 0-9)
     [ "${n:-2}" -ge 2 ] || { echo "it: init has $n seccomp filters"; exit 1; }'
 }

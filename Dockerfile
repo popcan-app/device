@@ -531,7 +531,7 @@ RUN set -eux; \
     sh /lmkd.sh /lmkd.prop /out/vendor/build.prop /out/system/build.prop /out/odm/etc/build.prop /out/system/product/etc/build.prop
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS rc
-COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /vendor/etc/init/rild.rc /vendor/etc/init/android.hardware.bluetooth@1.1-service.sim.rc /in/
+COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /system/etc/init/init-debug.rc /vendor/etc/init/rild.rc /vendor/etc/init/android.hardware.bluetooth@1.1-service.sim.rc /in/
 COPY --from=redroid /system/etc/init/perfetto.rc /system/etc/init/traced_perf.rc /system/etc/init/heapprofd.rc /system/etc/init/dmesgd.rc /system/etc/init/profcollectd.rc /system/etc/init/llkd.rc /in/
 COPY build/memory/services.sh /
 RUN set -eux; \
@@ -548,6 +548,8 @@ RUN set -eux; \
     sed -i '/^    mount debugfs debugfs \/sys\/kernel\/debug mode=755$/d' /out/redroid.common.rc; \
     printf '\non early-init && property:ro.boot.redroid_gpu_mode=host\n    mount debugfs debugfs /sys/kernel/debug mode=755\n\non early-init && property:ro.boot.redroid_gpu_mode=auto\n    mount debugfs debugfs /sys/kernel/debug mode=755\n' >> /out/redroid.common.rc; \
     : > /out/wifi.rc; \
+    grep -q '^    mount debugfs debugfs /sys/kernel/debug$' /in/init-debug.rc; \
+    : > /out/init-debug.rc; \
     for f in wificond.rc incidentd.rc rild.rc android.hardware.bluetooth@1.1-service.sim.rc; do \
       awk '{print} /^service (wificond|incidentd|vendor\.ril-daemon|vendor\.bluetooth-1-1) / {print "    disabled"}' "/in/$f" > "/out/$f"; \
       grep -q '^    disabled$' "/out/$f"; \
@@ -562,6 +564,7 @@ FROM redroid AS assembled
 COPY --from=emu /out/ /
 COPY --from=rc --chown=0:0 --chmod=644 /out/init.rc /system/etc/init/hw/init.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/wifi.rc /system/etc/init/wifi.rc
+COPY --from=rc --chown=0:0 --chmod=644 /out/init-debug.rc /system/etc/init/init-debug.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/wificond.rc /system/etc/init/wificond.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/incidentd.rc /system/etc/init/incidentd.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/perfetto.rc /out/traced_perf.rc /out/heapprofd.rc /out/dmesgd.rc /out/profcollectd.rc /out/llkd.rc /system/etc/init/
