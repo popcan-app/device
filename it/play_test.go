@@ -202,10 +202,13 @@ func TestPlayProfileOnly(t *testing.T) {
 		_, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: splitPkg, User: user})
 		return err == nil
 	})
+	var uid int
 	eventually(t, 30*time.Second, "the app runs in the profile", func() bool {
-		return slices.ContainsFunc(processes(t, splitPkg), func(p proto.Process) bool { return p.UID/perUser == user })
+		return slices.ContainsFunc(processes(t, splitPkg), func(p proto.Process) bool {
+			uid = p.UID
+			return p.UID/perUser == user
+		})
 	})
-	uid := processes(t, splitPkg)[0].UID
 	t.Cleanup(func() { keepFromAgents(t) })
 	keepFromAgents(t, splitPkg)
 	if l, err := dev.LogsRead(ctx, proto.LogFilter{UID: &uid}); err != nil || len(l.Entries) == 0 {
