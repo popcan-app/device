@@ -1,6 +1,6 @@
 # Popcan device image
 
-Android 16 in a container for [Popcan](https://popcan.app): redroid's 64-bit-only base prepared to be driven from a web panel. Published as `ghcr.io/popcan-app/device:16` (also `:16-<commit sha>` and `:latest`) for `linux/amd64` and `linux/arm64`.
+The phone of [Popcan](https://popcan.app), a virtual phone on your own server that runs Android apps. It is Android 16 in a container: redroid's 64-bit-only base prepared to be driven from a web panel. Published as `ghcr.io/popcan-app/device:16` (also `:16-<commit sha>` and `:latest`) for `linux/amd64` and `linux/arm64`.
 
 What it adds to redroid:
 
@@ -212,7 +212,7 @@ Not verified here: sound output from Chromium or a WebView, alongside a micropho
 
 ## Building
 
-`make fixtures` builds the installer's test packages into `bin/fixtures` (never shipped). `make image` builds one platform (`PLATFORM=linux/arm64` by default) with the pins from `versions/16.yaml` (see [Versions](#versions)); build arguments `GPU=mesa` (amd64 Vulkan drivers), `NDK_TRANSLATION=on` (amd64 runs arm64 apps, Android SDK licence), `BLUETOOTH=on|off|auto`, `CAMERA=on|off`, `NFC=on|off`. The Android SDK tools run as `linux/amd64`, emulated on an arm64 builder.
+`make fixtures` builds the installer's test packages into `bin/fixtures` (never shipped). `make image` builds one platform (`PLATFORM=linux/arm64` by default) with the pins from `versions/16.yaml` (see [Versions](#versions)); build arguments `GPU=mesa` (amd64 Vulkan drivers), `NDK_TRANSLATION=on` (amd64 runs arm64 apps; for your own machine only, since the Android SDK licence does not let anybody pass these files on, and a build with a version of its own refuses it), `BLUETOOTH=on|off|auto`, `CAMERA=on|off`, `NFC=on|off`. The Android SDK tools run as `linux/amd64`, emulated on an arm64 builder.
 
 ## Integration suite
 
@@ -240,3 +240,7 @@ Popcan's own code here is source available under the [PolyForm Shield License 1.
 Android, redroid, Chromium and the other third-party parts, in the repository and in the image, keep their own licences. [NOTICE](NOTICE) lists them and names the rights holder of Popcan's code; the image carries it with `LICENSE` and `LICENSES/Apache-2.0.txt` in `/system/etc/popcan/`.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to contribute and how to accept the [contributor agreement](CLA.md).
+
+## Trademarks
+
+Popcan is an independent product. It is not affiliated with, endorsed by or sponsored by the companies named here. Android, Chromium, Gemini, Google and Google Play are trademarks of Google LLC. Claude and Claude Code are trademarks of Anthropic, PBC. OpenAI, ChatGPT and Codex are trademarks of OpenAI. GitHub and GitHub Copilot are trademarks of GitHub, Inc. Docker is a trademark of Docker, Inc. "WireGuard" and the "WireGuard" logo are registered trademarks of Jason A. Donenfeld. Other names belong to their owners.

@@ -215,6 +215,7 @@ jobs:
             ${{ needs.plan.outputs.args }}
             POPCAN_VERSION=16-${{ github.sha }}
           labels: |
+            org.opencontainers.image.description=The phone of Popcan, a virtual phone on your own server. Runs Android apps.
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           provenance: mode=max
