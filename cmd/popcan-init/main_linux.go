@@ -44,7 +44,7 @@ var realSysctls = []string{
 }
 
 // nodeProc are the other parts of /proc that reach the node's kernel.
-var nodeProc = []string{"/proc/irq", "/proc/bus", "/proc/fs"}
+var nodeProc = []string{"/proc/irq", "/proc/bus", "/proc/fs", "/proc/scsi", "/proc/acpi"}
 
 const decoyDir = "/dev/.popcan-sysctl"
 
@@ -76,7 +76,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init:", err)
 		os.Exit(1)
 	}
-	if err := protectSysctls(); err != nil {
+	if err := protectSysctls(nil, nil); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init:", err)
 		os.Exit(1)
 	}
@@ -184,10 +184,12 @@ func mountCgroup() error {
 }
 
 // protectSysctls makes /proc/sys read-only except /proc/sys/net and the files
-// in writable. Android's init mounts a fresh procfs over /proc, which hides
-// these binds, so guard repeats them on top of that mount.
-func protectSysctls(writable ...string) error {
-	if err := bindSelf(procSys, syscall.MS_RDONLY); err != nil {
+// in writable, and binds plain files over those in covered. Android's init
+// mounts a fresh procfs over /proc, which hides these binds, so guard repeats
+// them on top of that mount. Read-only comes last: init aborts when a write of
+// its own fails in between.
+func protectSysctls(writable, covered []string) error {
+	if err := bindSelf(procSys, 0); err != nil {
 		return err
 	}
 	if err := bindSelf(procSysNet, 0); err != nil {
@@ -198,13 +200,30 @@ func protectSysctls(writable ...string) error {
 			return err
 		}
 	}
-	return nil
+	for _, file := range covered {
+		cur, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		decoy := filepath.Join(decoyDir, filepath.Base(file))
+		if err := os.WriteFile(decoy, cur, 0o600); err != nil {
+			return err
+		}
+		if err := syscall.Mount(decoy, file, "", syscall.MS_BIND, ""); err != nil {
+			return fmt.Errorf("bind %s over %s: %w", decoy, file, err)
+		}
+	}
+	return remount(procSys, syscall.MS_RDONLY)
 }
 
 func bindSelf(target string, access uintptr) error {
 	if err := syscall.Mount(target, target, "", syscall.MS_BIND, ""); err != nil {
 		return fmt.Errorf("bind %s: %w", target, err)
 	}
+	return remount(target, access)
+}
+
+func remount(target string, access uintptr) error {
 	if err := syscall.Mount(target, target, "", syscall.MS_BIND|syscall.MS_REMOUNT|access|procFlags, ""); err != nil {
 		return fmt.Errorf("remount %s: %w", target, err)
 	}
@@ -239,25 +258,12 @@ func guard() error {
 	if err := coverSysrq(); err != nil {
 		return err
 	}
-	if err := protectSysctls(realSysctls...); err != nil {
+	if err := protectSysctls(realSysctls, guarded); err != nil {
 		return err
 	}
 	for _, dir := range nodeProc {
 		if err := bindSelf(dir, syscall.MS_RDONLY); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
-		}
-	}
-	for _, file := range guarded {
-		cur, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
-		decoy := filepath.Join(decoyDir, filepath.Base(file))
-		if err := os.WriteFile(decoy, cur, 0o600); err != nil {
-			return err
-		}
-		if err := syscall.Mount(decoy, file, "", syscall.MS_BIND, ""); err != nil {
-			return fmt.Errorf("bind %s over %s: %w", decoy, file, err)
 		}
 	}
 	return nil
