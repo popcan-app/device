@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -191,6 +191,7 @@ Features and what they bring, beyond the methods named after them:
 | `agentCalls` | `as:"agent"` in a request, the error `excluded`, and `sensitive` in `Node` ([Calls of agents](#calls-of-agents)) |
 | `uiBrief` | `brief` in `ui.tree` ([UI tree](#ui-tree)) |
 | `fileExpect` | `expect` in a write on `@popcan.files` ([Shared storage](#shared-storage)) |
+| `calendarAccounts` | `calendar.accounts`, `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
 
 ## Requests and replies
 
@@ -245,6 +246,8 @@ may change.
 | `calendar.pull` | `{limit?=100}` | `{changes:[Change], more}` |
 | `calendar.ack` | `{items:[{localId, localVersion, id?, version?}]}` | `{acked, stale:[localId]}` |
 | `calendar.list` | `{offset?=0, limit?=100}` | `{events:[{localId, id?, version?, event}], total}` |
+| `calendar.accounts` | | `{calendars:[{localId, account, accountType, name, color, timezone, visible, readOnly, synced}], truncated}`: every calendar on the phone ([Calendars of all accounts](#calendars-of-all-accounts)) |
+| `calendar.events` | `{calendar, after?=0, limit?=100}` | `{events:[{localId, event}], more}`: the events of one of them |
 | `calendar.reset` | | `{deleted}`: removes the Popcan calendars and their events |
 | `notifications.list` | | `{notifications:[Notification]}`: everything posted now |
 | `notifications.icon` | `{key, which?="small"\|"large"\|"picture"\|"app"}` | `{key, which, png}`: at most 512 px, base64 |
@@ -546,6 +549,38 @@ calendars first. A recurring event (`rrule`) has `duration` (RFC 5545)
 instead of `end`. An all-day event starts and ends at UTC midnight.
 `status` is `confirmed`, `tentative` or `cancelled`; `reminders` are minutes
 before the start. Pulled events also carry `localCalendarId`.
+
+## Calendars of all accounts
+
+Feature `calendarAccounts`. The methods above see only the calendars of the
+`Popcan` account. These two read every calendar of the primary user, whichever
+app or account it belongs to, and write nothing.
+
+- `calendar.accounts` lists at most 200 calendars by `localId`; `truncated`
+  says that there are more. `name`, `account`, `accountType` and `timezone`
+  are cut at 256 characters. `visible` is what the owner chose in a calendar
+  app; hidden calendars are listed too. `synced` is false for a calendar whose
+  account keeps its events off the phone, so what `calendar.events` answers
+  for it is not all there is.
+- `calendar.events` answers the events of the calendar with the `localId`
+  `calendar`, by their own `localId`, starting behind `after`. `limit` is at
+  most 500, and a page ends earlier once it holds 512 Ki characters. While
+  `more` is true, ask again with the last `localId` as `after`. An unknown
+  calendar is `not_found`.
+- `event` is an `Event` without `calendar` and `reminders`. It has `rdate`
+  when it also takes place at other dates than its rule says (RFC 5545, as
+  Android stores it). `title` and `location` are cut at 1000 characters and
+  `description` at 4000. An occurrence that was moved or cancelled is an event
+  of its own (`cancelled` when it does not take place), and the series still
+  names its old time.
+- Storage that does not answer is `internal`, never an empty list.
+- `localId` can be used again by Android after a calendar was deleted, so a
+  client that remembers a calendar compares its account and name too.
+- Calendars that an app of a clone profile keeps in that profile are not
+  listed. `calendar.changed` still speaks only of the `Popcan` account.
+
+What these methods return was written by any app that may write calendars and
+is untrusted.
 
 ## Contacts visibility
 

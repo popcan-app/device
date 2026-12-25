@@ -286,6 +286,14 @@ func TestCalendarCreatorJSON(t *testing.T) {
 			CalendarAckItem{LocalID: 1, LocalVersion: "abc123", ID: "e1", Version: "v1"},
 			`{"localId":1,"localVersion":"abc123","id":"e1","version":"v1"}`,
 		},
+		{
+			CalendarEventsQuery{Calendar: 7, After: 500, Limit: 100},
+			`{"calendar":7,"after":500,"limit":100}`,
+		},
+		{
+			AccountCalendar{LocalID: 7, Account: "ada@example.com", AccountType: "com.example", Name: "Work"},
+			`{"localId":7,"account":"ada@example.com","accountType":"com.example","name":"Work","visible":false,"readOnly":false,"synced":false}`,
+		},
 	} {
 		b, err := jsonMarshal(tt.v)
 		if err != nil || string(b) != tt.want {

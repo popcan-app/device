@@ -136,7 +136,7 @@ final class Server {
                 hello.getJSONArray("features").put("audioOut");
                 AppSettings.features(hello.getJSONArray("features"));
                 hello.getJSONArray("features").put("pendingChoices").put("guardedBinds");
-                hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief");
+                hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief").put("calendarAccounts");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -293,6 +293,10 @@ final class Server {
                 return p -> calendar().ack(p);
             case "calendar.list":
                 return p -> calendar().list(p);
+            case "calendar.accounts":
+                return p -> calendar().accounts(p);
+            case "calendar.events":
+                return p -> calendar().events(p);
             case "calendar.reset":
                 return p -> calendar().reset(p);
             case "notifications.list":

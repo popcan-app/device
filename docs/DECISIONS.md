@@ -982,3 +982,13 @@ A push took 27 to 32 minutes until its image was published, one job after anothe
 - **A stop can be called off.** `profiles.stop` answers once Android counts the profile as not running. If the profile is started again before Android has told everyone that it stops, Android drops the stop: the apps and the storage of the profile go on, and no session ends. That agrees with 130, where a session ends when the storage was really taken away. The tests wait for the profile's apps to end before they start it again.
 - **The DNS test needs no answer from outside.** It waited for the phone's own lookups to be answered by the internet, which takes over 10 s when the resolver does not answer. It now waits only until they leave the device.
 - **The log of a failed boot is kept.** The suite records the phone's log from its first second into `logcat.txt`, over every restart, since Android keeps only 256 KiB per buffer. CI keeps it for 5 days when a boot job fails. It is a test phone without accounts.
+
+## 134. The device API reads the calendars of every account (2026-12-25, amends 15)
+
+- **Two new methods instead of a wider `calendar.list`.** `calendar.calendars`, `list`, `pull` and `ack` belong together: they are the sync of Popcan's own account, whose ids and versions are the server's. `calendar.accounts` and `calendar.events` read what others keep on the phone and write nothing. The feature is `calendarAccounts`.
+- **One calendar at a time, by id.** A client can leave a calendar out without the phone ever sending its events, and one broken calendar does not hide the others. Pages start behind the last id and not at an offset, so an event that is deleted meanwhile does not push another one out of the answer.
+- **What is missing is said.** `synced:false` marks a calendar whose events the phone does not hold, `truncated` a list that was cut, and storage that does not answer is an error. An empty list would read as free time.
+- **Limits.** 200 calendars, 500 events and 512 Ki characters a page, texts cut like the server keeps them. Any app with the calendar permission can write here.
+- **Rejected: Android's `Instances` table.** It would repeat events exactly as the phone does, but only within a window, it fills tables of the provider for each new window, and the server shows and keeps events, not occurrences.
+- **Left out: calendars inside clone profiles.** Each profile has storage of its own that can be read only while the profile runs, and idle profiles are stopped.
+- **Not verified**: the boot suite with this change; `TestCalendarsOfOtherAccounts` was written and not run.

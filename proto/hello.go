@@ -81,6 +81,7 @@ const (
 	FeatureAgentCalls         = "agentCalls"
 	FeatureUIBrief            = "uiBrief"
 	FeatureFileExpect         = "fileExpect"
+	FeatureCalendarAccounts   = "calendarAccounts"
 )
 
 var Features = []string{
@@ -111,6 +112,7 @@ var Features = []string{
 	FeatureUIMoving,
 	FeatureAgentCalls,
 	FeatureUIBrief, FeatureFileExpect,
+	FeatureCalendarAccounts,
 }
 
 type Image struct {

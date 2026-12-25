@@ -106,6 +106,8 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("reader")) reader(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
         if (perms != null) perms(perms);
+        String calendar = getIntent().getStringExtra("calendar");
+        if (calendar != null) CalendarWrite.run(this, getIntent().getStringExtra("id"), calendar);
         String apk = getIntent().getStringExtra("install");
         if (apk != null) install(apk);
         String fetch = getIntent().getStringExtra("fetch");

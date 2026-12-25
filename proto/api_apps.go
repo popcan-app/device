@@ -266,6 +266,7 @@ type CalendarEvent struct {
 	RRule           string `json:"rrule,omitempty"`
 	Duration        string `json:"duration,omitempty"`
 	ExDate          string `json:"exdate,omitempty"`
+	RDate           string `json:"rdate,omitempty"`
 	Free            bool   `json:"free,omitempty"`
 	Status          string `json:"status,omitempty"`
 	Reminders       []int  `json:"reminders,omitempty"`
@@ -494,6 +495,43 @@ func (a API) CalendarList(ctx context.Context, p Page) (CalendarList, error) {
 
 func (a API) CalendarReset(ctx context.Context) (DeletedCount, error) {
 	return call[DeletedCount](ctx, a, "calendar.reset", nil)
+}
+
+// AccountCalendar is a calendar of any account on the phone. Synced is false when the phone does not keep its events.
+type AccountCalendar struct {
+	LocalID     int64  `json:"localId"`
+	Account     string `json:"account"`
+	AccountType string `json:"accountType"`
+	Name        string `json:"name"`
+	Color       string `json:"color,omitempty"`
+	Timezone    string `json:"timezone,omitempty"`
+	Visible     bool   `json:"visible"`
+	ReadOnly    bool   `json:"readOnly"`
+	Synced      bool   `json:"synced"`
+}
+
+type CalendarAccounts struct {
+	Calendars []AccountCalendar `json:"calendars"`
+	Truncated bool              `json:"truncated"`
+}
+
+type CalendarEventsQuery struct {
+	Calendar int64 `json:"calendar"`
+	After    int64 `json:"after,omitempty"`
+	Limit    int   `json:"limit,omitempty"`
+}
+
+type CalendarEvents struct {
+	Events []CalendarEntry `json:"events"`
+	More   bool            `json:"more"`
+}
+
+func (a API) CalendarAccounts(ctx context.Context) (CalendarAccounts, error) {
+	return call[CalendarAccounts](ctx, a, "calendar.accounts", nil)
+}
+
+func (a API) CalendarEvents(ctx context.Context, p CalendarEventsQuery) (CalendarEvents, error) {
+	return call[CalendarEvents](ctx, a, "calendar.events", p)
 }
 
 type NotificationChannel struct {

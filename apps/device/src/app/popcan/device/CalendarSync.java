@@ -36,7 +36,8 @@ final class CalendarSync {
     private static final String[] MINE_ARGS = {Accounts.TYPE, Accounts.NAME};
     private static final String[] EVENT_COLS = {Events._ID, Events._SYNC_ID, Events.SYNC_DATA1, Events.DELETED, Events.CALENDAR_ID,
         Events.TITLE, Events.DESCRIPTION, Events.EVENT_LOCATION, Events.DTSTART, Events.DTEND, Events.DURATION, Events.ALL_DAY,
-        Events.EVENT_TIMEZONE, Events.RRULE, Events.EXDATE, Events.AVAILABILITY, Events.STATUS, Events.SYNC_DATA2, Events.SYNC_DATA3};
+        Events.EVENT_TIMEZONE, Events.RRULE, Events.EXDATE, Events.AVAILABILITY, Events.STATUS, Events.SYNC_DATA2, Events.SYNC_DATA3,
+        Events.RDATE};
 
     static Uri handleIntent(Context ctx, Intent in, String callerPkg, int callerUser) {
         if (in == null) return null;
@@ -320,14 +321,9 @@ final class CalendarSync {
         }
     }
 
-    private JSONObject read(Cursor c) throws Exception {
+    private static JSONObject times(Cursor c) throws Exception {
         JSONObject e = new JSONObject();
-        String cal = calendarSource(c.getLong(4));
-        if (cal != null) e.put("calendar", cal);
         e.put("localCalendarId", c.getLong(4));
-        opt(e, "title", c, 5);
-        opt(e, "description", c, 6);
-        opt(e, "location", c, 7);
         e.put("start", c.getLong(8));
         if (!c.isNull(9)) e.put("end", c.getLong(9));
         opt(e, "duration", c, 10);
@@ -338,6 +334,16 @@ final class CalendarSync {
         e.put("free", !c.isNull(15) && c.getInt(15) == Events.AVAILABILITY_FREE);
         int st = c.isNull(16) ? Events.STATUS_CONFIRMED : c.getInt(16);
         e.put("status", st == Events.STATUS_TENTATIVE ? "tentative" : st == Events.STATUS_CANCELED ? "cancelled" : "confirmed");
+        return e;
+    }
+
+    private JSONObject read(Cursor c) throws Exception {
+        JSONObject e = times(c);
+        String cal = calendarSource(c.getLong(4));
+        if (cal != null) e.put("calendar", cal);
+        opt(e, "title", c, 5);
+        opt(e, "description", c, 6);
+        opt(e, "location", c, 7);
         JSONArray rem = new JSONArray();
         try (Cursor r = cr.query(sync(Reminders.CONTENT_URI), new String[] {Reminders.MINUTES}, Reminders.EVENT_ID + "=?",
                 new String[] {String.valueOf(c.getLong(0))}, Reminders.MINUTES)) {
@@ -459,6 +465,68 @@ final class CalendarSync {
             }
         }
         return new JSONObject().put("events", out).put("total", total);
+    }
+
+    /** Every calendar of the primary user, whichever account or app it belongs to. */
+    JSONObject accounts(JSONObject p) throws Exception {
+        JSONArray out = new JSONArray();
+        boolean truncated = false;
+        try (Cursor c = answered(cr.query(Calendars.CONTENT_URI, new String[] {Calendars._ID, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE,
+                Calendars.CALENDAR_DISPLAY_NAME, Calendars.CALENDAR_COLOR, Calendars.CALENDAR_TIME_ZONE, Calendars.VISIBLE,
+                Calendars.CALENDAR_ACCESS_LEVEL, Calendars.SYNC_EVENTS}, null, null, Calendars._ID))) {
+            while (c.moveToNext()) {
+                if (out.length() == CalendarPage.CALENDARS) {
+                    truncated = true;
+                    break;
+                }
+                String type = nonNull(c.getString(2));
+                boolean local = CalendarContract.ACCOUNT_TYPE_LOCAL.equals(type) || Accounts.TYPE.equals(type);
+                out.put(new JSONObject().put("localId", c.getLong(0))
+                        .put("account", CalendarPage.cut(nonNull(c.getString(1)), CalendarPage.NAME))
+                        .put("accountType", CalendarPage.cut(type, CalendarPage.NAME))
+                        .put("name", CalendarPage.cut(nonNull(c.getString(3)), CalendarPage.NAME))
+                        .put("color", String.format("#%06X", c.getInt(4) & 0xFFFFFF))
+                        .put("timezone", CalendarPage.cut(nonNull(c.getString(5)), CalendarPage.NAME))
+                        .put("visible", c.getInt(6) == 1)
+                        .put("readOnly", c.getInt(7) < Calendars.CAL_ACCESS_CONTRIBUTOR)
+                        .put("synced", local || c.getInt(8) == 1));
+            }
+        }
+        return new JSONObject().put("calendars", out).put("truncated", truncated);
+    }
+
+    JSONObject events(JSONObject p) throws Exception {
+        if (!p.has("calendar")) throw new Server.Failure("bad_params", "calendar is required");
+        String calendar = String.valueOf(p.getLong("calendar"));
+        String after = String.valueOf(Math.max(0, p.optLong("after", 0)));
+        try (Cursor c = answered(cr.query(Calendars.CONTENT_URI, new String[] {Calendars._ID}, Calendars._ID + "=?", new String[] {calendar}, null))) {
+            if (!c.moveToFirst()) throw new Server.Failure("not_found", "no calendar " + calendar);
+        }
+        CalendarPage page = new CalendarPage(Limits.limit(p));
+        JSONArray out = new JSONArray();
+        boolean more = false;
+        try (Cursor c = answered(cr.query(Events.CONTENT_URI, EVENT_COLS,
+                Events.CALENDAR_ID + "=? AND " + Events.DELETED + "=0 AND " + Events._ID + ">?", new String[] {calendar, after}, Events._ID))) {
+            while (c.moveToNext()) {
+                JSONObject e = times(c);
+                opt(e, "rdate", c, 19);
+                if (!c.isNull(5)) e.put("title", CalendarPage.cut(c.getString(5), CalendarPage.TITLE));
+                if (!c.isNull(6)) e.put("description", CalendarPage.cut(c.getString(6), CalendarPage.NOTE));
+                if (!c.isNull(7)) e.put("location", CalendarPage.cut(c.getString(7), CalendarPage.TITLE));
+                if (!page.take(e.toString().length())) {
+                    more = true;
+                    break;
+                }
+                out.put(new JSONObject().put("localId", c.getLong(0)).put("event", e));
+            }
+        }
+        return new JSONObject().put("events", out).put("more", more);
+    }
+
+    /** A provider that does not answer is a failure and not an empty calendar. */
+    private static Cursor answered(Cursor c) throws Server.Failure {
+        if (c == null) throw new Server.Failure("internal", "the calendar storage does not answer");
+        return c;
     }
 
     JSONObject reset(JSONObject p) throws Exception {

@@ -13,7 +13,7 @@ var Methods = []string{
 	"apps.list", "apps.icon", "apps.launch", "apps.stop", "apps.clearData", "apps.clearCache", "apps.running", "apps.freeze",
 	"profiles.list", "profiles.ensure", "profiles.remove", "profiles.stop", "profiles.policy", "profiles.install",
 	"contacts.push", "contacts.pull", "contacts.ack", "contacts.list", "contacts.reset", "contacts.visibility.set", "contacts.visibility.list",
-	"calendar.pushCalendars", "calendar.calendars", "calendar.push", "calendar.pull", "calendar.ack", "calendar.list", "calendar.reset",
+	"calendar.pushCalendars", "calendar.calendars", "calendar.push", "calendar.pull", "calendar.ack", "calendar.list", "calendar.reset", "calendar.accounts", "calendar.events",
 	"notifications.list", "notifications.icon", "notifications.open", "notifications.action", "notifications.dismiss", "notifications.snooze", "notifications.settings",
 	"passkeys.sync", "passkeys.list", "passkey.respond",
 	"autofill.offer", "autofill.respond", "autofill.fill",
