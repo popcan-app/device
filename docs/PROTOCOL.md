@@ -1359,8 +1359,8 @@ or an app in `excludePackages` is in front of another display. `ui.watch` and
 `ui.subscribe` hold it. Both are leases of 30 s, so a client that forgot about
 them or is gone doesn't keep the reader connected; it is let go when the last
 one ends, and the next call connects it again. When an app in
-`excludePackages` comes to the front it lets go at once, whatever holds it, and
-comes back for the leases when the app leaves.
+`excludePackages` comes to the front it lets go as soon as no read of another
+display runs, whatever holds it, and comes back for the leases when the app leaves.
 While [reading](#reading-the-screen) is `visible` and Popcan's accessibility
 service is on, every `ui.*` call reads through that service instead. Chromium and WebView
 build the page's tree only while an accessibility service is enabled, so
@@ -1615,8 +1615,8 @@ With `off` every `ui.*` call is `reading_off` for the owner too, except
 ending a `ui.watch` or `ui.subscribe` and the actions of `ui.global` that are
 keys (`back`, `home`, `recents`, `notifications`); subscriptions end with a
 `ui.snapshot` that has `paused:{reason:"off"}`. The reader lets go at once, and a
-call that was reading then ends with `reading_off`, never with a part of the
-screen; an action it had already done stays done. Text and sign-ins that need
+call that was reading then, an agent's `web.*` included, ends with `reading_off`,
+never with a part of the screen; an action it had already done stays done. Text and sign-ins that need
 the reader to find a field (`ime.commit` on a display without the editor,
 `autofill.fill`) are `reading_off`, and so is `web.*` for an agent. Pictures
 work. What an app marks as sensitive can then not be found, so **an agent's
@@ -1626,13 +1626,13 @@ that a keyboard gets and page tools called by the owner (`web.*`) don't use
 accessibility and go on.
 
 While an app in `excludePackages` is in front of any display the service is
-off and the reader lets go, whatever the mode, and [UI bridge](#ui-bridge)
+off and the reader lets go, once the reads that run have ended and whatever the mode, and [UI bridge](#ui-bridge)
 subscriptions pause. The app sees accessibility off because it is off. Nobody
 reads it, the owner's calls included: `ui.*` calls that read are `excluded`
 while it has a visible task or window on the display they name (any, without
 one), and so are `autofill.fill` and an `ime.commit` that needs the reader to
 find the field. The owner's pictures and touches work. A call that reads another display
-connects the reader for that time, which the app can notice. The list holds at
+connects the reader until 15 seconds after it at most, which the app can notice. The list holds at
 most 500 package names.
 
 `bridge` says whether the service should be on now and `service` whether
