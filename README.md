@@ -44,7 +44,7 @@ What it adds to redroid:
 
 ## Running it
 
-The host kernel needs binder (built-in `CONFIG_ANDROID_BINDERFS=y` on Alpine `linux-lts`, or `modprobe binder_linux` from `linux-modules-extra` on Ubuntu/Debian) and PSI (`/proc/pressure`; pass `psi=1` on kernels built with `CONFIG_PSI_DEFAULT_DISABLED=y` such as Alpine `linux-lts` so Android's `lmkd` does not block `ActivityManagerService`). Nothing else on the host changes; `mac80211_hwsim` is not required. [scripts/boot.sh](scripts/boot.sh) runs the image the way Popcan's Docker provider does, without `--privileged`:
+The host kernel needs binder (built-in `CONFIG_ANDROID_BINDERFS=y` on Alpine `linux-lts`, or `modprobe binder_linux` from `linux-modules-extra` on Ubuntu/Debian; since Linux 7.4 the driver is called `rust_binder`, which `scripts/boot.sh` takes too and no boot has tested yet) and PSI (`/proc/pressure`; pass `psi=1` on kernels built with `CONFIG_PSI_DEFAULT_DISABLED=y` such as Alpine `linux-lts` so Android's `lmkd` does not block `ActivityManagerService`). Nothing else on the host changes; `mac80211_hwsim` is not required. [scripts/boot.sh](scripts/boot.sh) runs the image the way Popcan's Docker provider does, without `--privileged`:
 
 ```sh
 IMAGE=ghcr.io/popcan-app/device:16 bash scripts/boot.sh

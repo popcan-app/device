@@ -22,6 +22,7 @@ test:
 	sh build/checks_test.sh
 	sh build/layers/test.sh
 	bash scripts/bump-browser_test.sh
+	bash scripts/binder-majors_test.sh
 	bash scripts/it-shard_test.sh
 	bash scripts/image-changed_test.sh
 	cc -std=c11 -O2 -Wall -Wextra -Werror -o "$${TMPDIR:-/tmp}/popcan-rate-test" build/hwcomposer/rate_test.c && "$${TMPDIR:-/tmp}/popcan-rate-test"

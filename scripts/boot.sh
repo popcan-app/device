@@ -17,11 +17,7 @@ port=${ADB_PORT-5555}
 seccomp=${SECCOMP:-}
 mgmt=${MGMT_NETWORK:-}
 
-binder=$(awk '$2 == "binder" {print $1}' /proc/devices)
-if [ -z "$binder" ]; then
-  echo "boot: the host kernel has no binder driver (modprobe binder_linux devices=binder,hwbinder,vndbinder)" >&2
-  exit 1
-fi
+majors=$(sh "$(dirname "$0")/binder-majors.sh")
 
 caps=(CHOWN DAC_OVERRIDE DAC_READ_SEARCH FOWNER FSETID KILL SETGID SETUID SETPCAP NET_BIND_SERVICE NET_ADMIN NET_RAW
   IPC_LOCK SYS_CHROOT SYS_PTRACE SYS_ADMIN SYS_BOOT SYS_NICE SYS_RESOURCE WAKE_ALARM BLOCK_SUSPEND BPF MKNOD)
@@ -32,7 +28,8 @@ args+=(--security-opt apparmor=unconfined)
 for d in /dev/fuse /dev/net/tun /dev/loop-control; do args+=(--device "$d:$d:rwm"); done
 args+=(--device /dev/null:/dev/kmsg:rwm)
 [ ! -e /dev/dma_heap/system ] || args+=(--device /dev/dma_heap/system:/dev/dma_heap/system:rwm)
-args+=(--device-cgroup-rule 'b 7:* rwm' --device-cgroup-rule "c $binder:* rwm")
+args+=(--device-cgroup-rule 'b 7:* rwm')
+for major in $majors; do args+=(--device-cgroup-rule "c $major:* rwm"); done
 args+=(--cgroupns private --stop-timeout 30 -v "$name-data:/data")
 [ -z "$port" ] || args+=(-p "127.0.0.1:$port:5555")
 while IFS= read -r e; do args+=(-e "$e"); done < <(compgen -e | grep '^POPCAN_' || true)

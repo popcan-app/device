@@ -86,7 +86,7 @@ assembled ─ compat ─ capped ─ full ─ prune ─ dexopt ─ layers ─ FRO
 
 | Need | Why | Without it |
 |---|---|---|
-| binder in the kernel (`binder_linux` or built-in binderfs) | Android's IPC | no boot |
+| binder in the kernel (`binder_linux`, `rust_binder` since Linux 7.4, or built-in binderfs) | Android's IPC | no boot |
 | loop devices (`/dev/loop-control`, block major 7) | APEX activation | no boot |
 | capabilities in `scripts/boot.sh` (Android's list plus `MKNOD`), its seccomp profile or the default one | init and its services | no boot |
 | `mac80211_hwsim` | not needed | simulated `uplink0` reports `TRANSPORT_WIFI` directly through `ServiceConnectivityResources` RRO |
