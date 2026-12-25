@@ -34,6 +34,7 @@ bcp_ext=${bcp_full#"${bcp_primary}":}
 rm -rf /stock-fw /tmp/bhdr.txt /tmp/thdr.txt
 [ -n "$feats" ] && [ -n "$apexv" ] && [ -n "$bcp_primary" ] && [ -n "$bcp_full" ] && [ "$bcp_ext" != "$bcp_full" ]
 
+# One thread each (-j1): with more, the .vdex files differ from build to build and so do the layers they are in.
 mkdir -p "/system/framework/$isa" "/out/system/framework/$isa"
 
 set --
@@ -41,6 +42,7 @@ OLDIFS=$IFS; IFS=:
 for j in $bcp_primary; do set -- "$@" "--dex-file=$j" "--dex-location=$j"; done
 IFS=$OLDIFS
 /apex/com.android.art/bin/dex2oat64 \
+  -j1 \
   --runtime-arg -Xuse-stderr-logger \
   --runtime-arg -Xgc:CC \
   --android-root=/system \
@@ -69,6 +71,7 @@ OLDIFS=$IFS; IFS=:
 for j in $bcp_ext; do set -- "$@" "--dex-file=$j" "--dex-location=$j"; done
 IFS=$OLDIFS
 /apex/com.android.art/bin/dex2oat64 \
+  -j1 \
   --runtime-arg -Xuse-stderr-logger \
   --runtime-arg -Xgc:CC \
   --android-root=/system \
@@ -109,9 +112,11 @@ compile() {
   rel=$2
   clc=$3
   filter=$4
+  check=$(mktemp)
   out_dir="/out/system/${rel%/*}"
   mkdir -p "/system/${rel%/*}" "$out_dir"
   /apex/com.android.art/bin/dex2oat64 \
+    -j1 \
     --runtime-arg -Xuse-stderr-logger \
     --runtime-arg -Xgc:CC \
     --android-root=/system \
@@ -129,15 +134,16 @@ compile() {
     --instruction-set="$isa" \
     --instruction-set-features="$feats" \
     --compiler-filter="$filter"
-  /apex/com.android.art/bin/oatdump --header-only --oat-file="/system/${rel}.odex" > /tmp/verify.txt 2>/dev/null
-  grep -qx "concurrent-copying = true" /tmp/verify.txt
-  if grep -qE '^classpath = .*\{.*PCL\[\]' /tmp/verify.txt; then echo "dexopt: $rel: a shared library is missing from $clc" >&2; exit 1; fi
-  grep -qxE "bootclasspath-checksums = i;[0-9]+/[0-9a-f]+:i;[0-9]+/[0-9a-f]+" /tmp/verify.txt
-  rm -f /tmp/verify.txt
+  /apex/com.android.art/bin/oatdump --header-only --oat-file="/system/${rel}.odex" > "$check" 2>/dev/null
+  grep -qx "concurrent-copying = true" "$check"
+  if grep -qE '^classpath = .*\{.*PCL\[\]' "$check"; then echo "dexopt: $rel: a shared library is missing from $clc" >&2; exit 1; fi
+  grep -qxE "bootclasspath-checksums = i;[0-9]+/[0-9a-f]+:i;[0-9]+/[0-9a-f]+" "$check"
+  rm -f "$check"
   cp "/system/${rel}.odex" "/system/${rel}.vdex" "$out_dir/"
 }
 
-compile /system/framework/services.jar "framework/oat/$isa/services" 'PCL[/system/framework/com.android.location.provider.jar]' speed
+compile /system/framework/services.jar "framework/oat/$isa/services" 'PCL[/system/framework/com.android.location.provider.jar]' speed &
+services=$!
 compile /system/priv-app/PopcanDevice/PopcanDevice.apk "priv-app/PopcanDevice/oat/$isa/PopcanDevice" 'PCL[]' speed
 compile /system/priv-app/ContactsProvider/ContactsProvider.apk "priv-app/ContactsProvider/oat/$isa/ContactsProvider" 'PCL[]' verify
 compile /system/priv-app/CalendarProvider/CalendarProvider.apk "priv-app/CalendarProvider/oat/$isa/CalendarProvider" 'PCL[]' verify
@@ -148,6 +154,8 @@ window='PCL[/system_ext/framework/androidx.window.extensions.jar]#PCL[/system_ex
 compile /system/priv-app/GmsCore/GmsCore.apk "priv-app/GmsCore/oat/$isa/GmsCore" "PCL[]{PCL[/system/framework/android.test.base.jar]#PCL[/system/framework/com.android.location.provider.jar]#PCL[/system/framework/org.apache.http.legacy.jar]#$window}" verify
 compile /system/priv-app/FakeStore/FakeStore.apk "priv-app/FakeStore/oat/$isa/FakeStore" "PCL[]{PCL[/system/framework/android.test.base.jar]#$window}" verify
 compile /system/priv-app/PopcanStore/PopcanStore.apk "priv-app/PopcanStore/oat/$isa/PopcanStore" 'PCL[]' speed
+
+wait "$services"
 
 find /out -type d -exec chmod 755 {} +
 find /out -type f -exec chmod 644 {} +
