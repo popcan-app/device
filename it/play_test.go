@@ -205,6 +205,15 @@ func TestPlayProfileOnly(t *testing.T) {
 	eventually(t, 30*time.Second, "the app runs in the profile", func() bool {
 		return slices.ContainsFunc(processes(t, splitPkg), func(p proto.Process) bool { return p.UID/perUser == user })
 	})
+	uid := processes(t, splitPkg)[0].UID
+	t.Cleanup(func() { keepFromAgents(t) })
+	keepFromAgents(t, splitPkg)
+	if l, err := dev.LogsRead(ctx, proto.LogFilter{UID: &uid}); err != nil || len(l.Entries) == 0 {
+		t.Fatalf("the owner reads no logs of the profile's app: %v", err)
+	}
+	if l, err := dev.LogsRead(proto.AsAgent(ctx), proto.LogFilter{UID: &uid}); err != nil || len(l.Entries) != 0 {
+		t.Errorf("an agent reads %d lines of a kept app that only a profile has: %v", len(l.Entries), err)
+	}
 }
 
 func TestPlayGrant(t *testing.T) {

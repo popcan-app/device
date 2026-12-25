@@ -134,9 +134,11 @@ final class Agents {
             case "logs.read":
                 Set<Integer> uids = new HashSet<>();
                 for (String pkg : Reach.unread()) {
-                    try {
-                        uids.add(app.getPackageManager().getPackageUid(pkg, 0) % 100000);
-                    } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+                    for (int user : Profiles.userIds(app)) {
+                        try {
+                            uids.add(Apps.packageUid(app, pkg, user) % 100000);
+                        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+                        }
                     }
                 }
                 return keep(r, "entries", o -> !uids.contains(o.optInt("uid", -1) % 100000));
