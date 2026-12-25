@@ -72,6 +72,7 @@ one 'invoke-static {}, Lcom/android/server/pm/PopcanServices;.ready:()V'
 one 'invoke-static {v2}, Lcom/android/server/pm/PopcanServices;.ignores:(Ljava/util/List;)Z'
 one 'invoke-virtual {v1, v2, v3, v4}, Lcom/android/server/pm/PackageManagerService;.setEnabledSettingsBase:(Ljava/util/List;ILjava/lang/String;)V'
 one 'Lcom/android/server/storage/PopcanStorage;.endSession:(Lcom/android/server/storage/StorageUserConnection;Ljava/lang/String;)V'
+grep -qF 'Lcom/android/server/storage/StorageUserConnection;.removeSessionAndWait:(Ljava/lang/String;)V' dump.txt
 grep -A 12 "name          : 'getTouchOcclusionMode'" dump.txt | grep -q '|0000: const/4 v0, #int 2'
 grep -q "com.android.server.pm.ComputerEngine.generatePackageInfoBase:(Lcom/android/server/pm/pkg/PackageStateInternal;JI)Landroid/content/pm/PackageInfo;" dump.txt
 grep -q 'com.android.server.wm.Dimmer$DimState.makeDimLayerBase:()Landroid/view/SurfaceControl;' dump.txt
