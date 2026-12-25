@@ -662,12 +662,18 @@ RUN --mount=type=bind,from=redroid,target=/base set -eux; \
     diff /caps.rootfs /caps.layers
 
 FROM scratch
-COPY --link --from=layers /layers/1-base/ /
-COPY --link --from=layers /layers/2-boot-image/ /
-COPY --link --from=layers /layers/3-framework/ /
-COPY --link --from=layers /layers/4-browser/ /
-COPY --link --from=layers /layers/5-services/ /
-COPY --link --from=layers /layers/6-popcan/ /
+COPY --link --from=layers /layers/01-apex/ /
+COPY --link --from=layers /layers/02-apex/ /
+COPY --link --from=layers /layers/03-libraries/ /
+COPY --link --from=layers /layers/04-fonts/ /
+COPY --link --from=layers /layers/05-framework/ /
+COPY --link --from=layers /layers/06-base/ /
+COPY --link --from=layers /layers/07-boot-image/ /
+COPY --link --from=layers /layers/08-services-jar/ /
+COPY --link --from=layers /layers/09-chromium/ /
+COPY --link --from=layers /layers/10-webview/ /
+COPY --link --from=layers /layers/11-services/ /
+COPY --link --from=layers /layers/12-popcan/ /
 ENTRYPOINT ["/popcan-init"]
 CMD ["qemu=1", "androidboot.hardware=redroid", "androidboot.redroid_gpu_mode=guest", "androidboot.use_memfd=true"]
 

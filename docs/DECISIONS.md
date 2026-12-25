@@ -1175,3 +1175,24 @@ A test tried for 60 s to tap "Continue" with `ui.act` in the system's passkey sh
 **Cost** (arm64, Lima on a busy Mac, two phones per image in turn, medians of 20 calls 0.6 s apart, before and after). A form of 11 nodes: `ui.tree` 3 to 5 and 4 to 6 ms, `ui.wait` 2 and 2 to 3 ms, `ui.find` 2 and 5 to 7 ms. A still screen of 339 nodes: `ui.tree` 9 to 11 and 17 to 32 ms, `ui.wait` 3 and 20 to 22 ms, `ui.find` 3 to 4 and 32 to 35 ms. An open wait that finds nothing takes 4 % of a core on that screen before and 14 to 50 % after, by how busy the Mac was, all processes together, and no more than before on the small one. Calls that follow each other at once still answer from the cache, and a new window or a change of a whole window's content emptied it before too. A screen where only a small part keeps changing is read as a whole twice a second now while it is waited for or subscribed to; the cost of `ui.subscribe` there was not measured. A still list of 1500 views in one parent takes 3 to 4 s for each read that finds the cache emptied, as its first read always did.
 
 **Verified**: the probe app draws a view that sends no events and gets its text after 4 s (`TestAWaitSeesWhatAnAppDrewWithoutAnEvent`); `ui.wait`, `ui.tree` and `ui.act` each missed it for 9 s on the image before and find it about 0.5 s after it came at the latest now. `TestProfilePasskeys` passed on 20 of 20 fresh phones; before the change 1 of 24 failed, so the count alone proves nothing. The rule for a look without an answer was compiled and host-tested; `TestAWaitOutlastsALookWithoutAnAnswer` has not run on a phone yet.
+
+## 149. What is unchanged from redroid is six layers, and the browser two (2026-12-25, amends 127)
+
+A container engine unpacks an image's layers strictly in their order. When a download is refused in the middle, it throws away every layer it has not unpacked yet. The first layer was 473 of 822 MB (amd64, compressed), so nothing was kept until all of it had come.
+
+- **What the layer was.** Everything `split.sh` finds unchanged from redroid: 1129 MB in 2971 files, of them 394 MB of APEX modules, 209 MB in `/system/lib64`, 136 MB of system apps, 96 MB of framework and 85 MB of fonts.
+- **Divided by path.** `01-apex` and `02-apex` (modules up to the letter l, and the rest), `03-libraries` (`/system/lib64`), `04-fonts` (fonts and `system_ext`, which is mostly Settings and SystemUI), `05-framework` (framework and `product`) and `06-base` (programs, `/vendor`, small apps, settings and all directories). A path always belongs to the same layer; filling layers up to a size would move files between them when one of them grows. Files we patch are mostly programs, settings or in `/vendor`, so the first patch of one costs an update `06-base`, 71 MB, and no longer the whole 473. A new redroid still replaces all six.
+- **Chromium and its WebView apart.** They were the next largest layer, 202 MB. Both change together, so an update downloads as much as before, but a refused download loses less. Chromium's layer is above the 120 MB aimed at because it is one APK of 303 MB.
+- **Nothing else changed.** The script still fails the build unless every file is in exactly one layer. `split.sh` ran on the root file system of the published amd64 image, and all 3499 entries of the result were compared with that image: type, mode, owner, size, link, SHA-256, extended attributes and time are the same. File capabilities (2 files) are the only extended attributes; the image carries no SELinux labels. No path is in two layers.
+
+| amd64, MB compressed | Before | After |
+|---|---|---|
+| Unchanged from redroid | 473.2 | 82.1, 78.0, 73.8, 106.3, 61.5, 71.4 |
+| Boot image | 14.9 | 14.9 |
+| `services.jar` | 42.5 | 42.5 |
+| Browser | 202.1 | 126.6 (Chromium), 75.5 (WebView) |
+| microG and store | 75.5 | 75.5 |
+| Popcan's own | 14.3 | 14.3 |
+| Together | 822.5 | 822.5 |
+
+The first update to this image downloads everything once more. The layers are smaller and are compressed side by side, so the build takes no longer.

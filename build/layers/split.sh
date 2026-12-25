@@ -19,30 +19,35 @@ take() {
   mv "$w/rest" "$w/left"
   [ -s "$w/$1" ] || { echo "layers: nothing in $1" >&2; exit 1; }
 }
-grep -E '^system/framework/((arm64|x86_64)/)?boot[^/]*$' "$w/left" > "$w/pick" || true
-take 2-boot-image
-grep -E '^system/framework/(services\.jar|oat/[^/]*/services\.[^/]*)$' "$w/left" > "$w/pick" || true
-take 3-framework
-grep -E '^system/product/app/(Chromium|webview)/' "$w/left" > "$w/pick" || true
-take 4-browser
-grep -E '^system/priv-app/(GmsCore|FakeStore|PopcanStore)/' "$w/left" > "$w/pick" || true
-take 5-services
-comm -12 "$w/files" "$w/base-files" | cut -f1 > "$w/pick"
-take 1-base
-cp "$w/left" "$w/pick"
-take 6-popcan
+part() {
+  grep -E "$2" "${3:-$w/left}" > "$w/pick" || true
+  take "$1"
+}
+comm -12 "$w/files" "$w/base-files" | cut -f1 > "$w/base"
+part 07-boot-image '^system/framework/((arm64|x86_64)/)?boot[^/]*$'
+part 08-services-jar '^system/framework/(services\.jar|oat/[^/]*/services\.[^/]*)$'
+part 09-chromium '^system/product/app/Chromium/'
+part 10-webview '^system/product/app/webview/'
+part 11-services '^system/priv-app/(GmsCore|FakeStore|PopcanStore)/'
+part 01-apex '^system/apex/com\.android\.[a-l]' "$w/base"
+part 02-apex '^system/apex/' "$w/base"
+part 03-libraries '^system/lib64/' "$w/base"
+part 04-fonts '^system/(fonts|system_ext)/' "$w/base"
+part 05-framework '^system/(framework|product)/' "$w/base"
+part 06-base . "$w/base"
+part 12-popcan .
 
 list "$rootfs" -true '%P' > "$w/dirs"
 list "$base" -true '%P' > "$w/base-dirs"
-comm -12 "$w/dirs" "$w/base-dirs" >> "$w/1-base"
-comm -23 "$w/dirs" "$w/base-dirs" >> "$w/6-popcan"
+comm -12 "$w/dirs" "$w/base-dirs" >> "$w/06-base"
+comm -23 "$w/dirs" "$w/base-dirs" >> "$w/12-popcan"
 
-for l in 1-base 2-boot-image 3-framework 4-browser 5-services 6-popcan; do
+for l in 01-apex 02-apex 03-libraries 04-fonts 05-framework 06-base 07-boot-image 08-services-jar 09-chromium 10-webview 11-services 12-popcan; do
   mkdir -p "$out/$l"
   awk -F/ '{ p = ""; for (i = 1; i < NF; i++) { p = p (i > 1 ? "/" : "") $i; print p } print }' "$w/$l" | sort -u > "$w/names"
   tar -C "$rootfs" --xattrs --xattrs-include='*' --numeric-owner --no-recursion -cf - -T "$w/names" |
     tar -C "$out/$l" --xattrs --xattrs-include='*' --numeric-owner -xpf -
-  if [ "$l" != 1-base ]; then
+  if [ "${l%%-*}" -gt 6 ]; then
     (cd "$out/$l" && find . -type f -exec sha256sum {} +) | while read -r sum f; do
       touch -d "@$((1000000000 + 0x$(printf %.7s "$sum")))" "$out/$l/$f"
     done
