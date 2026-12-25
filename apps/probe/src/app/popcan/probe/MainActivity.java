@@ -767,7 +767,9 @@ public class MainActivity extends Activity {
     }
 
     private void silent(int ms) {
-        setContentView(new SilentView(this, ms));
+        root.removeAllViews();
+        status = null;
+        root.addView(new SilentView(this, ms), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
     }
 
     private void keys(String id) {
