@@ -32,7 +32,8 @@ func storageLog(ctx context.Context, t *testing.T, since int64, user int, texts 
 func TestProfileStorageStopsWithIt(t *testing.T) {
 	phase(t, "")
 	ctx := ctxFor(t, 5*time.Minute)
-	since := time.Now().UnixMilli()
+	began := time.Now().UnixMilli()
+	since := began
 	user := cloneProfile(t, "it-again", true)
 	if _, err := dev.ProfilesInstall(ctx, proto.ProfileInstall{Package: probePkg, User: user}); err != nil {
 		t.Fatalf("profiles.install: %v", err)
@@ -51,11 +52,11 @@ func TestProfileStorageStopsWithIt(t *testing.T) {
 		eventually(t, 30*time.Second, "the phone waits for the profile's old storage to end", func() bool {
 			return storageLog(ctx, t, since, user, "Ending session", "Session already ended") > 0
 		})
-		if n := storageLog(ctx, t, since, user, "Session already started"); n > 0 {
-			t.Errorf("round %d: the profile's storage started over the one before it", round)
-		}
 	}
 	start := time.Now()
 	cloneProfile(t, "it-after", true)
 	t.Logf("another profile started in %v", time.Since(start).Round(time.Millisecond))
+	if n := storageLog(ctx, t, began, user, "Session already started"); n > 0 {
+		t.Errorf("the profile's storage started %d times over the one before it", n)
+	}
 }
