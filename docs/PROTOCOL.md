@@ -1685,7 +1685,6 @@ The session is a full install with install reason `user`, package source `other`
 
 OBB files are written after the install to `/sdcard/Android/obb/<package>/`, which vold then gives to the app's uid (group `ext_obb_rw`), as when the app writes them itself. If that fails the app stays installed and `packages.failed` carries `installed:true` and code `storage`.
 
-
 `PackageInfo` from `packages.info`:
 
 ```json

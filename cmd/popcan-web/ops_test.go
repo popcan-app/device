@@ -64,8 +64,6 @@ func (f *fakeBrowser) answer(path, method string, params json.RawMessage) (any, 
 		return map[string]any{"caches": []any{map[string]any{"cacheName": "v1"}}}, nil
 	case "Storage.getUsageAndQuota":
 		return map[string]any{"usage": 1234, "quota": 99999, "usageBreakdown": []any{map[string]any{"storageType": "indexeddb", "usage": 1000}, map[string]any{"storageType": "websql", "usage": 0}}}, nil
-	case "Runtime.evaluate":
-		return map[string]any{"result": map[string]any{"type": "object", "value": map[string]any{"n": 2}}}, nil
 	case "DOM.getDocument":
 		return map[string]any{"root": map[string]any{"nodeId": 1, "documentURL": "https://shop.example/a/b.html"}}, nil
 	case "DOM.getOuterHTML":
