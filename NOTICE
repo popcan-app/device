@@ -69,7 +69,8 @@ In the image built from it:
   (https://publicsuffix.org/list/), MPL-2.0 (LICENSES/MPL-2.0.txt).
 - With NDK_TRANSLATION=on (amd64, off by default), libndk_translation and
   berberis from the Android emulator's Google APIs system image, distributed
-  under the Android Software Development Kit License Agreement.
+  under the Android Software Development Kit License Agreement. An image
+  with them is for the machine that built it and is never published.
 - stb_image_write by Sean Barrett (https://github.com/nothings/stb):
   public domain or MIT, at the user's choice
   (LICENSES/stb-MIT-or-Unlicense.txt).

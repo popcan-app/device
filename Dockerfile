@@ -709,10 +709,13 @@ ARG POPCAN_VERSION=dev
 RUN set -eu; mkdir /out; printf '%s\n' "$POPCAN_VERSION" | grep -qxE '[A-Za-z0-9._+-]{1,64}'; printf '%s\n' "$POPCAN_VERSION" > /out/version
 
 FROM prune AS layers
+ARG NDK_TRANSLATION
+ARG POPCAN_VERSION=dev
 COPY --from=dexopt --chown=0:0 /out/system/ /rootfs/system/
 COPY --from=version --chown=0:0 --chmod=644 /out/version /rootfs/system/etc/popcan/version
-COPY build/layers/split.sh /
+COPY build/layers/split.sh build/no-translation.sh /
 RUN --mount=type=bind,from=redroid,target=/base set -eux; \
+    sh /no-translation.sh /rootfs "$NDK_TRANSLATION" "$POPCAN_VERSION"; \
     sh /split.sh /rootfs /base /layers; \
     (cd /rootfs && getcap -r . 2>/dev/null | sort) > /caps.rootfs; \
     for l in /layers/*; do (cd "$l" && getcap -r . 2>/dev/null); done | sort > /caps.layers; \

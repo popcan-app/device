@@ -16,7 +16,7 @@ sdk (NDK, build-tools, android.jar, aapt2) ─┬─ camera-build ── camera 
                                             ├─ chromium ── Chromium + WebView APKs, guarded
                                             ├─ microg, store ── GmsCore, FakeStore and PopcanStore APKs, guarded (build/play/fetch.sh)
                                             ├─ privapp ── privileged permission allowlists, checked against the manifests
-                                            ├─ emu ── optional ARM translation libraries (NDK_TRANSLATION=on, amd64 only)
+                                            ├─ emu ── optional ARM translation libraries (NDK_TRANSLATION=on, amd64 only, never published)
                                             ├─ rro ── static overlays (including ServiceConnectivityResources TRANSPORT_WIFI for uplink0)
                                             └─ kernel-compat-build, servicemanager-build
 init (Go) ── popcan-init, popcan-net (per-app routes, DNS steering), popcan-data, popcan-web, popcan-storage

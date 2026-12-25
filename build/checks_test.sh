@@ -23,6 +23,39 @@ abi arm64 || fail "abi.sh refused a clean arm64 base"
 echo 'ro.odm.product.cpu.abilist32=armeabi-v7a' >> "$tmp/odm"
 if abi arm64; then fail "abi.sh took a base with a 32-bit ABI"; fi
 
+clean() {
+  rm -rf "$tmp/root"
+  mkdir -p "$tmp/root/system/lib64" "$tmp/root/system/framework/arm64" "$tmp/root/vendor"
+  printf 'ro.dalvik.vm.native.bridge=0\n' > "$tmp/root/vendor/build.prop"
+}
+translator() { sh "$here/no-translation.sh" "$tmp/root" "$1" "$2" >/dev/null 2>&1; }
+clean
+translator off 16-abc || fail "no-translation.sh refused a clean system"
+translator on dev || fail "no-translation.sh refused a local build that asked for translation"
+if translator on 16-abc; then fail "no-translation.sh let a build to publish ask for translation"; fi
+if translator '' 16-abc; then fail "no-translation.sh took a build that does not say whether it translates"; fi
+for f in system/lib64/libndk_translation.so system/lib64/libberberis_exec_region.so vendor/lib64/libhoudini.so system/lib64/libnb.so system/bin/arm64/linker64 system/lib64/arm64/libc.so system/etc/ld.config.arm64.txt; do
+  clean
+  mkdir -p "$tmp/root/$(dirname "$f")"
+  : > "$tmp/root/$f"
+  if translator off 16-abc; then fail "no-translation.sh let $f through"; fi
+done
+for p in ro.dalvik.vm.native.bridge=libndk_translation.so ro.ndk_translation.version=0.2.3; do
+  clean
+  echo "$p" >> "$tmp/root/vendor/build.prop"
+  if translator off 16-abc; then fail "no-translation.sh let $p through"; fi
+done
+rm -rf "$tmp/root"
+if translator off 16-abc; then fail "no-translation.sh took a system that is not there"; fi
+
+# shellcheck disable=SC2016
+layers=$(sed -n '/^FROM prune AS layers$/,/^FROM scratch$/p' Dockerfile)
+for want in 'ARG NDK_TRANSLATION' 'ARG POPCAN_VERSION=dev' 'sh /no-translation.sh /rootfs "$NDK_TRANSLATION" "$POPCAN_VERSION"'; do
+  printf '%s\n' "$layers" | grep -qF "$want" || fail "the image is put together without: $want"
+done
+grep -qE '^ +POPCAN_VERSION=16-' .github/workflows/release.yml || fail "a published image has no version of its own"
+if grep -rn NDK_TRANSLATION .github versions cmd | grep -v '^versions/[^:]*:[0-9]*:#'; then fail "a published image asks for translation"; fi
+
 if ! sed --version >/dev/null 2>&1; then
   echo "build/checks: ok (the checks that need GNU sed run on Linux only)"
   exit 0

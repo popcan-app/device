@@ -1020,3 +1020,12 @@ Decided by the agent on the maintainer's approved plan; the maintainer may revis
 - **`free` and `exdate` were there already** and are now described.
 - **Left out: an occurrence that was deleted but not synced yet.** Android keeps it as a deleted row, which is not listed, so its old time stays taken until the account has synced.
 - **Not verified**: the image with this change. `TestCalendarsOfOtherAccounts` covers it and was not run.
+
+## 138. No published image translates ARM code (2026-12-25, amends 14)
+
+Decided by the agent on the maintainer's approved plan; the maintainer may revisit.
+
+- **`NDK_TRANSLATION=on` stays for a build on one's own machine.** The files come under the Android SDK licence, which does not allow passing them on.
+- **The build itself refuses, before anything is pushed.** The stage that makes the image's layers runs `build/no-translation.sh` over the finished file system. A build with a version of its own, as every published one has, fails when it asks for translation, and any build that did not ask fails when a translator is found in it, by the names of its files and by the properties that load it. Rejected: a check of the workflow's arguments alone, which would miss files that a newer base image brings.
+- **`make check` holds the rest in place**: that the stage runs the check, that the published build has a version and that neither the workflow nor the pins ask for translation.
+- **Not covered**: somebody who builds a local image and pushes it by hand. Its version says `dev`.
