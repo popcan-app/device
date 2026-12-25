@@ -1053,6 +1053,16 @@ Decided by the agent on the maintainer's approved plan; the maintainer may revis
 - **`make check` holds the rest in place**: that the stage runs the check, that the published build has a version and that neither the workflow nor the pins ask for translation.
 - **Not covered**: somebody who builds a local image and pushes it by hand. Its version says `dev`.
 
+## 139. Only software drawing, and a removed profile leaves no card behind (2026-12-25, amends 14, 137)
+
+Decided by the agent on the maintainer's approved plan; the maintainer may revisit.
+
+- **`GPU=mesa` is gone**, with the Mesa build, its pins and licence texts, and the drivers of real GPUs for good. Popcan starts every phone with `androidboot.redroid_gpu_mode=guest`, so nobody used the others. `host` and `auto` have no drivers any more; the debugfs mounts and the gralloc choice made for them went too.
+- **`profiles.remove` makes Android's NFC service read its cards again.** Android tells it only about managed profiles, not clones, so it kept the cards of a removed one and asked which app to use on a tap. The system app sends the NFC service, and nobody else, the notice it would get for a managed profile. It waits until Android has dropped the user, because until then the service still counts that user's cards. The call itself returns as before, so a tap in the moments after it can still open the question.
+- **The services tests set the push mode they expect**, and no longer need another test to have run first.
+
+**Verified** (arm64 in a VM): `TestNFC`, which now removes a profile with the probe's card first, and `TestServicesSwitch` run without the tests before them fail on the image before this change and pass on the new one. All of `make it` with the restart phases passed but `TestTouchUnderAppOverlay`, whose tap was refused once; alone it passes on both images. On amd64 only the build up to the prune stage ran, no boot.
+
 ## 140. A tap waits for an app whose window is not up yet (2026-12-25, amends 79)
 
 Decided by the agent; the maintainer may revisit.
