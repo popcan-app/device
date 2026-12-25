@@ -1432,6 +1432,12 @@ a selector, which waits until the element stands still. The field is left out
 when nothing is known to move. An element of an app named by its `nodeId` is
 used at once: only a page can be behind its tree.
 
+An app may draw something new without telling Android's accessibility, as apps
+built with Jetpack Compose do while no accessibility service is enabled. No
+answer of these methods starts from what was read more than 0.5 s earlier, so a
+wait finds such content at most 0.5 s after it appeared, plus the time of one
+read.
+
 With `brief` (feature `uiBrief`) the nodes of `ui.tree` come without `nodeId`
 and without the node semantics of `uiBridge`, which the device then doesn't
 collect: for a client that only looks for texts, ids and places.

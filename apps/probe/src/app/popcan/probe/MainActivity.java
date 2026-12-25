@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("overlay")) overlay(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("popup")) popup(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("sensitive")) sensitive(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("silent")) silent(Integer.parseInt(getIntent().getStringExtra("silent")));
         if (getIntent().hasExtra("keys")) keys(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("login")) login(getIntent().getStringExtra("id"), getIntent().getStringExtra("login"), getIntent().getStringExtra("focus"));
         if (getIntent().hasExtra("row")) row(getIntent().getStringExtra("id"));
@@ -763,6 +764,10 @@ public class MainActivity extends Activity {
         plain.setText("Plain text");
         root.addView(plain, 0);
         root.post(() -> log("sensitive " + id + " shown"));
+    }
+
+    private void silent(int ms) {
+        setContentView(new SilentView(this, ms));
     }
 
     private void keys(String id) {

@@ -52,6 +52,7 @@ final class Ui {
     private static volatile boolean web;
     private static volatile long emptyUntil;
     private static final Scrolls scrolls = new Scrolls();
+    private static final CacheAge cacheAge = new CacheAge();
     private static int reads;
     private static boolean disconnectAfterRead, leaveListAfterRead;
     private static int cuts;
@@ -190,31 +191,24 @@ final class Ui {
         return scrolls.moving(display, start) ? r.put("moving", true) : r;
     }
 
-    private static final class Pace {
-        private static final long CLEAR_MS = 500;
-        private final boolean web = Screenshots.rendersWeb();
-        private long cleared;
-
-        Pace(int display) throws Exception {
-            fresh(display);
-            cleared = SystemClock.uptimeMillis();
-        }
-
-        void next(long ms) {
-            endRead();
-            try {
-                Hwc.boost();
-                SystemClock.sleep(ms);
-            } finally {
-                beginRead();
-            }
-            if (!web || SystemClock.uptimeMillis() - cleared < CLEAR_MS) return;
-            clearCache();
-            cleared = SystemClock.uptimeMillis();
+    private static void pause(long ms) {
+        endRead();
+        try {
+            Hwc.boost();
+            SystemClock.sleep(ms);
+        } finally {
+            beginRead();
         }
     }
 
+    // Events empty Android's cache, but an app that draws its own elements may send none, and one that comes while its
+    // window is being read is lost (DECISIONS 148).
+    private static synchronized void dropOldCache() {
+        if (cacheAge.old(SystemClock.uptimeMillis())) clearCache();
+    }
+
     static synchronized void clearCache() {
+        cacheAge.emptied(SystemClock.uptimeMillis());
         ReachService r = Reach.bridge();
         if (r != null) r.clearCache();
         if (automation == null) return;
@@ -422,6 +416,7 @@ final class Ui {
     }
 
     private static SparseArray<List<AccessibilityWindowInfo>> allWindows() throws Exception {
+        dropOldCache();
         ReachService r = Reach.bridge();
         if (r != null) return r.getWindowsOnAllDisplays();
         return ui().getWindowsOnAllDisplays();
@@ -1253,7 +1248,7 @@ final class Ui {
 
     private static Match ready(JSONObject p, long deadline) throws Exception {
         if (p.has("nodeId")) return resolveId(p.getString("nodeId"));
-        Pace pace = new Pace(p.has("ref") ? -1 : p.optInt("display", -1));
+        fresh(p.has("ref") ? -1 : p.optInt("display", -1));
         if (p.has("ref")) return resolve(p.getString("ref"));
         if (!selector(p)) throw new Server.Failure("bad_params", "give nodeId, ref or a selector");
         int index = p.optInt("index", 0);
@@ -1270,7 +1265,7 @@ final class Ui {
                 last = null;
             }
             if (SystemClock.uptimeMillis() > deadline) throw new Server.Failure("timeout", "no visible, enabled and settled element matches");
-            pace.next(100);
+            pause(100);
         }
     }
 
@@ -1282,7 +1277,7 @@ final class Ui {
         if (!selector(p)) throw new Server.Failure("bad_params", "give a selector");
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         boolean gone = p.optBoolean("gone", false);
-        Pace pace = new Pace(p.optInt("display", -1));
+        fresh(p.optInt("display", -1));
         for (;;) {
             long start = SystemClock.uptimeMillis();
             List<Match> ms = search(p, 1);
@@ -1291,7 +1286,7 @@ final class Ui {
                 return moving(new JSONObject().put("match", describe(ms.get(0).node, ms.get(0).ref)), p.optInt("display", -1), start);
             }
             if (SystemClock.uptimeMillis() > deadline) throw new Server.Failure("timeout", gone ? "the element is still there" : "nothing matches");
-            pace.next(100);
+            pause(100);
         }
     }
 
@@ -1546,7 +1541,7 @@ final class Ui {
         if (!selector(p)) throw new Server.Failure("bad_params", "give a selector");
         int max = Math.min(p.optInt("maxScrolls", 20), 100);
         JSONObject sel = new JSONObject(p.toString()).put("visibleOnly", false);
-        Pace pace = new Pace(p.optInt("display", -1));
+        fresh(p.optInt("display", -1));
         for (int i = 0; i <= max; i++) {
             long start = SystemClock.uptimeMillis();
             List<Match> ms = search(sel, 1);
@@ -1561,7 +1556,7 @@ final class Ui {
             AccessibilityNodeInfo container = p.has("container") ? resolve(p.getString("container")).node : scrollable(p);
             if (container != null) reachable(container);
             if (container == null || !container.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) break;
-            pace.next(300);
+            pause(300);
         }
         throw new Server.Failure("not_found", "scrolled to the end and nothing matches");
     }
