@@ -30,4 +30,18 @@ final class AutofillEntries {
         }
         return out;
     }
+
+    static String title(Entry e) {
+        if (e.label.isEmpty() || e.username.isEmpty() || e.label.equals(e.username)) return isolate(e.label.isEmpty() ? e.username : e.label);
+        return isolate(e.label) + " \u00b7 " + isolate(e.username);
+    }
+
+    static String isolate(String s) {
+        StringBuilder b = new StringBuilder("\u2068");
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '\u2066' || c > '\u2069') b.append(c);
+        }
+        return b.append('\u2069').toString();
+    }
 }

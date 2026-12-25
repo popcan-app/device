@@ -27,6 +27,21 @@ public final class AutofillPendingTest {
         check("vc".equals(p.await("c", 1000)), "the matching id's value arrives");
         check(p.await("d", 50) == null, "a never-delivered id times out to null");
 
+        check(p.register("e") && p.open("e") && !p.open("missing"), "a live id is open");
+        long[] waited = {-1};
+        Thread w = new Thread(() -> {
+            long start = System.nanoTime();
+            try {
+                if (p.await("e", 20_000) == null) waited[0] = (System.nanoTime() - start) / 1_000_000;
+            } catch (InterruptedException ignored) {
+            }
+        });
+        w.start();
+        while (w.getState() != Thread.State.TIMED_WAITING) Thread.onSpinWait();
+        check(p.cancel("e") && !p.open("e"), "a cancelled id is closed");
+        w.join(10_000);
+        check(waited[0] >= 0 && waited[0] < 10_000, "a cancel wakes the one who waits, with nothing");
+
         AutofillPending q = new AutofillPending();
         for (int i = 0; i < AutofillPending.MAX; i++) check(q.register("id" + i), "ids up to the cap register");
         check(!q.register("overflow"), "registration is capped");

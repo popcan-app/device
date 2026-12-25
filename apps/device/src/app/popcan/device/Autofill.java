@@ -26,7 +26,6 @@ import android.service.autofill.FillRequest;
 import android.service.autofill.FillResponse;
 import android.service.autofill.SaveCallback;
 import android.service.autofill.SaveRequest;
-import android.text.InputType;
 import android.util.Log;
 import android.view.View;
 import android.view.autofill.AutofillId;
@@ -34,9 +33,7 @@ import android.view.autofill.AutofillValue;
 import android.widget.RemoteViews;
 import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -139,10 +136,7 @@ final class Autofill {
 
     private static final class Scan {
         final List<AutofillFields.Field> fields = new ArrayList<>();
-        final List<AutofillId> usernameIds = new ArrayList<>();
-        final List<AutofillId> passwordIds = new ArrayList<>();
-        final List<AutofillId> otpIds = new ArrayList<>();
-        AutofillId focused;
+        final AutofillTargets<AutofillId> targets = new AutofillTargets<>();
         String webDomain = "";
         int budget = MAX_NODES;
     }
@@ -203,7 +197,7 @@ final class Autofill {
                 Server.emit("autofill.query", query);
                 Object v = pending.await(requestId, SHEET_MS);
                 if (!(v instanceof List)) {
-                    if (v == null) Server.emit("autofill.cancel", obj("requestId", requestId));
+                    if (v == null && pending.cancel(requestId)) Server.emit("autofill.cancel", obj("requestId", requestId));
                     callback.onSuccess(null);
                     return;
                 }
@@ -251,66 +245,17 @@ final class Autofill {
         AutofillId id = n.getAutofillId();
         if (id != null && n.getAutofillType() != View.AUTOFILL_TYPE_NONE) {
             String[] hints = n.getAutofillHints();
-            String hint = hints != null && hints.length > 0 && hints[0] != null ? hints[0] : "";
             int inputType = n.getInputType();
             CharSequence text = n.getText();
-            scan.fields.add(new AutofillFields.Field(hint, String.valueOf(inputType), text == null ? "" : text.toString()));
-            if (n.isFocused()) scan.focused = id;
-            if (isPassword(hints, inputType)) {
-                scan.passwordIds.add(id);
-            } else if (isOtp(hints)) {
-                scan.otpIds.add(id);
-            } else if (isUsername(hints) || (inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {
-                scan.usernameIds.add(id);
-            }
+            scan.fields.add(new AutofillFields.Field(AutofillTargets.hint(hints), String.valueOf(inputType), text == null ? "" : text.toString()));
+            scan.targets.add(id, hints, inputType, n.isFocused());
         }
         for (int i = 0; i < n.getChildCount(); i++) walk(n.getChildAt(i), scan);
     }
 
-    private static boolean hinted(String[] hints, String... wanted) {
-        if (hints == null) return false;
-        for (String h : hints) {
-            if (h == null) continue;
-            for (String w : wanted) if (w.equalsIgnoreCase(h)) return true;
-        }
-        return false;
-    }
-
-    private static boolean isUsername(String[] hints) {
-        return hinted(hints, View.AUTOFILL_HINT_USERNAME, View.AUTOFILL_HINT_EMAIL_ADDRESS);
-    }
-
-    private static boolean isOtp(String[] hints) {
-        return hinted(hints, "smsOTPCode", "otp");
-    }
-
-    private static boolean isPassword(String[] hints, int inputType) {
-        if (hinted(hints, View.AUTOFILL_HINT_PASSWORD)) return true;
-        int cls = inputType & InputType.TYPE_MASK_CLASS;
-        int var = inputType & InputType.TYPE_MASK_VARIATION;
-        if (cls == InputType.TYPE_CLASS_TEXT && (var == InputType.TYPE_TEXT_VARIATION_PASSWORD
-                || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) {
-            return true;
-        }
-        return cls == InputType.TYPE_CLASS_NUMBER && var == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
-    }
-
-    private static List<AutofillId> targets(Scan scan) {
-        Set<AutofillId> all = new LinkedHashSet<>();
-        all.addAll(scan.usernameIds);
-        all.addAll(scan.passwordIds);
-        all.addAll(scan.otpIds);
-        if (scan.focused != null) all.add(scan.focused);
-        return new ArrayList<>(all);
-    }
-
     private static FillResponse response(List<AutofillEntries.Entry> entries, Scan scan, String requestId) {
-        List<AutofillId> all = targets(scan);
+        List<AutofillId> all = scan.targets.all();
         if (entries.isEmpty() || all.isEmpty()) return null;
-        AutofillId[] users = scan.usernameIds.toArray(new AutofillId[0]);
-        AutofillId[] passwords = scan.passwordIds.toArray(new AutofillId[0]);
-        AutofillId[] otps = otpTargets(scan);
         App app = App.instance;
         FillResponse.Builder rb = new FillResponse.Builder();
         int code = 0;
@@ -321,9 +266,9 @@ final class Autofill {
             Intent in = new Intent(app, Pick.class);
             in.putExtra("requestId", requestId);
             in.putExtra("entryId", e.id);
-            in.putParcelableArrayListExtra("usernameIds", new ArrayList<>(java.util.Arrays.asList(users)));
-            in.putParcelableArrayListExtra("passwordIds", new ArrayList<>(java.util.Arrays.asList(passwords)));
-            in.putParcelableArrayListExtra("otpIds", new ArrayList<>(java.util.Arrays.asList(otps)));
+            in.putParcelableArrayListExtra("usernameIds", new ArrayList<>(scan.targets.usernames));
+            in.putParcelableArrayListExtra("passwordIds", new ArrayList<>(scan.targets.passwords));
+            in.putParcelableArrayListExtra("otpIds", new ArrayList<>(scan.targets.codes()));
             PendingIntent pi = PendingIntent.getActivity(app, code++, in, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT);
             db.setAuthentication(pi.getIntentSender());
             rb.addDataset(db.build());
@@ -331,20 +276,10 @@ final class Autofill {
         return rb.build();
     }
 
-    private static AutofillId[] otpTargets(Scan scan) {
-        if (!scan.otpIds.isEmpty()) return scan.otpIds.toArray(new AutofillId[0]);
-        return scan.focused != null ? new AutofillId[] {scan.focused} : new AutofillId[0];
-    }
-
     private static RemoteViews presentation(Context ctx, AutofillEntries.Entry e) {
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), android.R.layout.simple_list_item_1);
-        String label = e.label.isEmpty() ? e.username : e.label;
-        rv.setTextViewText(android.R.id.text1, bidi(label));
+        rv.setTextViewText(android.R.id.text1, AutofillEntries.title(e));
         return rv;
-    }
-
-    private static String bidi(String s) {
-        return "⁨" + s.replace("⁦", "").replace("⁧", "").replace("⁨", "").replace("⁩", "") + "⁩";
     }
 
     private static JSONObject obj(String key, Object value) {
@@ -403,7 +338,7 @@ final class Autofill {
 
         private Dataset dataset(JSONObject secret, List<AutofillId> users, List<AutofillId> passwords, List<AutofillId> otps) {
             RemoteViews rv = new RemoteViews(getPackageName(), android.R.layout.simple_list_item_1);
-            rv.setTextViewText(android.R.id.text1, bidi(getString(R.string.app_name)));
+            rv.setTextViewText(android.R.id.text1, AutofillEntries.isolate(getString(R.string.app_name)));
             Dataset.Builder db = new Dataset.Builder(rv);
             String username = secret.optString("username", "");
             String password = secret.optString("password", "");

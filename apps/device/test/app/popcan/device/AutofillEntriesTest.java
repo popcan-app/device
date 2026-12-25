@@ -39,6 +39,14 @@ public final class AutofillEntriesTest {
         check(AutofillEntries.normalize(null, COUNT, ID, TEXT, TEXT).isEmpty(), "a null entry list never crashes");
         Entry nulls = AutofillEntries.normalize(List.of(new Entry("id", "a\0b", "c\0d")), COUNT, ID, TEXT, TEXT).get(0);
         check(nulls.label.indexOf('\0') < 0 && nulls.username.indexOf('\0') < 0, "NUL is stripped from the label and username");
+
+        String carol = AutofillEntries.title(new Entry("a", "Trial Shop", "carol")), erin = AutofillEntries.title(new Entry("b", "Trial Shop", "erin"));
+        check(carol.equals("\u2068Trial Shop\u2069 \u00b7 \u2068carol\u2069"), "the user name stands beside the label");
+        check(!carol.equals(erin), "two logins of one app look different");
+        check(AutofillEntries.title(new Entry("a", "", "carol")).equals("\u2068carol\u2069"), "a login without a label shows its user name");
+        check(AutofillEntries.title(new Entry("a", "Trial Shop", "")).equals("\u2068Trial Shop\u2069"), "a login without a user name shows its label");
+        check(AutofillEntries.title(new Entry("a", "carol", "carol")).equals("\u2068carol\u2069"), "the same text is not shown twice");
+        check(AutofillEntries.title(new Entry("a", "x\u2069\u2067", "y")).equals("\u2068x\u2069 \u00b7 \u2068y\u2069"), "a label cannot leave its isolation");
     }
 
     private static String repeat(String s, int n) {

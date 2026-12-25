@@ -731,19 +731,21 @@ in `hello` only when Popcan is the device's selected autofill service.
 1. A field focuses. The device sends `autofill.query` with the app's
    `package` and `signers` (the SHA-256 of its signing certificates,
    base64url) or, for a page in the pinned Chromium, its `webDomain`, and the
-   `fields` it found (`hint` is Android's autofill hint, `type` the field's
-   input type, `value` any text already there). `package`, `webDomain` and
+   `fields` it found (`hint` is the field's first autofill hint, or the one
+   that names a one-time code; `type` the field's input type, `value` any text already there). `package`, `webDomain` and
    the field text are untrusted display text; `webDomain` is kept only for
    the trusted Chromium and dropped for every other caller.
 2. The portal calls `autofill.offer {requestId, entries}` with the entries to
    show (an `id`, a `label` and an optional `username`); that resolves the
-   query and the sheet appears. An `autofill.respond {requestId, error}`
+   query and the sheet appears, with the user name beside the label. An `autofill.respond {requestId, error}`
    instead refuses the query. Without a connected client, or if nothing
    arrives within the sheet deadline, the device offers nothing.
 3. The user picks an entry; the device sends `autofill.get {requestId,
    entryId}`. The portal answers with `autofill.respond {requestId,
    username?, password?, otp?}` and the device fills the fields. The secret
-   travels only in this exchange, at pick time.
+   travels only in this exchange, at pick time. `otp` goes into the fields
+   whose hint contains `otp` or `one-time-code`; without one, into the
+   focused field, but never into one that takes the user name or password.
 4. The portal may also fill on its own with `autofill.fill {display,
    entryId, user?}`, which sends its own `autofill.get`, awaits the matching
    `autofill.respond`, and sets the secret on the focused field of the

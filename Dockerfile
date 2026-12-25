@@ -185,7 +185,7 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/src/app/popcan/device/StoreJson.java /w/app/src/app/popcan/device/StoreReply.java /w/app/src/app/popcan/device/StoreSigners.java \
       /w/app/src/app/popcan/device/StoreJobs.java /w/app/src/app/popcan/device/TrustedChromium.java \
       /w/app/src/app/popcan/device/AutofillIdentity.java /w/app/src/app/popcan/device/AutofillFields.java \
-      /w/app/src/app/popcan/device/AutofillEntries.java /w/app/src/app/popcan/device/AutofillPending.java \
+      /w/app/src/app/popcan/device/AutofillEntries.java /w/app/src/app/popcan/device/AutofillPending.java /w/app/src/app/popcan/device/AutofillTargets.java \
       /w/app/src/app/popcan/device/UiIds.java /w/app/src/app/popcan/device/UiDiff.java \
       /w/app/src/app/popcan/device/InputTypes.java /w/app/src/app/popcan/device/ReachPolicy.java /w/app/src/app/popcan/device/UiLease.java /w/app/src/app/popcan/device/StreamCount.java /w/app/src/app/popcan/device/StillKeyframe.java /w/app/src/app/popcan/device/ScreenFrames.java /w/app/src/app/popcan/device/FirstTouch.java /w/app/src/app/popcan/device/Lane.java /w/app/src/app/popcan/device/EmptyPage.java /w/app/src/app/popcan/device/Scrolls.java /w/app/src/app/popcan/device/PlatformApps.java /w/app/src/app/popcan/device/AgentPolicy.java /w/app/src/app/popcan/device/Overwrite.java /w/app/src/app/popcan/device/CalendarPage.java \
       /w/app/test/app/popcan/device/SplitsTest.java /w/app/test/app/popcan/device/PointersTest.java /w/app/test/app/popcan/device/PcmTest.java \
@@ -195,7 +195,7 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/test/app/popcan/device/StoreReplyFuzz.java /w/app/test/app/popcan/device/StoreSignersTest.java \
       /w/app/test/app/popcan/device/StoreJobsTest.java /w/app/test/app/popcan/device/TrustedChromiumTest.java \
       /w/app/test/app/popcan/device/AutofillIdentityTest.java /w/app/test/app/popcan/device/AutofillFieldsTest.java \
-      /w/app/test/app/popcan/device/AutofillEntriesTest.java /w/app/test/app/popcan/device/AutofillPendingTest.java \
+      /w/app/test/app/popcan/device/AutofillEntriesTest.java /w/app/test/app/popcan/device/AutofillPendingTest.java /w/app/test/app/popcan/device/AutofillTargetsTest.java \
       /w/app/test/app/popcan/device/AutofillEntriesFuzz.java \
       /w/app/test/app/popcan/device/UiDiffTest.java /w/app/test/app/popcan/device/ReachPolicyTest.java /w/app/test/app/popcan/device/UiLeaseTest.java \
       /w/app/test/app/popcan/device/StreamCountTest.java /w/app/test/app/popcan/device/StillKeyframeTest.java /w/app/test/app/popcan/device/ScreenFramesTest.java \
@@ -221,6 +221,7 @@ RUN set -eux; mkdir /w/test-classes; \
     java -cp /w/test-classes app.popcan.device.AutofillFieldsTest; \
     java -cp /w/test-classes app.popcan.device.AutofillEntriesTest; \
     java -cp /w/test-classes app.popcan.device.AutofillPendingTest; \
+    java -cp /w/test-classes app.popcan.device.AutofillTargetsTest; \
     java -cp /w/test-classes app.popcan.device.AutofillEntriesFuzz 20000; \
     java -cp /w/test-classes app.popcan.device.UiDiffTest; \
     java -cp /w/test-classes app.popcan.device.ReachPolicyTest; \

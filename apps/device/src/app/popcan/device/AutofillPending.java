@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 
 final class AutofillPending {
     static final int MAX = 64;
+    private static final Object CANCELLED = new Object();
 
     private static final class Slot {
         final BlockingQueue<Object> queue = new ArrayBlockingQueue<>(1);
@@ -34,10 +35,23 @@ final class AutofillPending {
     Object await(String id, long timeoutMs) throws InterruptedException {
         Slot s = slots.get(id);
         if (s == null) return null;
-        return s.queue.poll(timeoutMs, TimeUnit.MILLISECONDS);
+        Object v = s.queue.poll(timeoutMs, TimeUnit.MILLISECONDS);
+        return v == CANCELLED ? null : v;
+    }
+
+    boolean open(String id) {
+        return id != null && slots.containsKey(id);
     }
 
     boolean cancel(String id) {
-        return id != null && slots.remove(id) != null;
+        Slot s = id == null ? null : slots.remove(id);
+        if (s == null) return false;
+        synchronized (s) {
+            if (!s.done) {
+                s.done = true;
+                s.queue.offer(CANCELLED);
+            }
+        }
+        return true;
     }
 }
