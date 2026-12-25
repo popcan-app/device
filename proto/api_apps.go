@@ -627,8 +627,8 @@ type NotificationIcon struct {
 }
 
 type NotificationKey struct {
-	User int    `json:"user,omitempty"`
 	Key  string `json:"key"`
+	User int    `json:"user,omitempty"`
 }
 
 type NotificationActionRequest struct {
