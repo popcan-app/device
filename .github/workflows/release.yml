@@ -319,6 +319,13 @@ jobs:
           df -h /
           free -m
           sudo dmesg | tail -50
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logcat-${{ matrix.part }}-${{ github.run_attempt }}
+          path: /tmp/popcan-it/logcat.txt
+          if-no-files-found: warn
+          retention-days: 5
 
   release:
     name: tag, sign and attest

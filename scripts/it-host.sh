@@ -7,8 +7,8 @@
 # checks that the node's sysrq is out of Android's reach and that a phone whose guard fails ends,
 # stops the device cleanly (exit code 0 within 30 s) and starts it for the restart and again
 # phases, and removes every container, network and volume
-# it made (IT_KEEP=1 keeps them). IT_PREBUILT=1 reuses the probe and fixtures already in
-# IT_WORK/assets; IT_BOOT_TIMEOUT (a Go duration, 3m by default) bounds the wait for the device.
+# it made (IT_KEEP=1 keeps them). The device's log of every boot stays in IT_WORK/logcat.txt.
+# IT_PREBUILT=1 reuses the probe and fixtures already in IT_WORK/assets; IT_BOOT_TIMEOUT (a Go duration, 3m by default) bounds the wait for the device.
 # "prepare network" also fetches an older release of an app signed as on Google Play.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -42,7 +42,17 @@ prepare() {
   fi
 }
 
+recorder=
+record() {
+  while docker inspect "$name-device" >/dev/null 2>&1; do
+    docker exec "$name-device" /system/bin/logcat -b all -v threadtime -v uid -v UTC 2>/dev/null || true
+    sleep 1
+  done > "$work/logcat.txt" &
+  recorder=$!
+}
+
 cleanup() {
+  [ -z "$recorder" ] || kill "$recorder" 2>/dev/null || true
   [ -z "${IT_KEEP:-}" ] || return 0
   docker rm -f "$name-sidecar" "$name-device" "$name-peer" "$name-unguarded" >/dev/null 2>&1 || true
   docker network rm "$name-mgmt" "$name-uplink" >/dev/null 2>&1 || true
@@ -111,6 +121,7 @@ run() {
 
   IMAGE=$image NAME=$name-device MGMT_NETWORK=$name-mgmt UPLINK_NETWORK=$name-uplink ADB_KEY= ADB_PORT= \
     bash scripts/boot.sh >/dev/null
+  record
   suite count >/dev/null
   run_args=()
   whole=1
