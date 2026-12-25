@@ -352,6 +352,7 @@ final class UiStream {
         try {
             Ui.reading(() -> {
                 boolean empty = false;
+                long start = SystemClock.uptimeMillis();
                 for (AccessibilityWindowInfo w : Ui.windowsOn(s.display)) {
                     windows.put(Ui.window(w));
                     AccessibilityNodeInfo root = w.getRoot();
@@ -360,6 +361,7 @@ final class UiStream {
                     walk(root, k.id(root, null, 0), null, k, budget, nodes, live);
                     empty |= k.empty;
                 }
+                Ui.readAll(s.display, start);
                 lookAgain(s, empty);
                 return null;
             });

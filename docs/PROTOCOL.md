@@ -1434,9 +1434,11 @@ used at once: only a page can be behind its tree.
 
 An app may draw something new without telling Android's accessibility, as apps
 built with Jetpack Compose do while no accessibility service is enabled. No
-answer of these methods starts from what was read more than 0.5 s earlier, so a
-wait finds such content about 0.6 s after it appeared at the latest, plus the
-time of the reads. What shows for less than that can be missed.
+answer of these methods starts from what was read more than 1 s earlier, so a
+wait finds such content about 1.1 s after it appeared at the latest, plus the
+time of the reads. On a screen that takes more than a third of a second to read
+as a whole the limit is three times what the last such read of that display
+took, 5 s at most. What shows for less than that can be missed.
 
 Android gives an app 5 s to answer for its elements, and what it does not answer
 for is left out. The first look of `ui.wait`, or of the wait before `ui.act` and

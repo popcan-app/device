@@ -203,8 +203,12 @@ final class Ui {
 
     // Events empty Android's cache, but an app that draws its own elements may send none, and one that comes while its
     // window is being read is lost (DECISIONS 148).
-    private static synchronized void dropOldCache() {
-        if (cacheAge.old(SystemClock.uptimeMillis())) clearCache();
+    private static synchronized void dropOldCache(int display) {
+        if (cacheAge.old(display, SystemClock.uptimeMillis())) clearCache();
+    }
+
+    static synchronized void readAll(int display, long start) {
+        cacheAge.read(display, start, SystemClock.uptimeMillis());
     }
 
     static synchronized void clearCache() {
@@ -415,8 +419,8 @@ final class Ui {
         if (d != null) Server.emit("ui.changed", d);
     }
 
-    private static SparseArray<List<AccessibilityWindowInfo>> allWindows() throws Exception {
-        dropOldCache();
+    private static SparseArray<List<AccessibilityWindowInfo>> allWindows(int display) throws Exception {
+        dropOldCache(display);
         ReachService r = Reach.bridge();
         if (r != null) return r.getWindowsOnAllDisplays();
         return ui().getWindowsOnAllDisplays();
@@ -490,7 +494,7 @@ final class Ui {
 
     private static List<AccessibilityWindowInfo> windows(JSONObject p) throws Exception {
         List<AccessibilityWindowInfo> out = new ArrayList<>();
-        SparseArray<List<AccessibilityWindowInfo>> all = allWindows();
+        SparseArray<List<AccessibilityWindowInfo>> all = allWindows(p.optInt("display", -1));
         boolean one = p.has("display");
         int want = p.optInt("display", 0);
         for (int i = 0; i < all.size(); i++) {
@@ -527,6 +531,7 @@ final class Ui {
             }
             ws.put(o);
         }
+        readAll(p.optInt("display", -1), start);
         return moving(new JSONObject().put("windows", ws).put("truncated", budget[0] <= 0), p.optInt("display", -1), start);
     }
 
@@ -1102,11 +1107,13 @@ final class Ui {
         List<Match> out = new ArrayList<>();
         int[] budget = {MAX_NODES};
         int cap = c.direction != null || c.inside != null || c.has != null ? MAX_ANCHORS : max;
+        long start = SystemClock.uptimeMillis();
         for (AccessibilityWindowInfo w : windows(q)) {
             AccessibilityNodeInfo root = w.getRoot();
             if (root != null) collect(root, "w" + w.getId() + ":", c, false, out, cap, budget);
             if (out.size() >= cap) break;
         }
+        if (out.size() < cap) readAll(q.optInt("display", -1), start);
         if (c.inside != null) {
             List<Match> inner = new ArrayList<>();
             for (Match m : out) {
