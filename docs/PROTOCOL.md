@@ -362,7 +362,7 @@ may change.
 | `apps.freeze` | `{package, user?=0, frozen?=true}` | `{package, user?, frozen, pids}`: freezes or unfreezes an app's running processes (`appFreeze`) |
 | `profiles.list` | | `{profiles:[{user, type, name, running}]}`: lists Android user 0 and clone profiles (`profiles`) |
 | `profiles.ensure` | `{user? \| name?, fresh?=false}` | `{user, type, name, running, created}`: ensures a running clone profile (`profiles`) |
-| `profiles.remove` | `{user}` | `{user, removed}`: deletes a clone profile (`profiles`) |
+| `profiles.remove` | `{user}` | `{user, removed}`: deletes a clone profile (`profiles`); once Android has dropped the user, the phone's NFC forgets the cards of its apps |
 | `profiles.stop` | `{user? \| idle?=false}` | `{user?, stopped, stoppedUsers}`: stops a clone profile or all idle clones; the answer does not wait for Android to end its apps, and `profiles.ensure` before that calls the stop off, so nothing of the profile restarts (`profiles`) |
 | `profiles.policy` | `{maxClones?, idleTimeoutSec?}` | `{maxClones, idleTimeoutSec, activeClones, totalClones}`: configures clone limit (1..999, default 256 / `POPCAN_MAX_CLONES`) and idle background stop timeout in seconds (0 = off, default 300) (`profiles`) |
 | `profiles.install` | `{package, user}` | `{package, user}`: links an already-installed package into a clone profile (`profiles`) |

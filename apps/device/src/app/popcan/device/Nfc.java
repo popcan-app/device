@@ -14,6 +14,7 @@ import android.nfc.NdefMessage;
 import android.nfc.NdefRecord;
 import android.nfc.NfcAdapter;
 import android.nfc.cardemulation.HostApduService;
+import android.os.Process;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
@@ -374,6 +375,14 @@ final class Nfc {
         Thread t = new Thread(Nfc::loop, "popcan-nfc");
         t.setDaemon(true);
         t.start();
+    }
+
+    static void refreshCards(Context c) {
+        if (!available(c)) return;
+        c.sendBroadcast(new Intent(Intent.ACTION_MANAGED_PROFILE_REMOVED)
+                .setPackage("com.android.nfc")
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+                .putExtra(Intent.EXTRA_USER, Process.myUserHandle()));
     }
 
     static boolean available(Context c) {

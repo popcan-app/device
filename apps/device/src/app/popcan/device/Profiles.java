@@ -33,6 +33,8 @@ final class Profiles {
     private static final int MAX_NAME = 64;
     private static final long START_TIMEOUT_MS = 15000;
     private static final long STOP_TIMEOUT_MS = 5000;
+    private static final long GONE_POLL_MS = 200;
+    private static final long GONE_TIMEOUT_MS = 120000;
 
     private static Context appCtx;
     private static Handler handler;
@@ -299,7 +301,24 @@ final class Profiles {
         PermissionPolicy.forgetUser(userId);
         Network.packagesChanged();
         setMcsStandby(userId, false);
+        if (handler != null) whenGone(c.getApplicationContext(), userId, SystemClock.elapsedRealtime() + GONE_TIMEOUT_MS);
         return new JSONObject().put("user", userId).put("removed", true);
+    }
+
+    private static void whenGone(Context c, int userId, long deadline) {
+        handler.post(() -> {
+            try {
+                if (!withRemoved(c).contains(userId)) {
+                    Nfc.refreshCards(c);
+                } else if (SystemClock.elapsedRealtime() < deadline) {
+                    handler.postDelayed(() -> whenGone(c, userId, deadline), GONE_POLL_MS);
+                } else {
+                    Log.w(App.TAG, "profile user " + userId + " is still being removed");
+                }
+            } catch (Exception e) {
+                Log.w(App.TAG, "after removing user " + userId + ": " + e);
+            }
+        });
     }
 
     static synchronized JSONObject stop(Context c, JSONObject p) throws Exception {
