@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -84,5 +85,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	go func() { log.Fatal(serve(ln, system)) }()
 	log.Fatal(watch(table))
 }

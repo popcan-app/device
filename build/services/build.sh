@@ -19,9 +19,10 @@ else
 fi
 javac -nowarn --release 11 -encoding UTF-8 -cp "$JAR" -d stubs-classes $(find stubs -name '*.java')
 javac -nowarn --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR" -d helper-classes $(find src -name '*.java')
-javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR:helper-classes" -d test-classes PopcanMockLogicTest.java PopcanServicesTest.java
+javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR:helper-classes" -d test-classes PopcanMockLogicTest.java PopcanServicesTest.java PopcanStorageTest.java
 java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.PopcanMockLogicTest
 java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.pm.PopcanServicesTest
+java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.storage.PopcanStorageTest
 rm -rf test-classes
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 28 --lib "$JAR" --classpath stubs-classes \
   --output helper-dex $(find helper-classes -name '*.class')
@@ -74,6 +75,10 @@ one 'invoke-virtual {v1, v2, v3, v4}, Lcom/android/server/pm/PackageManagerServi
 one 'invoke-static {v1}, Lcom/android/server/storage/PopcanStorage;.unlocking:(I)V'
 one 'invoke-virtual {v0, v1}, Lcom/android/server/storage/StorageSessionController;.onUnlockUserBase:(I)V'
 one 'Lcom/android/server/storage/PopcanStorage;.endSession:(Lcom/android/server/storage/StorageUserConnection;Ljava/lang/String;)V'
+one 'invoke-static {v1}, Lcom/android/server/storage/PopcanStorage;.stopping:(I)V'
+one 'Lcom/android/server/StorageManagerService;.onUserStoppedBase:(I)V'
+one 'invoke-static {v0, v1}, Lcom/android/server/storage/PopcanStorage;.stateChanged:(Lcom/android/server/storage/StorageSessionController;Lcom/android/server/storage/ImmutableVolumeInfo;)V'
+grep -qF 'com.android.server.storage.StorageSessionController.notifyVolumeStateChangedBase:(Lcom/android/server/storage/ImmutableVolumeInfo;)V' dump.txt
 grep -qF 'Lcom/android/server/storage/StorageUserConnection;.removeSessionAndWait:(Ljava/lang/String;)V' dump.txt
 grep -A 12 "name          : 'getTouchOcclusionMode'" dump.txt | grep -q '|0000: const/4 v0, #int 2'
 grep -q "com.android.server.pm.ComputerEngine.generatePackageInfoBase:(Lcom/android/server/pm/pkg/PackageStateInternal;JI)Landroid/content/pm/PackageInfo;" dump.txt

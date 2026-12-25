@@ -2,10 +2,13 @@ import com.android.tools.smali.dexlib2.AccessFlags;
 import com.android.tools.smali.dexlib2.Opcode;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.android.tools.smali.dexlib2.iface.ClassDef;
+import com.android.tools.smali.dexlib2.iface.Field;
 import com.android.tools.smali.dexlib2.iface.Method;
 import com.android.tools.smali.dexlib2.iface.MethodImplementation;
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction;
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction;
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c;
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference;
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference;
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef;
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile;
@@ -37,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -55,8 +59,12 @@ public final class Patch {
     static final String PMS = "Lcom/android/server/pm/PackageManagerService;";
     static final String POPCAN_SERVICES = "Lcom/android/server/pm/PopcanServices;";
     static final String PARSED = "Lcom/android/internal/pm/parsing/pkg/ParsedPackage;";
+    static final String VOLUME = "Lcom/android/server/storage/ImmutableVolumeInfo;";
+    static final String POPCAN_STORAGE = "Lcom/android/server/storage/PopcanStorage;";
     static final String STORAGE_CONNECTION = "Lcom/android/server/storage/StorageUserConnection;";
     static final int ALLOW = 2;
+
+    static final Set<String> OBJECT = Set.of("<init>", "equals", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
 
     record Target(String type, String name, List<String> params, String ret, Function<Method, List<Method>> edit) {
         boolean matches(Method m) {
@@ -96,8 +104,12 @@ public final class Patch {
                     List.of(), "V", Patch::telephonyRunning),
             new Target("Lcom/android/server/storage/StorageSessionController;", "onUnlockUser",
                     List.of("I"), "V", Patch::shareStorage),
+            new Target("Lcom/android/server/StorageManagerService;", "onUserStopped",
+                    List.of("I"), "V", Patch::quietStorage),
+            new Target("Lcom/android/server/storage/StorageSessionController;", "notifyVolumeStateChanged",
+                    List.of(VOLUME), "V", Patch::storageState),
             new Target("Lcom/android/server/storage/StorageSessionController;", "onVolumeRemove",
-                    List.of("Lcom/android/server/storage/ImmutableVolumeInfo;"), STORAGE_CONNECTION, Patch::endStorageSession));
+                    List.of(VOLUME), STORAGE_CONNECTION, Patch::endStorageSession));
 
     static final List<StubSpec> STUBS = List.of(
             new StubSpec("Lcom/android/server/PopcanBluetoothManagerStub;",
@@ -181,23 +193,66 @@ public final class Patch {
         if (version(helper) > lowest) fail("the helper dex is newer than the platform's");
         String added = dexName(dexes.size() + 1);
         entries.put(added, helper);
+        Map<String, ClassDef> platform = framework(args);
+        for (int i = 1; entries.containsKey(dexName(i)); i++) addClasses(platform, entries.get(dexName(i)));
+        checkReferences(helper, platform);
         write(args[2], entries, meta);
         System.out.println("helpers as " + added);
     }
 
-    static byte[] appendStubs(byte[] helperRaw, String[] args) throws Exception {
-        Map<String, ClassDef> framework = new HashMap<>();
+    static Map<String, ClassDef> framework(String[] args) throws Exception {
+        Map<String, ClassDef> classes = new HashMap<>();
         for (int i = 3; i < args.length; i++) {
             try (ZipFile z = new ZipFile(args[i])) {
                 for (Enumeration<? extends ZipEntry> e = z.entries(); e.hasMoreElements();) {
                     ZipEntry ze = e.nextElement();
-                    if (!ze.getName().endsWith(".dex")) continue;
-                    byte[] b = z.getInputStream(ze).readAllBytes();
-                    DexBackedDexFile df = DexBackedDexFile.fromInputStream(null, new ByteArrayInputStream(b));
-                    for (ClassDef c : df.getClasses()) framework.putIfAbsent(c.getType(), c);
+                    if (ze.getName().endsWith(".dex")) addClasses(classes, z.getInputStream(ze).readAllBytes());
                 }
             }
         }
+        return classes;
+    }
+
+    static void addClasses(Map<String, ClassDef> classes, byte[] dex) throws Exception {
+        for (ClassDef c : DexBackedDexFile.fromInputStream(null, new ByteArrayInputStream(dex)).getClasses()) classes.putIfAbsent(c.getType(), c);
+    }
+
+    static void checkReferences(byte[] helper, Map<String, ClassDef> platform) throws Exception {
+        Set<String> missing = new HashSet<>();
+        for (ClassDef c : DexBackedDexFile.fromInputStream(null, new ByteArrayInputStream(helper)).getClasses()) {
+            for (Method m : c.getMethods()) {
+                if (m.getImplementation() == null) continue;
+                for (Instruction i : m.getImplementation().getInstructions()) {
+                    if (!(i instanceof ReferenceInstruction r)) continue;
+                    if (r.getReference() instanceof MethodReference called) {
+                        String name = called.getName() + called.getParameterTypes() + called.getReturnType();
+                        if (OBJECT.contains(called.getName())) continue;
+                        if (!has(platform, called.getDefiningClass(), d -> {
+                            for (Method x : d.getMethods()) if (name.equals(x.getName() + x.getParameterTypes() + x.getReturnType())) return true;
+                            return false;
+                        })) missing.add(called.getDefiningClass() + "->" + name);
+                    } else if (r.getReference() instanceof FieldReference used) {
+                        if (!has(platform, used.getDefiningClass(), d -> {
+                            for (Field x : d.getFields()) if (used.getName().equals(x.getName()) && used.getType().equals(x.getType())) return true;
+                            return false;
+                        })) missing.add(used.getDefiningClass() + "->" + used.getName());
+                    }
+                }
+            }
+        }
+        if (!missing.isEmpty()) fail("the helpers use what the platform doesn't have: " + missing);
+    }
+
+    static boolean has(Map<String, ClassDef> platform, String type, Predicate<ClassDef> member) {
+        ClassDef c = platform.get(type);
+        if (c == null) return !type.equals("Ljava/lang/Object;");
+        if (member.test(c)) return true;
+        for (String i : c.getInterfaces()) if (has(platform, i, member)) return true;
+        return c.getSuperclass() != null && has(platform, c.getSuperclass(), member);
+    }
+
+    static byte[] appendStubs(byte[] helperRaw, String[] args) throws Exception {
+        Map<String, ClassDef> framework = framework(args);
         DexBackedDexFile helperDex = DexBackedDexFile.fromInputStream(null, new ByteArrayInputStream(helperRaw));
         Map<String, ClassDef> helpers = new HashMap<>();
         List<ClassDef> classes = new ArrayList<>();
@@ -523,15 +578,33 @@ public final class Patch {
 
     static List<Method> shareStorage(Method m) {
         ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", List.of("I"), "V");
-        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/storage/PopcanStorage;", "unlocking", List.of("I"), "V");
+        ImmutableMethodReference hook = new ImmutableMethodReference(POPCAN_STORAGE, "unlocking", List.of("I"), "V");
         return List.of(renamed(m), body(m, 2,
                 new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 1, 0, 0, 0, 0, hook),
                 new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 0, 1, 0, 0, 0, base),
                 new ImmutableInstruction10x(Opcode.RETURN_VOID)));
     }
 
+    static List<Method> quietStorage(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", List.of("I"), "V");
+        ImmutableMethodReference hook = new ImmutableMethodReference(POPCAN_STORAGE, "stopping", List.of("I"), "V");
+        Opcode call = AccessFlags.PRIVATE.isSet(m.getAccessFlags()) ? Opcode.INVOKE_DIRECT : Opcode.INVOKE_VIRTUAL;
+        return List.of(renamed(m), body(m, 2,
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 1, 0, 0, 0, 0, hook),
+                new ImmutableInstruction35c(call, 2, 0, 1, 0, 0, 0, base),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID)));
+    }
+
+    static List<Method> storageState(Method m) {
+        if (!AccessFlags.PUBLIC.isSet(m.getAccessFlags())) fail(m.getName() + " is not public");
+        ImmutableMethodReference hook = new ImmutableMethodReference(POPCAN_STORAGE, "stateChanged", List.of(m.getDefiningClass(), VOLUME), "V");
+        return List.of(renamed(m), body(m, 2,
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 1, 0, 0, 0, hook),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID)));
+    }
+
     static List<Method> endStorageSession(Method m) {
-        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/storage/PopcanStorage;", "endSession",
+        ImmutableMethodReference hook = new ImmutableMethodReference(POPCAN_STORAGE, "endSession",
                 List.of(STORAGE_CONNECTION, "Ljava/lang/String;"), "V");
         MethodImplementation was = m.getImplementation();
         List<Instruction> code = new ArrayList<>();

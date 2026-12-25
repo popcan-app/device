@@ -4,6 +4,7 @@ package it
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -78,5 +79,95 @@ func TestProfileStorageEndsBesideAnother(t *testing.T) {
 		if tagSays(t, stopped, "PopcanStorage", "did not end") {
 			t.Errorf("the storage of profile %d was still held after its stop", first)
 		}
+	}
+}
+
+const mediaPkg = "com.android.providers.media.module"
+
+func probeDoes(t *testing.T, what string, params url.Values) {
+	t.Helper()
+	since := time.Now().UnixMilli() - 1000
+	id := probe(t, 0, params)
+	prefix := "PROBE " + what + " " + id + " "
+	said := probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix) }, time.Minute)
+	if got := strings.TrimPrefix(said, prefix); got != "open" && got != "done" {
+		t.Fatalf("the probe's %s: %s", what, got)
+	}
+}
+
+func storageService(t *testing.T) int {
+	t.Helper()
+	owner := 0
+	r, err := dev.AppsRunning(ctxFor(t, time.Minute), proto.AppsRunning{Package: mediaPkg, User: &owner})
+	if err != nil || len(r.Processes) != 1 {
+		t.Fatalf("the storage service: %+v %v", r, err)
+	}
+	return r.Processes[0].PID
+}
+
+func allFiles(t *testing.T) {
+	t.Helper()
+	yes, no := true, false
+	if _, err := dev.AppsAccessSet(ctxFor(t, time.Minute), proto.AppAccessSet{Package: probePkg, AllFiles: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = dev.AppsAccessSet(ctxFor(t, time.Minute), proto.AppAccessSet{Package: probePkg, AllFiles: &no})
+	})
+}
+
+func TestStorageServiceOutlivesAFileHeldInAProfile(t *testing.T) {
+	phase(t, "")
+	allFiles(t)
+	since := time.Now().UnixMilli()
+	user := cloneProfile(t, "it-held", true)
+	storageUp(t, since, user)
+	service := storageService(t)
+	for range 2 {
+		probeDoes(t, "hold", url.Values{"hold": {fmt.Sprintf("/storage/emulated/%d/Download/held.txt", user)}})
+		stopStorage(t, user)
+		if now := storageService(t); now != service {
+			t.Fatalf("the storage service of the phone died with the profile's storage: %d is now %d", service, now)
+		}
+		storageUp(t, startAgain(t, user), user)
+	}
+}
+
+func TestStorageServiceOutlivesAScanOfAProfile(t *testing.T) {
+	phase(t, "")
+	allFiles(t)
+	since := time.Now().UnixMilli()
+	user := cloneProfile(t, "it-scanned", true)
+	storageUp(t, since, user)
+	probeDoes(t, "fill", url.Values{"fill": {fmt.Sprintf("/storage/emulated/%d/Download/many", user)}, "count": {"600"}})
+	stopStorage(t, user)
+	service := storageService(t)
+	for round := range 16 {
+		startAgain(t, user)
+		time.Sleep(time.Duration(round) * 10 * time.Millisecond)
+		stopStorage(t, user)
+		if now := storageService(t); now != service {
+			t.Fatalf("round %d: the storage service of the phone died with the profile's storage: %d is now %d", round, service, now)
+		}
+	}
+}
+
+func TestProfileStorageComesUpWhileItsServiceStartsAnew(t *testing.T) {
+	phase(t, "")
+	since := time.Now().UnixMilli()
+	user := cloneProfile(t, "it-anew", true)
+	storageUp(t, since, user)
+	for round := range 8 {
+		stopStorage(t, user)
+		since := time.Now().UnixMilli()
+		if _, err := dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: mediaPkg}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Duration(round) * 10 * time.Millisecond)
+		p, err := dev.ProfilesEnsure(ctxFor(t, time.Minute), proto.ProfileEnsure{User: user})
+		if err != nil || !p.Running || !p.Storage {
+			t.Fatalf("round %d: %+v %v", round, p, err)
+		}
+		storageUp(t, since, user)
 	}
 }

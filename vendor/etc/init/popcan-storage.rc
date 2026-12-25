@@ -4,5 +4,5 @@ on post-fs-data
 service popcan-storage /vendor/bin/popcan-storage
     user root
     group root everybody media_rw
-    capabilities SYS_ADMIN
+    capabilities SYS_ADMIN SYS_PTRACE DAC_READ_SEARCH KILL
     disabled

@@ -96,6 +96,10 @@ public class MainActivity extends Activity {
         if (signatures != null) signatures(signatures.isEmpty() ? getPackageName() : signatures);
         String write = getIntent().getStringExtra("write");
         if (write != null) write(Integer.parseInt(write));
+        String hold = getIntent().getStringExtra("hold");
+        if (hold != null) hold(getIntent().getStringExtra("id"), hold);
+        String fill = getIntent().getStringExtra("fill");
+        if (fill != null) fill(getIntent().getStringExtra("id"), fill, Integer.parseInt(getIntent().getStringExtra("count")));
         if (getIntent().hasExtra("launcher")) launcher(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("bars")) bars(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("sheet")) sheet(getIntent().getStringExtra("id"), getIntent().getStringExtra("sheet"));
@@ -816,6 +820,33 @@ public class MainActivity extends Activity {
             }
         }
         log("write " + getIntent().getStringExtra("id") + " done");
+    }
+
+    private static java.io.FileOutputStream held;
+
+    private void hold(String id, String path) {
+        try {
+            new java.io.File(path).getParentFile().mkdirs();
+            held = new java.io.FileOutputStream(path);
+            held.write(1);
+            log("hold " + id + " open");
+        } catch (java.io.IOException e) {
+            log("hold " + id + " " + e);
+        }
+    }
+
+    private void fill(String id, String dir, int count) {
+        new Thread(() -> {
+            String said = "done";
+            try {
+                java.io.File d = new java.io.File(dir);
+                if (!d.isDirectory() && !d.mkdirs()) throw new java.io.IOException("no " + d);
+                for (int i = 0; i < count; i++) new java.io.FileOutputStream(new java.io.File(d, i + ".txt")).close();
+            } catch (java.io.IOException e) {
+                said = e.toString();
+            }
+            log("fill " + id + " " + said);
+        }).start();
     }
 
     private void dump(String id) {
