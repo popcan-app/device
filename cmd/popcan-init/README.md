@@ -14,7 +14,7 @@ It guarantees, in this order, before it execs `/init`:
 8. The identity's `ro.*` properties are appended to a copy of `/system/product/etc/build.prop` under `/dev/.popcan-identity` and the copy is bound over the original for this boot; the image is unchanged.
 9. When it runs under an AppArmor profile named `<x>-init`, Android is confined to `<x>`.
 10. A seccomp filter turns `prctl(PR_SET_DUMPABLE, 2)` into a successful no-op for all of Android, so a native stack dump (an ANR's, `debuggerd`) doesn't abort the process on hosts with `fs.suid_dumpable=2` (DECISIONS 76). If the kernel refuses the filter, the container stops.
-11. A second filter refuses `swapoff(2)`, which init's shutdown calls on `/dev/block/zram0`, the node's, and, when `/data` is on f2fs, the ioctl that shuts that filesystem down.
+11. A second filter refuses `swapoff(2)`, which init's shutdown calls on `/dev/block/zram0`, the node's, and three ioctls: the binder driver's `BINDER_FREEZE` and `BINDER_GET_FROZEN_INFO`, always (DECISIONS 147), and, when `/data` is on f2fs, the one that shuts that filesystem down. The ioctls are refused for 64-bit and 32-bit callers alike. Everything `/init` starts inherits the filter.
 12. Android has no `CAP_SYS_BOOT`: without it init takes SIGTERM from the container runtime as a request to shut down and exits with code 0 at the end, also when Android restarts itself (DECISIONS 120).
 13. `/init` gets the remaining arguments plus `androidboot.serialno` (the configured serial, else one kept in `/data/.popcan-serial`); `POPCAN_*` variables are removed from its environment.
 

@@ -2,7 +2,7 @@
 # Builds the app in $1 (res/ plus a vendored res-translations/ when present)
 # into /out/$2.apk with aapt2, javac (against
 # android.jar plus the app's compile-only stubs of hidden APIs), d8 and
-# apksigner. With KEY and CERT set it signs with that key, otherwise with
+# apksigner. Each native/<x>.c becomes the program lib<x>.so for TARGETARCH. With KEY and CERT set it signs with that key, otherwise with
 # one made for this build and thrown away.
 set -eu
 BT=/w/build-tools
@@ -25,6 +25,19 @@ java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 34 --lib "
   --output dex $(find classes -name '*.class')
 cp dex/classes.dex .
 zip -q -X unsigned.apk classes.dex
+if [ -d native ]; then
+  case "${TARGETARCH:?}" in
+    amd64) abi=x86_64 triple=x86_64-linux-android ;;
+    arm64) abi=arm64-v8a triple=aarch64-linux-android ;;
+    *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;;
+  esac
+  mkdir -p "lib/$abi"
+  for f in native/*.c; do
+    "/w/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/${triple}33-clang" -std=gnu11 -O2 -Wall -Wextra -Werror \
+      -o "lib/$abi/lib$(basename "$f" .c).so" "$f"
+  done
+  zip -q -X -r unsigned.apk lib
+fi
 "$BT/zipalign" -f -P 16 4 unsigned.apk aligned.apk
 if [ -n "${KEY:-}" ]; then
   java -jar "$BT/lib/apksigner.jar" sign --key "$KEY" --cert "$CERT" --out /out/$name.apk aligned.apk
@@ -33,6 +46,7 @@ else
     -keyalg RSA -keysize 3072 -validity 36500 >/dev/null 2>&1
   java -jar "$BT/lib/apksigner.jar" sign --ks k.jks --ks-pass pass:popcan --out /out/$name.apk aligned.apk
 fi
+rm -rf lib
 rm -f k.jks unsigned.apk aligned.apk res.zip res-translations.zip classes.dex
 java -jar "$BT/lib/apksigner.jar" verify /out/$name.apk
 chmod 644 /out/$name.apk

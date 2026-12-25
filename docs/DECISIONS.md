@@ -852,7 +852,7 @@ Taps and swipes on a display made by `display.create` never reached a window: `r
 - **Modem and Bluetooth activity.** Battery statistics ask both for their activity at a shutdown and waited for more than 10 s, because our stand-ins (`PopcanTelephony`, `PopcanBluetooth`) never answered. They now answer that there is none.
 - **The host is kept out of it.** Init's shutdown path is written for a phone it owns. `/proc/sysrq-trigger`, which it writes to when a shutdown runs late, is the node's and is covered. `swapoff(2)`, which it calls on the node's zram, and on f2fs the ioctl that shuts `/data`'s filesystem down are refused by a seccomp filter.
 
-**Verified** (amd64, the same server): three stops of an idle phone took 1.7 to 1.8 s with exit code 0. The suite changes an app's access right before a stop, requires code 0 within 10 s, and finds the change after the restart. arm64 and a phone under heavy load were not measured.
+**Verified** (amd64, the same server): three stops of an idle phone took 1.7 to 1.8 s with exit code 0. The suite changes an app's access right before a stop, requires code 0 (within 10 s then, within the 30 s of the stop since 147), and finds the change after the restart. arm64 and a phone under heavy load were not measured.
 
 ## 121. A guard that fails ends the phone, and a touch of unknown outcome says so (2026-12-24, amends 119, 120)
 
@@ -1147,3 +1147,14 @@ Decided by the agent; the maintainer may revisit.
 - **Rejected.** Translating the pid: a container can't learn its processes' pids on the host.
 
 **Verified** (arm64, Lima): `TestStoppedAppsAreNotFrozenInBinder` stops an app, clears its data and removes a profile with the app running, and finds no line about freezing a binder; it fails on the image before. `scripts/it-host.sh` checks the setting and that the activity manager reports `use_freezer=false`. amd64 was not tried.
+
+## 147. The phone refuses the binder driver's freezer calls (2026-12-25, amends 120 and 146)
+
+- **What.** The seccomp filter that refuses `swapoff` (120) also refuses the ioctls `BINDER_FREEZE` and `BINDER_GET_FROZEN_INFO` with `EPERM`, always. Since 146 nothing in the phone makes them.
+- **Every way to call ioctl.** The kernel reads the command as 32 bits, so the filter compares the low half and ignores the high one. It covers the 64-bit call, the 32-bit one of the same kernel (arm on arm64, i386 on amd64) and x32.
+- **Where it holds.** `popcan-init` installs it on itself before it execs `/init`; everything init starts inherits it, also after zygote restarts. The host and what `docker exec` starts don't have it.
+- **Left alone.** The other binder ioctls act on the caller's own process or thread (`BINDER_WRITE_READ`, `BINDER_SET_MAX_THREADS`, `BINDER_THREAD_EXIT`, `BINDER_VERSION`, `BINDER_GET_NODE_DEBUG_INFO`, `BINDER_ENABLE_ONEWAY_SPAM_DETECTION`, `BINDER_GET_EXTENDED_ERROR`) or on the phone's own binder device: `BINDER_SET_CONTEXT_MGR` and its `_EXT` form fail once `servicemanager` holds the role, and `BINDER_GET_NODE_INFO_FOR_REF` answers only the holder.
+- **Cost.** An ioctl whose arguments a filter reads is no longer answered from the kernel's cache of allowed calls, so the filters run for each one: about 55 ns more (0.23 µs before, 0.28 µs after for the cheapest binder ioctl). A call to another process and back takes 15 to 60 µs and two or three ioctls, so this is under 1 %, less than the runs differ from each other.
+- **Stopping in the suite.** `scripts/it-host.sh` failed a stop over 10 s, a limit the product doesn't have: Popcan and `scripts/boot.sh` give Android 30 s, then the container runtime kills it with code 137. The suite now requires code 0 only, and prints how long the stop took.
+
+**Verified** (arm64, Lima): `TestBinderRefusesTheFreezer` lets the probe app make the calls on `/dev/binder`, with and without a high half: `EPERM` for the two, success for `BINDER_VERSION`. It fails on the image before. All 76 processes that descend from init carried both filters, and all 68 after zygote was killed and `system_server` came back. The part `rest` passed but for `TestAudioOut`, which passed when run alone, with its stops at 3 and 6 s. The 32-bit calls are tested with the BPF machine only: the VM's processor has no 32-bit mode, and on amd64 the same test makes them with `int 0x80` but has not run there yet.

@@ -136,6 +136,7 @@ public class MainActivity extends Activity {
         String cam = getIntent().getStringExtra("camera");
         if (cam != null) withPreview(getIntent().getStringExtra("preview"), surface -> camera(cam, surface));
         if (getIntent().hasExtra("record")) record();
+        if (getIntent().hasExtra("binder")) binder(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("dump")) dump(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("block")) block(getIntent().getStringExtra("id"), Integer.parseInt(getIntent().getStringExtra("block")));
         if (getIntent().hasExtra("nfc")) readTags();
@@ -904,6 +905,19 @@ public class MainActivity extends Activity {
                 said = e.toString();
             }
             log("fill " + id + " " + said);
+        }).start();
+    }
+
+    private void binder(String id) {
+        new Thread(() -> {
+            String said;
+            try {
+                Process p = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libbinder.so").redirectErrorStream(true).start();
+                said = new String(p.getInputStream().readAllBytes()).trim() + " exit=" + p.waitFor();
+            } catch (Exception e) {
+                said = "error " + e;
+            }
+            log("binder " + id + " " + said);
         }).start();
     }
 

@@ -3,8 +3,11 @@
 package it
 
 import (
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -65,6 +68,34 @@ func TestStoppedAppsAreNotFrozenInBinder(t *testing.T) {
 			if freezes.MatchString(e.Message) {
 				t.Errorf("%s: %s", step.name, strings.TrimSpace(e.Message))
 			}
+		}
+	}
+}
+
+func TestBinderRefusesTheFreezer(t *testing.T) {
+	phase(t, "")
+	since := time.Now().UnixMilli() - 1000
+	prefix := "PROBE binder " + probe(t, 0, url.Values{"binder": {""}}) + " "
+	got := strings.TrimPrefix(probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix) }, 60*time.Second), prefix)
+	answers := map[string]int{}
+	for _, f := range strings.Fields(got) {
+		name, value, _ := strings.Cut(f, "=")
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			t.Fatalf("probe: %q", got)
+		}
+		answers[name] = n
+	}
+	for name, want := range map[string]syscall.Errno{
+		"version": 0, "version-high": 0, "freeze": syscall.EPERM, "freeze-high": syscall.EPERM, "state": syscall.EPERM, "state-high": syscall.EPERM,
+	} {
+		if n, ok := answers[name]; !ok || n != int(want) {
+			t.Errorf("%s: errno %d, want %d (%q)", name, n, want, got)
+		}
+	}
+	for _, name := range []string{"freeze-32", "state-32"} {
+		if n, ok := answers[name]; ok && n != int(syscall.EPERM) && n != -1 {
+			t.Errorf("%s: errno %d, want %d or no 32-bit calls at all (%q)", name, n, syscall.EPERM, got)
 		}
 	}
 }

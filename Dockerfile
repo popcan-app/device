@@ -620,6 +620,7 @@ COPY build/dexopt/dexopt.sh /
 RUN sh /dexopt.sh
 
 FROM sdk AS probe-build
+ARG TARGETARCH
 COPY apps/probe/ /w/app/
 COPY apps/build.sh /w/
 RUN sh /w/build.sh /w/app probe

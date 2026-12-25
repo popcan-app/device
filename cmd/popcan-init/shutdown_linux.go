@@ -3,6 +3,9 @@
 package main
 
 import (
+	"fmt"
+	"runtime"
+
 	"golang.org/x/sys/unix"
 )
 
@@ -11,11 +14,11 @@ func protectHost(data string) error {
 	if err := unix.Statfs(data, &fs); err != nil {
 		return err
 	}
-	ioctl := uint32(0)
-	if fs.Type == unix.F2FS_SUPER_MAGIC {
-		ioctl = unix.SYS_IOCTL
+	calls, ok := hostSyscalls[runtime.GOARCH]
+	if !ok {
+		return fmt.Errorf("no system call numbers for %s", runtime.GOARCH)
 	}
-	return installFilter(hostFilter(auditArch(), unix.SYS_SWAPOFF, ioctl))
+	return installFilter(hostFilter(calls, fs.Type == unix.F2FS_SUPER_MAGIC))
 }
 
 // dropReboot takes CAP_SYS_BOOT from Android. Its init shuts down on the
