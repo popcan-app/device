@@ -242,7 +242,7 @@ final class Notifications {
         try {
             PackageManager pm = Profiles.pm(l, user(s));
             o.put("appLabel", String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(s.getPackageName(), 0))));
-        } catch (PackageManager.NameNotFoundException ignored) {
+        } catch (Exception ignored) {
         }
         NotificationListenerService.Ranking r = new NotificationListenerService.Ranking();
         if (ranking == null) ranking = l.getCurrentRanking();
