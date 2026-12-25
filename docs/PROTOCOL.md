@@ -408,7 +408,7 @@ turns at most a single character into a key press. The owner's calls go to it as
 before, an agent's `ime.commit`, `ime.compose`, `ime.finishCompose`,
 `ime.delete`, `ime.select` and `ime.action` are `no_editor` then. An app that
 reads keys itself (a terminal, a game, a page with input of its own) takes them
-from `input.key`; `ime.key` works there too. An app that gives the keyboard a
+from `input.key`; `ime.key` without a `display` works there too. An app that gives the keyboard a
 connection of its own counts as a text field, whatever it does with the text.
 
 ## Events
