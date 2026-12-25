@@ -1438,7 +1438,9 @@ answer of these methods starts from what was read more than 1 s earlier, so a
 wait finds such content about 1.1 s after it appeared at the latest, plus the
 time of the reads. On a screen that takes more than a third of a second to read
 as a whole the limit is three times what the last such read of that display
-took, 5 s at most. What shows for less than that can be missed.
+took, 5 s at most. What shows for less than that can be missed. Such a screen is
+read as a whole that often, so a single call can take as long as the read: more
+than 5 s for a view with 1500 children on a busy machine.
 
 Android gives an app 5 s to answer for its elements, and what it does not answer
 for is left out. The first look of `ui.wait`, or of the wait before `ui.act` and
