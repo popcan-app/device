@@ -87,10 +87,10 @@ guarded() {
       if (: >> "/proc/sys/$f") 2>/dev/null; then echo "it: root in the phone can write /proc/sys/$f"; exit 1; fi
     done
     if grep -q " /sys/kernel/debug " /proc/1/mountinfo; then echo "it: the debugfs of the node is mounted"; exit 1; fi
-    for f in /proc/[0-9]*/mountinfo; do
-      if grep -q " / /proc rw" "$f" 2>/dev/null && ! grep -q " /sys /proc/sys ro," "$f" 2>/dev/null; then
-        echo "it: $(tr "\0" " " < "${f%/mountinfo}/cmdline") sees the kernel settings of the node writable"; exit 1
-      fi
+    for p in /proc/[0-9]*; do
+      for f in sys/kernel/core_pattern irq bus fs scsi acpi; do
+        if [ -w "$p/root/proc/$f" ]; then echo "it: $(tr "\0" " " < "$p/cmdline") can write /proc/$f"; exit 1; fi
+      done
     done
     n=$(grep "^Seccomp_filters:" /proc/1/status | tr -dc 0-9)
     [ "${n:-2}" -ge 2 ] || { echo "it: init has $n seccomp filters"; exit 1; }'
