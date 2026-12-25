@@ -5,7 +5,7 @@
 # management network (and, as a far host behind the uplink, on the uplink), runs the suite from a sidecar sharing the device's network namespace,
 # counting what every app uid sends from the first second of a boot (phase count),
 # checks that the node's sysrq and kernel settings are out of Android's reach, that Android's freezer is off and that a phone whose guard fails ends,
-# stops the device cleanly (exit code 0 within 30 s) and starts it for the restart and again
+# stops the device cleanly (exit code 0 within the 30 s Popcan gives it, after which Docker kills it with 137) and starts it for the restart and again
 # phases, and removes every container, network and volume
 # it made (IT_KEEP=1 keeps them). The device's log of every boot stays in IT_WORK/logcat.txt.
 # IT_PREBUILT=1 reuses the probe and fixtures already in IT_WORK/assets; IT_BOOT_TIMEOUT (a Go duration, 3m by default) bounds the wait for the device.
@@ -69,13 +69,12 @@ suite() {
 }
 
 bounce() {
-  local began=$SECONDS took code
+  local began=$SECONDS code
   docker stop "$name-device" >/dev/null
-  took=$((SECONDS - began))
   code=$(docker inspect -f '{{.State.ExitCode}}' "$name-device")
-  echo "it: stopped in $took s, exit code $code"
+  echo "it: stopped in $((SECONDS - began)) s, exit code $code"
   docker start "$name-device" >/dev/null
-  [ "$code" = 0 ] && [ "$took" -le 10 ]
+  [ "$code" = 0 ]
 }
 
 guarded() {
