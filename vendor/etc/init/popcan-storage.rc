@@ -1,0 +1,8 @@
+on post-fs-data
+    start popcan-storage
+
+service popcan-storage /vendor/bin/popcan-storage
+    user root
+    group root everybody media_rw
+    capabilities SYS_ADMIN
+    disabled

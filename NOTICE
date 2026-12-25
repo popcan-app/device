@@ -77,8 +77,8 @@ In the image built from it:
   under other licences; its licences/ directory is copied to
   /system/etc/popcan/licenses/mesa-<version>/.
 - Go modules linked into /popcan-init, /vendor/bin/popcan-net,
-  /vendor/bin/popcan-data and /vendor/bin/popcan-web, listed with their
-  versions in THIRD-PARTY-GO: google/nftables, vishvananda/netlink and
+  /vendor/bin/popcan-data, /vendor/bin/popcan-web and
+  /vendor/bin/popcan-storage, listed with their versions in THIRD-PARTY-GO: google/nftables, vishvananda/netlink and
   vishvananda/netns (Apache-2.0), mdlayher/netlink and mdlayher/socket (MIT),
   coder/websocket (ISC), golang.org/x/sys, golang.org/x/net and
   golang.org/x/sync (BSD-3-Clause), and the Go standard library

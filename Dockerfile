@@ -490,6 +490,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -
     CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-net ./cmd/popcan-net
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-data ./cmd/popcan-data
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-web ./cmd/popcan-web
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags=-s -o /out/popcan-storage ./cmd/popcan-storage
 COPY NOTICE THIRD-PARTY-GO ./
 COPY scripts/go-licenses.sh ./scripts/
 RUN sh scripts/go-licenses.sh collect /licenses
@@ -606,6 +607,8 @@ COPY --from=init --chown=0:0 --chmod=755 /out/popcan-data /vendor/bin/popcan-dat
 COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-data.rc /vendor/etc/init/
 COPY --from=init --chown=0:2000 --chmod=750 /out/popcan-web /vendor/bin/popcan-web
 COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-web.rc /vendor/etc/init/
+COPY --from=init --chown=0:0 --chmod=700 /out/popcan-storage /vendor/bin/popcan-storage
+COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-storage.rc /vendor/etc/init/
 COPY --chown=0:0 --chmod=644 NOTICE LICENSE /system/etc/popcan/
 COPY --chown=0:0 LICENSES/ /system/etc/popcan/LICENSES/
 COPY --from=licenses --chown=0:0 / /system/etc/popcan/licenses/

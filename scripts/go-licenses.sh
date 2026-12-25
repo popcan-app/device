@@ -5,7 +5,7 @@
 # collect: check, then copies each module's licence files and Go's into <dir>
 set -eu
 cd "$(dirname "$0")/.."
-cmds="./cmd/popcan-init ./cmd/popcan-net ./cmd/popcan-data ./cmd/popcan-web"
+cmds="./cmd/popcan-init ./cmd/popcan-net ./cmd/popcan-data ./cmd/popcan-web ./cmd/popcan-storage"
 
 modules() {
   for a in amd64 arm64; do
