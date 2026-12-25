@@ -124,7 +124,7 @@ Each rule has an id. When a rule is enforced automatically, the ids of the `form
 
 ## DB: databases
 
-- **DB-1. Migrations are append-only.** A migration that has been pushed is never edited; a schema change is a new migration that carries existing data over.
+- **DB-1. Migrations are append-only.** A migration that has been pushed is never edited; a schema change is a new migration that carries existing data over. Before the first public release, all migrations may be squashed into one with the number of the newest; every running instance is updated to that newest one first.
 - **DB-2. Every feature works on a fresh database.** Every feature works with an in-memory or empty database; data whose loss would lock the owner out is documented where it lives and how it is backed up.
 
 ## IMG: images
