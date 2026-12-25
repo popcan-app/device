@@ -46,6 +46,10 @@ public final class AutofillTargetsTest {
         nulls.add("b", new String[0], 0, false);
         same(nulls.all(), List.of(), "empty hints never crash");
 
+        same(AutofillTargets.part("850453", 2, 6), "0", "a box for each digit gets its own");
+        same(AutofillTargets.part("850453", 0, 1), "850453", "one field gets the whole code");
+        same(AutofillTargets.part("850453", 1, 2), "850453", "fields that are no boxes for the digits get the whole code");
+
         same(AutofillTargets.hint(new String[] {null, "username", "emailOTPCode"}), "emailOTPCode", "the server hears of a code hint in any place");
         same(AutofillTargets.hint(new String[] {null, "username"}), "username", "the first hint is the one sent");
         same(AutofillTargets.hint(NONE), "", "no hint is an empty one");

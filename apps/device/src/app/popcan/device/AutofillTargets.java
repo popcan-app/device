@@ -67,6 +67,10 @@ final class AutofillTargets<T> {
         return List.of(focused);
     }
 
+    static String part(String code, int field, int fields) {
+        return fields > 1 && fields == code.length() ? code.substring(field, field + 1) : code;
+    }
+
     List<T> all() {
         Set<T> all = new LinkedHashSet<>(usernames);
         all.addAll(passwords);

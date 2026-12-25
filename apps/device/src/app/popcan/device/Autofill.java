@@ -172,7 +172,9 @@ final class Autofill {
             });
             new Thread(() -> {
                 FillResponse r;
-                if (clone) {
+                if (cancel.isCanceled()) {
+                    r = null;
+                } else if (clone) {
                     Bundle ask = new Bundle(in);
                     ask.putParcelable("structure", structure);
                     Bundle out = Clones.ask(this, FILL, ask);
@@ -361,7 +363,9 @@ final class Autofill {
             String otp = secret.optString("otp", "");
             if (!username.isEmpty() && users != null) for (AutofillId id : users) db.setValue(id, AutofillValue.forText(username), rv);
             if (!password.isEmpty() && passwords != null) for (AutofillId id : passwords) db.setValue(id, AutofillValue.forText(password), rv);
-            if (!otp.isEmpty() && otps != null) for (AutofillId id : otps) db.setValue(id, AutofillValue.forText(otp), rv);
+            if (!otp.isEmpty() && otps != null) {
+                for (int i = 0; i < otps.size(); i++) db.setValue(otps.get(i), AutofillValue.forText(AutofillTargets.part(otp, i, otps.size())), rv);
+            }
             return db.build();
         }
     }

@@ -763,6 +763,7 @@ not be offered in another.
    travels only in this exchange, at pick time. `otp` goes into the fields
    whose hint contains `otp` or `one-time-code`; without one, into the
    focused field, but never into one that takes the user name or password.
+   With as many such fields as the code has characters, each gets one.
 4. The portal may also fill on its own with `autofill.fill {display,
    entryId, user?}`, which sends its own `autofill.get`, awaits the matching
    `autofill.respond`, and sets the secret on the focused field of the
