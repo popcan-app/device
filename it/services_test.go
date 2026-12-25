@@ -198,6 +198,9 @@ func TestServicesSwitch(t *testing.T) {
 	t.Cleanup(func() { configure(t, &no, &no) })
 	sub := dev.Subscribe(16, proto.EventServicesChanged)
 	defer sub.Close()
+	if _, err := dev.DeviceGcm(ctx, proto.GCMSet{Mode: "synthetic"}); err != nil {
+		t.Fatalf("device.gcm: %v", err)
+	}
 	for range 2 {
 		if s := configure(t, &yes, nil); !s.MicroG || s.Store || s.Push != "synthetic" {
 			t.Fatalf("microg on: %+v", s)
@@ -332,6 +335,9 @@ func TestRestartServicesStayOff(t *testing.T) {
 	}
 	isOff(t, bundled...)
 	sentNothing(t, bundled...)
+	if _, err := dev.DeviceGcm(ctxFor(t, time.Minute), proto.GCMSet{Mode: "synthetic"}); err != nil {
+		t.Fatalf("device.gcm: %v", err)
+	}
 	yes := true
 	if s := configure(t, &yes, &yes); !s.MicroG || !s.Store {
 		t.Fatalf("services on: %+v", s)
