@@ -6,9 +6,12 @@ import android.view.accessibility.AccessibilityEvent;
 
 public final class ReachService extends AccessibilityService {
     static volatile ReachService instance;
+    private boolean destroyed;
 
     @Override
     protected void onServiceConnected() {
+        // A service turned off at once hears that it is connected after it was destroyed.
+        if (destroyed) return;
         instance = this;
         Ui.listening();
         Reach.serviceChanged();
@@ -30,6 +33,7 @@ public final class ReachService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        destroyed = true;
         gone();
         super.onDestroy();
     }
