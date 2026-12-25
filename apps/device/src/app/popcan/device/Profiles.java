@@ -310,6 +310,7 @@ final class Profiles {
         boolean ok = (Boolean) UserManager.class.getMethod("removeUser", int.class).invoke(um, userId);
         if (!ok) throw new Server.Failure("rejected", "cannot remove user " + userId);
         lastUsedMs.remove(userId);
+        Clones.forget(userId);
         PermissionPolicy.forgetUser(userId);
         Network.packagesChanged();
         setMcsStandby(userId, false);
@@ -435,7 +436,7 @@ final class Profiles {
     }
 
     static Context as(Context c, int userId) throws Exception {
-        if (userId == 0) return c;
+        if (userId == Clones.user()) return c;
         return (Context) Context.class.getMethod("createContextAsUser", UserHandle.class, int.class).invoke(c, of(userId), 0);
     }
 
@@ -509,6 +510,7 @@ final class Profiles {
     private static void startUser(UserManager um, int userId) throws Exception {
         setMcsStandby(userId, false);
         Services.applyUser(userId);
+        Clones.ensure(appCtx, userId);
         UserHandle handle = of(userId);
         if (isRunning(um, handle) && isUnlocked(um, handle)) return;
         Object am = ActivityManager.class.getMethod("getService").invoke(null);

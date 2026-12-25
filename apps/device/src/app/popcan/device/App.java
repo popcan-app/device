@@ -33,10 +33,17 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        if (Clones.user() != 0) {
+            server = new Server(this);
+            ensureKeyboard();
+            Browser.start(this);
+            return;
+        }
         applyDeviceName();
         DeviceState.start(this);
         ensureKeyboard();
         Autofill.ensure(this);
+        Clones.start(this);
         biometrics = new Biometrics(this);
         server = new Server(this);
         server.start();

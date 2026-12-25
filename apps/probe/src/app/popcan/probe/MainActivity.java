@@ -107,6 +107,7 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("popup")) popup(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("sensitive")) sensitive(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("keys")) keys(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("login")) login(getIntent().getStringExtra("id"), getIntent().getStringExtra("login"), getIntent().getStringExtra("focus"));
         if (getIntent().hasExtra("row")) row(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("reader")) reader(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
@@ -536,6 +537,9 @@ public class MainActivity extends Activity {
         String challenge = android.util.Base64.encodeToString(("challenge-" + System.nanoTime()).getBytes(),
                 android.util.Base64.URL_SAFE | android.util.Base64.NO_PADDING | android.util.Base64.NO_WRAP);
         android.credentials.CredentialManager cm = getSystemService(android.credentials.CredentialManager.class);
+        android.os.CancellationSignal takeBack = new android.os.CancellationSignal();
+        String after = getIntent().getStringExtra("takeback");
+        if (after != null) root.postDelayed(takeBack::cancel, Long.parseLong(after));
         Bundle data = new Bundle();
         if (op.equals("create")) {
             String json = "{\"challenge\":\"" + challenge + "\",\"rp\":{\"id\":\"" + rp + "\",\"name\":\"Probe\"},"
@@ -545,7 +549,7 @@ public class MainActivity extends Activity {
             data.putString("androidx.credentials.BUNDLE_KEY_REQUEST_JSON", json);
             data.putString("androidx.credentials.BUNDLE_KEY_SUBTYPE", "androidx.credentials.BUNDLE_VALUE_SUBTYPE_CREATE_PUBLIC_KEY_CREDENTIAL_REQUEST");
             log("passkey challenge " + challenge);
-            cm.createCredential(this, new android.credentials.CreateCredentialRequest.Builder(PK, data, data).build(), null,
+            cm.createCredential(this, new android.credentials.CreateCredentialRequest.Builder(PK, data, data).build(), takeBack,
                     getMainExecutor(), new android.os.OutcomeReceiver<android.credentials.CreateCredentialResponse,
                             android.credentials.CreateCredentialException>() {
                         @Override
@@ -565,7 +569,7 @@ public class MainActivity extends Activity {
             log("passkey challenge " + challenge);
             android.credentials.GetCredentialRequest req = new android.credentials.GetCredentialRequest.Builder(new Bundle())
                     .addCredentialOption(new android.credentials.CredentialOption.Builder(PK, data, data).build()).build();
-            cm.getCredential(this, req, null, getMainExecutor(), new android.os.OutcomeReceiver<android.credentials.GetCredentialResponse,
+            cm.getCredential(this, req, takeBack, getMainExecutor(), new android.os.OutcomeReceiver<android.credentials.GetCredentialResponse,
                     android.credentials.GetCredentialException>() {
                 @Override
                 public void onResult(android.credentials.GetCredentialResponse r) {
@@ -785,6 +789,40 @@ public class MainActivity extends Activity {
         log("reader " + id + " " + am.isEnabled());
         String enabled = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         log("listed " + id + " " + (enabled != null && enabled.contains("app.popcan.device/")));
+    }
+
+    private void login(String id, String codeHint, String focus) {
+        root.removeAllViews();
+        status = null;
+        String[] names = {"user", "password", "code"};
+        String[] hints = {android.view.View.AUTOFILL_HINT_USERNAME, android.view.View.AUTOFILL_HINT_PASSWORD, codeHint};
+        int text = android.text.InputType.TYPE_CLASS_TEXT;
+        int[] types = {text, text | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD, text};
+        android.widget.EditText[] fields = new android.widget.EditText[names.length];
+        android.text.TextWatcher changed = new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                log("login " + id + " " + fields[0].getText() + "|" + fields[1].getText() + "|" + fields[2].getText());
+            }
+        };
+        for (int i = 0; i < names.length; i++) {
+            fields[i] = new android.widget.EditText(this);
+            fields[i].setHint(names[i]);
+            fields[i].setInputType(types[i]);
+            fields[i].setAutofillHints(hints[i]);
+            root.addView(fields[i]);
+        }
+        for (int i = 0; i < names.length; i++) {
+            fields[i].addTextChangedListener(changed);
+            if (names[i].equals(focus)) fields[i].requestFocus();
+        }
+        if (focus == null) fields[0].requestFocus();
     }
 
     private void row(String id) {

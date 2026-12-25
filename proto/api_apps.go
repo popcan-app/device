@@ -691,6 +691,7 @@ type Passkey struct {
 	UserDisplayName string `json:"userDisplayName,omitempty"`
 	UserHandle      string `json:"userHandle"`
 	LastUsed        int64  `json:"lastUsed,omitempty"`
+	Users           []int  `json:"users,omitempty"`
 }
 
 type Passkeys struct {

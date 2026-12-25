@@ -59,6 +59,8 @@ final class Passkeys {
     private static final long TIMEOUT_MS = 120_000;
     private static final long LOOK_MS = 1000;
 
+    static final String GET = "passkeyGet", CREATE = "passkeyCreate";
+
     private static final AutofillPending pending = new AutofillPending();
     private static final Map<String, PasskeyAsker> askers = new ConcurrentHashMap<>();
     private static final Object lock = new Object();
@@ -96,11 +98,30 @@ final class Passkeys {
             r.put("userName", Limits.text(k, "userName"));
             if (k.has("userDisplayName")) r.put("userDisplayName", Limits.text(k, "userDisplayName"));
             r.put("userHandle", b64(k, "userHandle"));
+            if (k.has("users")) r.put("users", users(k));
             if (k.has("lastUsed")) r.put("lastUsed", k.getLong("lastUsed"));
             out.put(r);
         }
         save(c, out);
         return new JSONObject().put("count", out.length());
+    }
+
+    private static JSONArray users(JSONObject k) throws Server.Failure {
+        JSONArray in = k.optJSONArray("users"), out = new JSONArray();
+        if (in == null || in.length() > Limits.ITEMS) throw new Server.Failure("bad_params", "users must be an array of at most " + Limits.ITEMS);
+        for (int i = 0; i < in.length(); i++) {
+            int user = in.optInt(i, -1);
+            if (user < 0 || user > Apps.MAX_USER) throw new Server.Failure("bad_params", "users must hold numbers from 0 to " + Apps.MAX_USER);
+            out.put(user);
+        }
+        return out;
+    }
+
+    private static boolean offered(JSONObject k, int user) {
+        JSONArray users = k.optJSONArray("users");
+        if (users == null) return !k.has("users");
+        for (int i = 0; i < users.length(); i++) if (users.optInt(i, -1) == user) return true;
+        return false;
     }
 
     static JSONObject list(Context c) throws Exception {
@@ -184,38 +205,73 @@ final class Passkeys {
         return TrustedChromium.matches(info.getPackageName(), hashes);
     }
 
+    static Bundle fromClone(int user, String method, Bundle in) {
+        if (App.instance == null) return null;
+        Bundle out = new Bundle();
+        if (method.equals(GET)) {
+            BeginGetCredentialRequest req = in.getParcelable("request", BeginGetCredentialRequest.class);
+            if (req != null) out.putParcelable("response", offers(App.instance, user, req));
+        } else {
+            BeginCreateCredentialRequest req = in.getParcelable("request", BeginCreateCredentialRequest.class);
+            if (req != null) out.putParcelable("response", place(App.instance, user, req));
+        }
+        return out;
+    }
+
+    private static BeginGetCredentialResponse offers(Context c, int user, BeginGetCredentialRequest req) {
+        BeginGetCredentialResponse.Builder b = new BeginGetCredentialResponse.Builder();
+        if (!ready()) return b.build();
+        JSONArray keys = load(c);
+        int n = 0;
+        for (BeginGetCredentialOption o : req.getBeginGetCredentialOptions()) {
+            if (!TYPE.equals(o.getType())) continue;
+            try {
+                JSONObject r = new JSONObject(o.getCandidateQueryData().getString(REQUEST_JSON, "{}"));
+                String rp = r.optString("rpId");
+                JSONArray allow = r.optJSONArray("allowCredentials");
+                for (int i = 0; i < keys.length(); i++) {
+                    JSONObject k = keys.getJSONObject(i);
+                    if (!k.getString("rpId").equals(rp) || !offered(k, user) || !Provider.allowed(allow, k.getString("id"))) continue;
+                    Intent in = new Intent(c, Prompt.class).putExtra("credentialId", k.getString("id")).putExtra("user", user)
+                            .putExtra("rpId", rp).putExtra("userHandle", k.getString("userHandle"))
+                            .setData(Uri.parse("popcan://passkey/" + user + "/" + n));
+                    PendingIntent pi = PendingIntent.getActivity(c, n++, in, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                    b.addCredentialEntry(new CredentialEntry(o, Provider.entry(c, o, k, pi)));
+                }
+            } catch (Exception e) {
+                Log.w(App.TAG, "passkey begin get: " + e);
+            }
+        }
+        return b.build();
+    }
+
+    private static BeginCreateCredentialResponse place(Context c, int user, BeginCreateCredentialRequest req) {
+        BeginCreateCredentialResponse.Builder b = new BeginCreateCredentialResponse.Builder();
+        if (!TYPE.equals(req.getType()) || !ready()) return b.build();
+        Intent in = new Intent(c, Prompt.class).putExtra("create", true).putExtra("user", user)
+                .setData(Uri.parse("popcan://passkey/" + user + "/create"));
+        PendingIntent pi = PendingIntent.getActivity(c, 1 << 20, in, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Slice.Builder s = new Slice.Builder(Uri.EMPTY, new SliceSpec("CreateEntry", 1));
+        s.addText(c.getString(R.string.app_name), null, List.of(CREATE_HINT + "SLICE_HINT_USER_PROVIDER_ACCOUNT_NAME"));
+        s.addIcon(Icon.createWithResource(c, R.drawable.logo), null, List.of(CREATE_HINT + "SLICE_HINT_PROFILE_ICON"));
+        s.addAction(pi, new Slice.Builder(s).addHints(List.of(CREATE_HINT + "SLICE_HINT_PENDING_INTENT")).build(), null);
+        s.addText("false", null, List.of(CREATE_HINT + "SLICE_HINT_AUTO_SELECT_ALLOWED"));
+        return b.addCreateEntry(new CreateEntry(s.build())).build();
+    }
+
     public static class Provider extends CredentialProviderService {
         @Override
         public void onBeginGetCredential(BeginGetCredentialRequest req, CancellationSignal cancel,
                 OutcomeReceiver<BeginGetCredentialResponse, android.credentials.GetCredentialException> cb) {
-            BeginGetCredentialResponse.Builder b = new BeginGetCredentialResponse.Builder();
-            if (!ready()) {
-                cb.onResult(b.build());
+            if (Clones.user() == 0) {
+                cb.onResult(offers(this, 0, req));
                 return;
             }
-            JSONArray keys = load(this);
-            int n = 0;
-            for (BeginGetCredentialOption o : req.getBeginGetCredentialOptions()) {
-                if (!TYPE.equals(o.getType())) continue;
-                try {
-                    JSONObject r = new JSONObject(o.getCandidateQueryData().getString(REQUEST_JSON, "{}"));
-                    String rp = r.optString("rpId");
-                    JSONArray allow = r.optJSONArray("allowCredentials");
-                    for (int i = 0; i < keys.length(); i++) {
-                        JSONObject k = keys.getJSONObject(i);
-                        if (!k.getString("rpId").equals(rp) || !allowed(allow, k.getString("id"))) continue;
-                        Intent in = new Intent(this, Prompt.class).putExtra("credentialId", k.getString("id"))
-                                .putExtra("rpId", rp).putExtra("userHandle", k.getString("userHandle"))
-                                .setData(Uri.parse("popcan://passkey/" + n));
-                        PendingIntent pi = PendingIntent.getActivity(this, n++, in,
-                                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-                        b.addCredentialEntry(new CredentialEntry(o, entry(this, o, k, pi)));
-                    }
-                } catch (Exception e) {
-                    Log.w(App.TAG, "passkey begin get: " + e);
-                }
-            }
-            cb.onResult(b.build());
+            Bundle in = new Bundle();
+            in.putParcelable("request", req);
+            Bundle out = Clones.ask(this, GET, in);
+            BeginGetCredentialResponse r = out == null ? null : out.getParcelable("response", BeginGetCredentialResponse.class);
+            cb.onResult(r == null ? new BeginGetCredentialResponse.Builder().build() : r);
         }
 
         private static boolean allowed(JSONArray allow, String id) {
@@ -247,19 +303,15 @@ final class Passkeys {
         @Override
         public void onBeginCreateCredential(BeginCreateCredentialRequest req, CancellationSignal cancel,
                 OutcomeReceiver<BeginCreateCredentialResponse, android.credentials.CreateCredentialException> cb) {
-            BeginCreateCredentialResponse.Builder b = new BeginCreateCredentialResponse.Builder();
-            if (TYPE.equals(req.getType()) && ready()) {
-                Intent in = new Intent(this, Prompt.class).putExtra("create", true).setData(Uri.parse("popcan://passkey/create"));
-                PendingIntent pi = PendingIntent.getActivity(this, 1 << 20, in,
-                        PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-                Slice.Builder s = new Slice.Builder(Uri.EMPTY, new SliceSpec("CreateEntry", 1));
-                s.addText(getString(R.string.app_name), null, List.of(CREATE_HINT + "SLICE_HINT_USER_PROVIDER_ACCOUNT_NAME"));
-                s.addIcon(Icon.createWithResource(this, R.drawable.logo), null, List.of(CREATE_HINT + "SLICE_HINT_PROFILE_ICON"));
-                s.addAction(pi, new Slice.Builder(s).addHints(List.of(CREATE_HINT + "SLICE_HINT_PENDING_INTENT")).build(), null);
-                s.addText("false", null, List.of(CREATE_HINT + "SLICE_HINT_AUTO_SELECT_ALLOWED"));
-                b.addCreateEntry(new CreateEntry(s.build()));
+            if (Clones.user() == 0) {
+                cb.onResult(place(this, 0, req));
+                return;
             }
-            cb.onResult(b.build());
+            Bundle in = new Bundle();
+            in.putParcelable("request", req);
+            Bundle out = Clones.ask(this, CREATE, in);
+            BeginCreateCredentialResponse r = out == null ? null : out.getParcelable("response", BeginCreateCredentialResponse.class);
+            cb.onResult(r == null ? new BeginCreateCredentialResponse.Builder().build() : r);
         }
 
         @Override
@@ -271,12 +323,14 @@ final class Passkeys {
 
     public static class Prompt extends Activity {
         private volatile String requestId;
+        private int user;
 
         @Override
         protected void onCreate(Bundle state) {
             super.onCreate(state);
             Intent in = getIntent();
             requestId = UUID.randomUUID().toString();
+            user = in.getIntExtra("user", 0);
             boolean registered = pending.register(requestId);
             boolean create = in.getBooleanExtra("create", false);
             Thread t = new Thread(() -> {
@@ -312,9 +366,10 @@ final class Passkeys {
         }
 
         private JSONObject ask(String name, JSONObject data) throws Exception {
-            PasskeyAsker asker = new PasskeyAsker(Apps.packageUid(this, data.getString("package"), 0), procs(), tasks());
+            PasskeyAsker asker = new PasskeyAsker(Apps.packageUid(this, data.getString("package"), user), procs(), tasks());
             askers.put(requestId, asker);
             data.put("requestId", requestId);
+            if (user != 0) data.put("androidUser", user);
             Server.emit(name, data);
             Object r = null;
             for (long end = SystemClock.elapsedRealtime() + TIMEOUT_MS; r == null; r = pending.await(requestId, LOOK_MS)) {
@@ -437,11 +492,11 @@ final class Passkeys {
             CallingAppInfo info = req.getCallingAppInfo();
             boolean[] honoured = {false};
             String origin = origin(info, honoured);
-            JSONObject rp = r.optJSONObject("rp"), user = r.optJSONObject("user");
-            if (rp == null || user == null || rp.optString("id").isEmpty()) throw new Answer("not_supported");
+            JSONObject rp = r.optJSONObject("rp"), account = r.optJSONObject("user");
+            if (rp == null || account == null || rp.optString("id").isEmpty()) throw new Answer("not_supported");
             byte[] cd = clientData("webauthn.create", r.optString("challenge"), info, origin, honoured[0]).toString().getBytes(StandardCharsets.UTF_8);
             JSONObject ask = new JSONObject();
-            ask.put("rp", rp).put("user", user).put("origin", origin).put("package", info.getPackageName())
+            ask.put("rp", rp).put("user", account).put("origin", origin).put("package", info.getPackageName())
                     .put("clientDataHash", b64(hash(data, cd)))
                     .put("pubKeyCredParams", r.optJSONArray("pubKeyCredParams") == null ? new JSONArray() : r.optJSONArray("pubKeyCredParams"))
                     .put("excludeCredentials", r.optJSONArray("excludeCredentials") == null ? new JSONArray() : r.optJSONArray("excludeCredentials"))
@@ -462,9 +517,10 @@ final class Passkeys {
             Bundle b = new Bundle();
             b.putString(REG_JSON, json.toString());
             result.putExtra(CredentialProviderService.EXTRA_CREATE_CREDENTIAL_RESPONSE, new CreateCredentialResponse(b));
-            JSONObject k = new JSONObject().put("id", id).put("rpId", rp.getString("id")).put("userName", user.optString("name"))
-                    .put("userHandle", user.optString("id")).put("lastUsed", System.currentTimeMillis());
-            if (user.has("displayName")) k.put("userDisplayName", user.optString("displayName"));
+            JSONObject k = new JSONObject().put("id", id).put("rpId", rp.getString("id")).put("userName", account.optString("name"))
+                    .put("userHandle", account.optString("id")).put("lastUsed", System.currentTimeMillis());
+            if (account.has("displayName")) k.put("userDisplayName", account.optString("displayName"));
+            if (user != 0) k.put("users", new JSONArray().put(user));
             synchronized (lock) {
                 JSONArray keys = load(this);
                 for (int i = 0; i < keys.length(); i++) {

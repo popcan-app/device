@@ -174,6 +174,7 @@ type PasskeyCreate struct {
 	ExcludeCredentials     []CredentialDescriptor `json:"excludeCredentials"`
 	AuthenticatorSelection AuthenticatorSelection `json:"authenticatorSelection"`
 	Attestation            string                 `json:"attestation"`
+	AndroidUser            int                    `json:"androidUser,omitempty"`
 }
 
 type PasskeyGet struct {
@@ -184,6 +185,7 @@ type PasskeyGet struct {
 	Package          string `json:"package"`
 	ClientDataHash   string `json:"clientDataHash"`
 	UserVerification string `json:"userVerification"`
+	AndroidUser      int    `json:"androidUser,omitempty"`
 }
 
 type RequestRef struct {

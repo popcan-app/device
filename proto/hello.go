@@ -85,6 +85,7 @@ const (
 	FeatureCalendarAccounts    = "calendarAccounts"
 	FeatureScreenFrames        = "screenFrames"
 	FeatureCalendarOccurrences = "calendarOccurrences"
+	FeatureProfileLogins       = "profileLogins"
 )
 
 var Features = []string{
@@ -115,7 +116,7 @@ var Features = []string{
 	FeatureUIMoving,
 	FeatureAgentCalls,
 	FeatureUIBrief, FeatureFileExpect, FeatureReadingModes,
-	FeatureCalendarAccounts, FeatureScreenFrames, FeatureCalendarOccurrences,
+	FeatureCalendarAccounts, FeatureScreenFrames, FeatureCalendarOccurrences, FeatureProfileLogins,
 }
 
 type Image struct {

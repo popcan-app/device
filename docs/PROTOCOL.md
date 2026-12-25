@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -195,6 +195,7 @@ Features and what they bring, beyond the methods named after them:
 | `calendarAccounts` | `calendar.accounts`, `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
 | `screenFrames` | `framing` in a request on `@popcan.screen` and `{"bitRate":n}` while it streams ([Screen streams](#screen-streams)) |
 | `calendarOccurrences` | `originalId` and `originalStart` in `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
+| `profileLogins` | autofill and passkeys in clone profiles, `users` in `passkeys.sync` and `androidUser` in `passkey.create` and `passkey.get` ([Passkeys](#passkeys), [Autofill](#autofill)) |
 
 ## Requests and replies
 
@@ -259,7 +260,7 @@ may change.
 | `notifications.dismiss` | `{key}` or `{all:true}` | as a swipe; ongoing ones stay |
 | `notifications.snooze` | `{key, ms}` | hides it for `ms`, then it is posted again |
 | `notifications.settings` | `{hideOnDevice?}` | `{hideOnDevice, connected}`; `hideOnDevice` (default true) hides the shade, icons and heads-up on the device |
-| `passkeys.sync` | `{passkeys:[{id, rpId, userName, userDisplayName?, userHandle, lastUsed?}]}` | `{count}`: replaces the passkeys the device offers; no private keys |
+| `passkeys.sync` | `{passkeys:[{id, rpId, userName, userDisplayName?, userHandle, lastUsed?, users?}]}` | `{count}`: replaces the passkeys the device offers; no private keys; `users` are the only Android users a passkey is offered in, everywhere without it |
 | `passkeys.list` | | `{passkeys:[…]}`: what the device offers now, with passkeys created since the last sync |
 | `passkey.respond` | `{requestId, …}` | `{answered}`: answers `passkey.create` or `passkey.get` |
 | `autofill.offer` | `{requestId, entries:[{id, label, username?}]}` | `{}`: the entries the device shows for an `autofill.query`; without a connected client it offers nothing |
@@ -426,8 +427,8 @@ connection of its own counts as a text field, whatever it does with the text.
 | `notification.posted` | `Notification`: new or updated (same `key`) |
 | `notification.removed` | `{key, reason}`: `reason` is `NotificationListenerService.REASON_*` (1 click, 2 cancel, 3 cancel all, 8 app cancel, 18 snoozed, …) |
 | `notification.ready` | `{}`: the listener (re)connected; call `notifications.list` |
-| `passkey.create` | `{requestId, rp, user, origin, package, clientDataHash, pubKeyCredParams, excludeCredentials, authenticatorSelection, attestation}` |
-| `passkey.get` | `{requestId, credentialId, rpId, origin, package, clientDataHash, userVerification}` |
+| `passkey.create` | `{requestId, rp, user, origin, package, clientDataHash, pubKeyCredParams, excludeCredentials, authenticatorSelection, attestation, androidUser?}` |
+| `passkey.get` | `{requestId, credentialId, rpId, origin, package, clientDataHash, userVerification, androidUser?}` |
 | `passkey.cancel` | `{requestId}`: nobody waits for the answer any more: the app is gone, took its request back or 120 s passed; a later `passkey.respond` is `nothing_pending` |
 | `autofill.query` | `{requestId, package, signers, user?, webDomain?, fields:[{hint?, type?, value?}]}`: an app's fillable fields; answer with `autofill.respond` |
 | `autofill.get` | `{requestId, entryId}`: the user picked an offered entry; answer with `autofill.respond` |
@@ -714,6 +715,14 @@ gets Popcan's entries in the system sheet.
    after that with `nothing_pending`: the app never got it, so a passkey
    made for it must not be kept.
 
+**Clone profiles** (feature `profileLogins`). An app in a clone profile gets
+the same sheet. `androidUser` in both events is the profile it runs in,
+absent for the main user (`user` is WebAuthn's). A passkey with `users` in
+`passkeys.sync` is offered only in those Android users, one without it in
+all of them; the portal sets it for a login that belongs to one profile and
+checks `androidUser` before it signs. A passkey made in a profile is offered
+in that profile alone until the next `passkeys.sync`.
+
 The device builds `clientDataJSON` (`type`, `challenge`, `origin`, and
 `androidPackageName` for apps) and the WebAuthn JSON the app receives;
 `clientDataHash` is its SHA-256, or the hash a privileged browser passed
@@ -730,7 +739,11 @@ key; it approves every request (`-deny` refuses them).
 The portal keeps the credentials; the device is Android's autofill provider
 (a system `AutofillService`), so an app or a web page with a fillable field
 gets Popcan's entries in the autofill sheet. The `autofill` feature appears
-in `hello` only when Popcan is the device's selected autofill service.
+in `hello` only when Popcan is the main user's selected autofill service.
+With the feature `profileLogins` it is also the service of every clone
+profile that has no other, and `user` in `autofill.query` is the profile of
+the asking app, absent for the main user: a login bound to one profile must
+not be offered in another.
 
 1. A field focuses. The device sends `autofill.query` with the app's
    `package` and `signers` (the SHA-256 of its signing certificates,

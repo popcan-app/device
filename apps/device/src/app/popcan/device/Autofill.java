@@ -13,10 +13,9 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
-import android.os.Process;
-import android.os.UserHandle;
 import android.provider.Settings;
 import android.service.autofill.AutofillService;
 import android.service.autofill.Dataset;
@@ -35,6 +34,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -44,7 +44,10 @@ final class Autofill {
     private static final int MAX_FIELDS = Limits.LIST;
     private static final int MAX_ENTRIES = Limits.LIST;
     private static final int MAX_NODES = 2000;
+    private static final int MAX_FROM_CLONES = 4;
+    static final String FILL = "fill", STOP = "stop";
 
+    private static final Semaphore fromClones = new Semaphore(MAX_FROM_CLONES);
     private static final AutofillPending pending = new AutofillPending();
 
     private Autofill() {}
@@ -110,24 +113,33 @@ final class Autofill {
         return me.flattenToString().equals(current);
     }
 
-    static void ensure(Context ctx) {
+    static boolean ensure(Context ctx) {
         try {
             ContentResolver cr = ctx.getContentResolver();
             String current = Settings.Secure.getString(cr, "autofill_service");
-            if (current == null || current.isEmpty()) {
-                Settings.Secure.putString(cr, "autofill_service", new ComponentName(ctx, Service.class).flattenToString());
-            }
+            if (current != null && !current.isEmpty()) return true;
+            return Settings.Secure.putString(cr, "autofill_service", new ComponentName(ctx, Service.class).flattenToString());
         } catch (SecurityException e) {
             Log.w(App.TAG, "autofill: " + e);
+            return false;
         }
     }
 
-    private static int currentUser() {
+    static Bundle fromClone(int user, Bundle in) {
+        String requestId = in.getString("requestId");
+        AssistStructure structure = in.getParcelable("structure", AssistStructure.class);
+        if (structure == null || !fromClones.tryAcquire()) return null;
         try {
-            return (Integer) UserHandle.class.getMethod("getIdentifier").invoke(Process.myUserHandle());
-        } catch (Exception e) {
-            return 0;
+            Bundle out = new Bundle();
+            out.putParcelable("response", offers(App.instance, user, requestId, structure));
+            return out;
+        } finally {
+            fromClones.release();
         }
+    }
+
+    static void stop(String requestId) {
+        if (pending.cancel(requestId)) Server.emit("autofill.cancel", obj("requestId", requestId));
     }
 
     private static String b64(byte[] b) {
@@ -144,72 +156,32 @@ final class Autofill {
     public static class Service extends AutofillService {
         @Override
         public void onFillRequest(FillRequest request, CancellationSignal cancel, FillCallback callback) {
-            if (!ready()) {
-                callback.onSuccess(null);
-                return;
-            }
             List<FillContext> ctxs = request.getFillContexts();
             if (ctxs == null || ctxs.isEmpty()) {
                 callback.onSuccess(null);
                 return;
             }
             AssistStructure structure = ctxs.get(ctxs.size() - 1).getStructure();
-            Context ctx = this;
-            Thread t = new Thread(() -> work(ctx, structure, cancel, callback), "popcan-autofill");
-            t.start();
-        }
-
-        private void work(Context ctx, AssistStructure structure, CancellationSignal cancel, FillCallback callback) {
             String requestId = UUID.randomUUID().toString();
-            if (!pending.register(requestId)) {
-                callback.onSuccess(null);
-                return;
-            }
+            boolean clone = Clones.user() != 0;
+            Bundle in = new Bundle();
+            in.putString("requestId", requestId);
             cancel.setOnCancelListener(() -> {
-                if (pending.cancel(requestId)) Server.emit("autofill.cancel", obj("requestId", requestId));
+                if (clone) Clones.ask(this, STOP, in);
+                else stop(requestId);
             });
-            try {
-                ComponentName component = structure.getActivityComponent();
-                String pkg = component == null ? "" : component.getPackageName();
-                List<String> wire = new ArrayList<>();
-                List<String> hex = new ArrayList<>();
-                signers(ctx, pkg, wire, hex);
-                Scan scan = new Scan();
-                for (int i = 0; i < structure.getWindowNodeCount(); i++) {
-                    WindowNode w = structure.getWindowNodeAt(i);
-                    if (w.getRootViewNode() != null) walk(w.getRootViewNode(), scan);
+            new Thread(() -> {
+                FillResponse r;
+                if (clone) {
+                    Bundle ask = new Bundle(in);
+                    ask.putParcelable("structure", structure);
+                    Bundle out = Clones.ask(this, FILL, ask);
+                    r = out == null ? null : out.getParcelable("response", FillResponse.class);
+                } else {
+                    r = offers(this, 0, requestId, structure);
                 }
-                String webDomain = AutofillIdentity.webDomain(pkg, hex, scan.webDomain);
-                List<AutofillFields.Field> fields = AutofillFields.normalize(scan.fields, MAX_FIELDS, Limits.ID, Limits.TEXT);
-                JSONObject query = new JSONObject().put("requestId", requestId).put("package", pkg).put("signers", new JSONArray(wire));
-                int user = currentUser();
-                if (user != 0) query.put("user", user);
-                if (!webDomain.isEmpty()) query.put("webDomain", webDomain);
-                JSONArray fa = new JSONArray();
-                for (AutofillFields.Field f : fields) {
-                    JSONObject o = new JSONObject();
-                    if (!f.hint.isEmpty()) o.put("hint", f.hint);
-                    if (!f.type.isEmpty()) o.put("type", f.type);
-                    if (!f.value.isEmpty()) o.put("value", f.value);
-                    fa.put(o);
-                }
-                query.put("fields", fa);
-                Server.emit("autofill.query", query);
-                Object v = pending.await(requestId, SHEET_MS);
-                if (!(v instanceof List)) {
-                    if (v == null && pending.cancel(requestId)) Server.emit("autofill.cancel", obj("requestId", requestId));
-                    callback.onSuccess(null);
-                    return;
-                }
-                @SuppressWarnings("unchecked")
-                List<AutofillEntries.Entry> entries = (List<AutofillEntries.Entry>) v;
-                callback.onSuccess(response(entries, scan, requestId));
-            } catch (Exception e) {
-                Log.w(App.TAG, "autofill query: " + e);
-                callback.onSuccess(null);
-            } finally {
-                pending.cancel(requestId);
-            }
+                callback.onSuccess(r);
+            }, "popcan-autofill").start();
         }
 
         @Override
@@ -218,10 +190,54 @@ final class Autofill {
         }
     }
 
-    private static void signers(Context ctx, String pkg, List<String> wire, List<String> hex) {
+    private static FillResponse offers(Context ctx, int user, String requestId, AssistStructure structure) {
+        if (ctx == null || !ready() || !pending.register(requestId)) return null;
+        try {
+            ComponentName component = structure.getActivityComponent();
+            String pkg = component == null ? "" : component.getPackageName();
+            List<String> wire = new ArrayList<>();
+            List<String> hex = new ArrayList<>();
+            signers(ctx, user, pkg, wire, hex);
+            Scan scan = new Scan();
+            for (int i = 0; i < structure.getWindowNodeCount(); i++) {
+                WindowNode w = structure.getWindowNodeAt(i);
+                if (w.getRootViewNode() != null) walk(w.getRootViewNode(), scan);
+            }
+            String webDomain = AutofillIdentity.webDomain(pkg, hex, scan.webDomain);
+            List<AutofillFields.Field> fields = AutofillFields.normalize(scan.fields, MAX_FIELDS, Limits.ID, Limits.TEXT);
+            JSONObject query = new JSONObject().put("requestId", requestId).put("package", pkg).put("signers", new JSONArray(wire));
+            if (user != 0) query.put("user", user);
+            if (!webDomain.isEmpty()) query.put("webDomain", webDomain);
+            JSONArray fa = new JSONArray();
+            for (AutofillFields.Field f : fields) {
+                JSONObject o = new JSONObject();
+                if (!f.hint.isEmpty()) o.put("hint", f.hint);
+                if (!f.type.isEmpty()) o.put("type", f.type);
+                if (!f.value.isEmpty()) o.put("value", f.value);
+                fa.put(o);
+            }
+            query.put("fields", fa);
+            Server.emit("autofill.query", query);
+            Object v = pending.await(requestId, SHEET_MS);
+            if (!(v instanceof List)) {
+                if (v == null) stop(requestId);
+                return null;
+            }
+            @SuppressWarnings("unchecked")
+            List<AutofillEntries.Entry> entries = (List<AutofillEntries.Entry>) v;
+            return response(entries, scan, requestId, user);
+        } catch (Exception e) {
+            Log.w(App.TAG, "autofill query: " + e);
+            return null;
+        } finally {
+            pending.cancel(requestId);
+        }
+    }
+
+    private static void signers(Context ctx, int user, String pkg, List<String> wire, List<String> hex) {
         if (pkg == null || pkg.isEmpty()) return;
         try {
-            PackageInfo pi = ctx.getPackageManager().getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
+            PackageInfo pi = Profiles.pm(ctx, user).getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
             SigningInfo si = pi.signingInfo;
             Signature[] sigs = si == null ? null : si.getApkContentsSigners();
             if (sigs == null) return;
@@ -253,7 +269,7 @@ final class Autofill {
         for (int i = 0; i < n.getChildCount(); i++) walk(n.getChildAt(i), scan);
     }
 
-    private static FillResponse response(List<AutofillEntries.Entry> entries, Scan scan, String requestId) {
+    private static FillResponse response(List<AutofillEntries.Entry> entries, Scan scan, String requestId, int user) {
         List<AutofillId> all = scan.targets.all();
         if (entries.isEmpty() || all.isEmpty()) return null;
         App app = App.instance;
@@ -263,7 +279,7 @@ final class Autofill {
             RemoteViews rv = presentation(app, e);
             Dataset.Builder db = new Dataset.Builder(rv);
             for (AutofillId id : all) db.setValue(id, null, rv);
-            Intent in = new Intent(app, Pick.class);
+            Intent in = new Intent(app, Pick.class).setData(Uri.parse("popcan://autofill/" + user));
             in.putExtra("requestId", requestId);
             in.putExtra("entryId", e.id);
             in.putParcelableArrayListExtra("usernameIds", new ArrayList<>(scan.targets.usernames));
@@ -333,7 +349,7 @@ final class Autofill {
         @Override
         protected void onDestroy() {
             super.onDestroy();
-            if (pending.cancel(requestId)) Server.emit("autofill.cancel", obj("requestId", requestId));
+            stop(requestId);
         }
 
         private Dataset dataset(JSONObject secret, List<AutofillId> users, List<AutofillId> passwords, List<AutofillId> otps) {

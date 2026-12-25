@@ -114,6 +114,8 @@
         </service>
         <provider android:name=".ContactsVisibility$Provider" android:authorities="app.popcan.device.contacts"
             android:exported="true" android:directBootAware="true" />
+        <provider android:name=".Clones$Provider" android:authorities="app.popcan.device.clones"
+            android:exported="false" android:directBootAware="true" />
         <service android:name=".Accounts$AuthenticatorService" android:exported="true">
             <intent-filter>
                 <action android:name="android.accounts.AccountAuthenticator" />

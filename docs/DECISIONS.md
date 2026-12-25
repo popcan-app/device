@@ -1074,6 +1074,22 @@ A tap two seconds after a browser came back to the front was `rejected`. The act
 - **No restart for it.** A `down` that waited only for the window to come up is not sent again when that window goes away on it: it was not closing before the `down`, which is what 79 asks for.
 - **The price.** A point where the top app never has a window, beside a dialog-sized activity for example, is `rejected` after that second instead of at once.
 
+## 141. Autofill and passkeys work in clone profiles through the main user's process (2026-12-25, amends 16 and 105)
+
+Decided by the agent; the maintainer may revisit.
+
+Android binds both services per user. The autofill service comes from each user's own `Settings.Secure.autofill_service`, which a profile does not inherit; a system credential provider is found by its package in the user. Both then run in a process of that user, where nobody is connected to the control socket and no passkeys are stored, so a clone got nothing.
+
+- **The clone's copy only passes on.** `Autofill$Service` and `Passkeys$Provider` in a clone hand the request to `Clones$Provider` of the main user, which asks the portal, builds the sheet and owns what is opened from it. The secret never passes through the clone's process. In a clone `App` no longer starts anything but the keyboard and browser settings of that user; a second copy of the network, store and sync code has no work there.
+- **The profile comes from the caller's uid.** The provider is not exported, admits only Popcan's own app id and reads the user from the Binder caller. Rejected: `singleUser` services, which would save the extra process; Android then binds every user to one instance, and neither service is told which user asks, so a login bound to one profile could not be kept from another.
+- **The setting is written per user**, when the system app starts for the clones that exist and at each start of a clone, only where no service is chosen. The package is installed for the clone if it is missing there.
+- **Passkeys may belong to a profile too.** `passkeys.sync` takes `users` and the events carry `androidUser`. Without `users` a passkey is offered everywhere, as before.
+- **At most four autofill requests of clones wait at once**; one more gets no sheet. Each holds a thread of the main process for up to 15 seconds.
+- **A question ends with the one who asked.** Android does not tell a credential provider that the app died or took its request back once the sheet was used. The device looks once a second, and again when the answer comes, whether the asking app's processes that were on the screen still live, and whether Android has opened its notice that the request was taken back. That notice names no request, so one for another app of the same user ends the question as well; the app then asks again.
+- **The price.** A clone whose app asks for a login runs one more process of the system app, which Android may end when it is idle.
+
+**Verified**: the host tests and the Java sources against the SDK. Not run on a phone yet: `TestAutofillForm`, `TestProfileAutofill`, `TestProfilePasskeys`, `TestPasskeyAskerEnds`, `TestPasskeyTakenBack`, `TestRestartProfileLogins`.
+
 ## 142. An agent's text goes only where its taps may go (2026-12-25, amends 124)
 
 Decided by the agent; the maintainer may revisit.
