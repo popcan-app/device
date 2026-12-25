@@ -5,7 +5,7 @@ set -eu
 cd "$1"
 for d in \
   system/app/BasicDreams system/app/BluetoothMidiService system/app/BookmarkProvider system/app/EasterEgg \
-  system/app/PrintRecommendationService system/app/PrintSpooler system/app/SimAppDialog system/app/Traceur \
+  system/app/PrintRecommendationService system/app/PrintSpooler system/app/SecureElement system/app/SimAppDialog system/app/Traceur \
   system/app/WallpaperBackup \
   system/priv-app/BuiltInPrintService system/priv-app/DeviceAsWebcam system/priv-app/DeviceDiagnostics \
   system/priv-app/DynamicSystemInstallationService system/priv-app/LiveWallpapersPicker system/priv-app/ManagedProvisioning \
