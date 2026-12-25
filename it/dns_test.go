@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -203,6 +204,7 @@ type uplink struct {
 	mu   sync.Mutex
 	dns  [][]byte
 	dot  int
+	dots map[uint16]bool
 	far  map[byte]int
 	stop func()
 }
@@ -217,7 +219,7 @@ func sniff(t *testing.T) *uplink {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := &uplink{far: map[byte]int{}}
+	u := &uplink{dots: map[uint16]bool{}, far: map[byte]int{}}
 	done := make(chan struct{})
 	u.stop = func() { close(done); _ = unix.Close(fd) }
 	t.Cleanup(func() { u.stop() })
@@ -258,7 +260,12 @@ func sniff(t *testing.T) *uplink {
 			case 53:
 				u.dns = append(u.dns, append([]byte{}, ip[hl:]...))
 			case 853:
-				u.dot++
+				from := binary.BigEndian.Uint16(ip[hl:])
+				again := ip[9] == unix.IPPROTO_TCP && ip[hl+13]&2 != 0 && u.dots[from]
+				u.dots[from] = true
+				if !again {
+					u.dot++
+				}
 			}
 			u.mu.Unlock()
 		}
@@ -314,10 +321,10 @@ func TestNetDNS(t *testing.T) {
 	up := sniff(t)
 
 	direct, dot := fresh("direct-"), up.dotPackets()
-	lookup(t, direct)
-	if !up.saw(direct) && up.dotPackets() == dot {
-		t.Fatalf("a lookup with nothing steered never left the device; the uplink capture sees nothing")
-	}
+	probe(t, 0, url.Values{"net": {"dns:" + direct}})
+	eventually(t, 20*time.Second, "a lookup with nothing steered leaves the device", func() bool {
+		return up.saw(direct) || up.dotPackets() > dot
+	})
 
 	st, err := dev.NetDnsSet(ctx, proto.NetDNSSet{Port: proto.Some(dnsListener)})
 	if err != nil {
@@ -386,7 +393,10 @@ func TestNetDNS(t *testing.T) {
 		t.Fatalf("dns:false still steered: %+v", app)
 	}
 	exempt := fresh("exempt-")
-	lookup(t, exempt)
+	probe(t, 0, url.Values{"net": {"dns:" + exempt}})
+	eventually(t, 20*time.Second, "an exempt app's lookup leaves the app", func() bool {
+		return up.saw(exempt) || s.has("listener", exempt)
+	})
 	if !up.saw(exempt) || s.has("listener", exempt) {
 		t.Errorf("exempt app lookup: on the uplink %t, at the listener %t", up.saw(exempt), s.has("listener", exempt))
 	}
