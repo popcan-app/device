@@ -53,7 +53,8 @@ final class Ui {
     private static volatile long emptyUntil;
     private static final Scrolls scrolls = new Scrolls();
     private static int reads;
-    private static boolean disconnectAfterRead;
+    private static boolean disconnectAfterRead, leaveListAfterRead;
+    private static int cuts;
 
     private Ui() {}
 
@@ -104,7 +105,7 @@ final class Ui {
         return (c != null && "android.webkit.WebView".contentEquals(c)) || (d != null && "Web View".contentEquals(d));
     }
 
-    static boolean firstWeb() {
+    static synchronized boolean firstWeb() {
         if (web || Reach.bridge() != null || Reach.off()) return false;
         setWeb(true);
         return true;
@@ -120,7 +121,7 @@ final class Ui {
             Hwc.boost();
             SystemClock.sleep(200);
             clearCache();
-        } while (SystemClock.uptimeMillis() < until && (!n.refresh() || n.getChildCount() == 0));
+        } while (!Reach.off() && SystemClock.uptimeMillis() < until && (!n.refresh() || n.getChildCount() == 0));
         emptyUntil = n.getChildCount() == 0 ? SystemClock.uptimeMillis() + EmptyPage.QUIET_MS : 0;
     }
 
@@ -147,7 +148,7 @@ final class Ui {
         listening();
         long until = SystemClock.uptimeMillis() + 3000;
         List<Integer> seen = mainWindows(u);
-        for (List<Integer> before = List.of(); (seen.isEmpty() || !seen.equals(before)) && SystemClock.uptimeMillis() < until; seen = mainWindows(u)) {
+        for (List<Integer> before = List.of(); !Reach.off() && (seen.isEmpty() || !seen.equals(before)) && SystemClock.uptimeMillis() < until; seen = mainWindows(u)) {
             before = seen;
             SystemClock.sleep(50);
         }
@@ -252,20 +253,36 @@ final class Ui {
     }
 
     private static <T> T reading(Read<T> read) throws Exception {
-        beginRead();
+        int before = beginRead();
         try {
-            return read.run();
+            T r = read.run();
+            if (cut(before)) throw Reach.offFailure();
+            return r;
+        } catch (Exception e) {
+            throw cut(before) ? Reach.offFailure() : e;
         } finally {
             endRead();
         }
     }
 
-    private static synchronized void beginRead() {
+    private static synchronized int beginRead() {
         reads++;
+        return cuts;
+    }
+
+    private static synchronized boolean cut(int before) {
+        return cuts != before || Reach.off();
+    }
+
+    static synchronized void service(boolean on) {
+        leaveListAfterRead = !on && reads > 0 && !Reach.off();
+        if (!leaveListAfterRead) enable(Reach.component(), on);
     }
 
     private static synchronized void endRead() {
-        if (--reads > 0 || !disconnectAfterRead) return;
+        if (--reads > 0) return;
+        if (leaveListAfterRead) service(false);
+        if (!disconnectAfterRead) return;
         disconnectAfterRead = false;
         disconnectIfIdle();
     }
@@ -293,6 +310,7 @@ final class Ui {
     static void off() {
         UiStream.off();
         synchronized (Ui.class) {
+            cuts++;
             watches.clear();
             armWatches();
             handler.removeCallbacks(idle);

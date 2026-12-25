@@ -165,7 +165,7 @@ final class Reach {
             wasBank = excluded;
             excluded = bank;
         }
-        Ui.enable(component(), d.bridge);
+        Ui.service(d.bridge);
         if (off()) Ui.off();
         if (bank == null ? wasBank != null : !bank.equals(wasBank)) UiStream.excludedChanged(bank);
         Ui.holdChanged(false);

@@ -1614,7 +1614,9 @@ listed" and not "undetectable".
 With `off` every `ui.*` call is `reading_off` for the owner too, except
 ending a `ui.watch` or `ui.subscribe` and the actions of `ui.global` that are
 keys (`back`, `home`, `recents`, `notifications`); subscriptions end with a
-`ui.snapshot` that has `paused:{reason:"off"}`. Text and sign-ins that need
+`ui.snapshot` that has `paused:{reason:"off"}`. The reader lets go at once, and a
+call that was reading then ends with `reading_off`, never with a part of the
+screen; an action it had already done stays done. Text and sign-ins that need
 the reader to find a field (`ime.commit` on a display without the editor,
 `autofill.fill`) are `reading_off`, and so is `web.*` for an agent. Pictures
 work. What an app marks as sensitive can then not be found, so **an agent's
