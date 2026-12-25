@@ -4,7 +4,7 @@ final class Pointers {
     static final int DOWN = 0, UP = 1, MOVE = 2, CANCEL = 3, POINTER_DOWN = 5, POINTER_UP = 6;
     private static final int INDEX_SHIFT = 8, MASK = 0xff;
     static final P[] NONE = new P[0];
-    static final long SETTLE_MS = 1000, SETTLE_STEP_MS = 50, SLOW_MS = 500, STARTING_MS = 3000;
+    static final long SETTLE_MS = 1000, SETTLE_STEP_MS = 50, SLOW_MS = 500, STARTING_MS = 3000, READY_MS = 500;
     static final int LANDED = 0, REFUSED = 1, COVERED = 2;
 
     static final class P {
@@ -143,7 +143,7 @@ final class Pointers {
         }
 
         int press(Clock c, int action, P[] ps, boolean wait, Cover cover) throws Exception {
-            boolean first = true, refused = false, settled = false;
+            boolean first = true, refused = false, waited = false, ready = false;
             int top = uid;
             long from = c.now();
             while (true) {
@@ -156,6 +156,7 @@ final class Pointers {
                     if (!first) {
                         if (cover.check() != Cover.STARTING || c.now() + SETTLE_STEP_MS - from > STARTING_MS) return REFUSED;
                         refused = false;
+                        waited = true;
                         c.sleep(SETTLE_STEP_MS);
                         continue;
                     }
@@ -164,6 +165,14 @@ final class Pointers {
                     continue;
                 }
                 first = false;
+                if (ok && waited && !ready) {
+                    abandon(c.now());
+                    cover.settle();
+                    c.sleep(READY_MS);
+                    from = c.now();
+                    ready = true;
+                    continue;
+                }
                 if (ok) {
                     owned = starts(action) && uid >= 0 && (closing || refused);
                     return LANDED;
@@ -174,12 +183,7 @@ final class Pointers {
                 refused = k == Cover.GONE;
                 if (k == Cover.STARTING) uid = top;
                 if (k == Cover.UNKNOWN || uid < 0 || c.now() + SETTLE_STEP_MS - from > (k == Cover.STARTING ? STARTING_MS : SETTLE_MS)) return REFUSED;
-                if (k == Cover.STARTING && !settled) {
-                    long before = c.now();
-                    cover.settle();
-                    from += c.now() - before;
-                    settled = true;
-                }
+                if (k == Cover.STARTING) waited = true;
                 c.sleep(SETTLE_STEP_MS);
             }
         }

@@ -252,7 +252,7 @@ public final class PointersTest {
             check("stays within the settle time " + shows, c.t - pressed <= Pointers.STARTING_MS, true);
             int sent = 0;
             for (String l : d.log) if (l.startsWith("DOWN") && !l.equals("DOWN?")) sent++;
-            check("goes untargeted only once " + shows, sent, r == Pointers.LANDED ? 3 : 2);
+            check("goes untargeted only once " + shows, sent, r == Pointers.LANDED ? 4 : 2);
         }
 
         for (long draws : new long[] {Pointers.SETTLE_MS + 500, Pointers.STARTING_MS + 500}) {
@@ -263,7 +263,8 @@ public final class PointersTest {
             d.owner = 1000;
             FakeClock drawing = c;
             Dispatcher slow = d;
-            long up = c.t + 4000 + draws;
+            long up = c.t + draws;
+            boolean comes = draws < Pointers.STARTING_MS;
             int[] settles = new int[1];
             s = new Pointers.Stroke(d, 10075, c.t, true);
             int r = s.press(c, Pointers.DOWN, one, true, new Pointers.Cover() {
@@ -282,9 +283,11 @@ public final class PointersTest {
                     drawing.t += 4000;
                 }
             });
-            check("an animation takes nothing from the wait for a slow first picture " + draws, r,
-                    draws < Pointers.STARTING_MS ? Pointers.LANDED : Pointers.REFUSED);
-            check("and is waited for once " + draws, settles[0], 1);
+            check("a slow first picture is waited for " + draws, r, comes ? Pointers.LANDED : Pointers.REFUSED);
+            check("then the end of the animation, once " + draws, settles[0], comes ? 1 : 0);
+            if (!comes) continue;
+            check("the touch that found the window is taken back before the real one", String.join(" ", d.log).endsWith("DOWN CANCEL DOWN"), true);
+            check("and the page gets time to answer", c.t >= up + 4000 + Pointers.READY_MS, true);
         }
 
         c = new FakeClock();
