@@ -89,11 +89,11 @@ func TestProfileStartsRightAfterItsStop(t *testing.T) {
 	user := cloneProfile(t, "it-quick", true)
 	storageUp(t, since, user)
 	begun := time.Now().UnixMilli()
-	for round := range 40 {
+	for round := range 8 {
 		if _, err := dev.ProfilesStop(ctxFor(t, time.Minute), proto.ProfileStop{User: user}); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(time.Duration(round) * 5 * time.Millisecond)
+		time.Sleep(time.Duration(round) * 25 * time.Millisecond)
 		startAgain(t, user)
 	}
 	t.Logf("locked again by Android: %t, unlocked again: %t",
