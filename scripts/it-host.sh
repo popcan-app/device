@@ -92,6 +92,7 @@ unguarded() {
 }
 
 run() {
+  [ -z "${IT_SHARD:-}" ] || shard=$(bash scripts/it-shard.sh args "$IT_SHARD")
   cleanup
   trap cleanup EXIT
   ctx=$work/sidecar
@@ -112,10 +113,17 @@ run() {
     bash scripts/boot.sh >/dev/null
   suite count >/dev/null
   run_args=()
-  [ -z "${IT_RUN:-}" ] || run_args=(-test.run "$IT_RUN")
+  whole=1
+  if [ -n "${IT_RUN:-}" ]; then
+    run_args=(-test.run "$IT_RUN")
+    whole=
+  elif [ -n "${IT_SHARD:-}" ]; then
+    read -r -a run_args <<<"$shard"
+    [ "$IT_SHARD" = rest ] || whole=
+  fi
   status=0
   suite "" "${run_args[@]}" || status=$?
-  if [ -z "${IT_RUN:-}" ]; then
+  if [ -n "$whole" ]; then
     guarded || status=1
     suite stop -test.run '^TestStop' || status=$?
     bounce || status=1

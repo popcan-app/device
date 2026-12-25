@@ -5,6 +5,7 @@
 # binder). On a Lima VM the boot waits for the lock directory IT_LOCK (default
 # /tmp/popcan-lima-boot.lock), so a shared VM boots one Android container at a time.
 # IMAGE picks an image to test; without it the host builds one from this tree.
+# IT_SHARD runs one part of the suite (scripts/it-shard.sh list), IT_RUN some tests.
 # "it.sh network" (make network) runs the tests that talk to Google Play instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,7 +39,7 @@ pins=
 [ -n "${IMAGE:-}" ] || pins=$(go run ./cmd/pins versions/16.yaml | sed 's/^/--build-arg /' | tr '\n' ' ')
 
 env=(IT_ARCH="$arch" IT_TEST="$PWD/bin/it/it.test" IT_NAME="${IT_NAME:-popcan-it}" IT_WORK="${IT_WORK:-}"
-  IMAGE="${IMAGE:-}" IT_PINS="$pins" IT_RUN="${IT_RUN:-}" IT_KEEP="${IT_KEEP:-}" IT_PREBUILT="${IT_PREBUILT:-}"
+  IMAGE="${IMAGE:-}" IT_PINS="$pins" IT_RUN="${IT_RUN:-}" IT_SHARD="${IT_SHARD:-}" IT_KEEP="${IT_KEEP:-}" IT_PREBUILT="${IT_PREBUILT:-}"
   IT_BOOT_TIMEOUT="${IT_BOOT_TIMEOUT:-}" SECCOMP="${SECCOMP:-}")
 on env "${env[@]}" bash scripts/it-host.sh prepare $suite
 

@@ -31,6 +31,8 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/play`: microG and Popcan Store downloads with theirs (checksum, package, signer, ABI)
 - `vendor/`: init scripts and shell services copied into `/vendor`
 - `it/`: the integration suite (`//go:build it`), driven by `scripts/it.sh` (on the machine running `make`) and `scripts/it-host.sh` (on the Docker host)
+- `scripts/it-shard.sh`: the parts CI divides the suite into; what no part names runs in `rest`, so a new test always runs (`it-shard_test.sh`)
+- `scripts/image-changed.sh`: whether anything but documents changed since the published image; a push that only changes documents builds, boots and publishes nothing (DECISIONS 129)
 - `scripts/go-licenses.sh`, `scripts/check-licenses.sh`: the licence texts the build puts under `/system/etc/popcan/licenses/`; `THIRD-PARTY-GO` lists the Go modules in the image
 - `scripts/boot.sh`: runs the image the way Popcan's Docker provider does; `check-fast.sh` and `fuzz.sh` come from `formula sync`
 
@@ -44,7 +46,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `make boot`: `scripts/boot.sh` with the local image
 - `make probe`: builds `apps/probe` into `bin/probe.apk`
 - `make fixtures`: builds `apps/fixtures` into `bin/fixtures`
-- `make it`: the integration suite in `it/` against a booted image, from a sidecar through `proto` only ([README](README.md#integration-suite)); the Lima VM `$LIMA_INSTANCE` by default (`IT_HOST=lima:<vm>` names another), which waits for the boot lock `/tmp/popcan-lima-boot.lock`; `IMAGE=…` tests a published image, `IT_RUN=…` a subset, `IT_HOST=local` runs on a Linux Docker host with binder
+- `make it`: the integration suite in `it/` against a booted image, from a sidecar through `proto` only ([README](README.md#integration-suite)); the Lima VM `$LIMA_INSTANCE` by default (`IT_HOST=lima:<vm>` names another), which waits for the boot lock `/tmp/popcan-lima-boot.lock`; `IMAGE=…` tests a published image, `IT_RUN=…` a subset, `IT_SHARD=…` one part of CI's, `IT_HOST=local` runs on a Linux Docker host with binder
 - `make network`: the integration tests that talk to Google Play (`it/play_test.go`, build tag `network`), same variables as `make it`, no gate
 - `make translations`: vendors the system app's strings from `../translations`; `make translations-drift` reports upstream changes since the pinned commit
 

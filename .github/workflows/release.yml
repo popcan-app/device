@@ -20,14 +20,51 @@ env:
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
 
 jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 5
+    outputs:
+      args: ${{ steps.pins.outputs.args }}
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - id: pins
+        run: |
+          pins=$(mise exec -- go run ./cmd/pins versions/16.yaml)
+          { echo 'args<<EOF'; echo "$pins"; echo EOF; } >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: image
+        run: |
+          image=true
+          case $GITHUB_EVENT_NAME:$GITHUB_REF in
+            schedule:*) image=false ;;
+            pull_request:*) image=$(bash scripts/image-changed.sh "$(git rev-parse HEAD^1)") ;;
+            push:refs/heads/main)
+              published=$(docker buildx imagetools inspect "$IMAGE:16" --format '{{json .Image}}' |
+                jq -r '[.[].config.Labels["org.opencontainers.image.revision"]] | unique | if length == 1 then .[0] else "" end') || published=
+              image=$(bash scripts/image-changed.sh "$published") ;;
+          esac
+          echo "image=$image" | tee -a "$GITHUB_OUTPUT"
+
   check:
     name: make check
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     timeout-minutes: 20
-    outputs:
-      args: ${{ steps.pins.outputs.args }}
     env:
       HAS_FORMULA_KEY: ${{ secrets.FORMULA_DEPLOY_KEY != '' }}
       HAS_TRANSLATIONS_KEY: ${{ secrets.TRANSLATIONS_DEPLOY_KEY != '' }}
@@ -55,9 +92,6 @@ jobs:
         with:
           working_directory: device
       - run: mise exec -- make lint test
-      - id: pins
-        run: |
-          { echo 'args<<EOF'; mise exec -- go run ./cmd/pins versions/16.yaml; echo EOF; } >> "$GITHUB_OUTPUT"
       - if: env.HAS_FORMULA_KEY == 'true'
         run: mise exec -- make formula
       - if: github.event_name == 'schedule' && env.HAS_TRANSLATIONS_KEY == 'true'
@@ -118,7 +152,7 @@ jobs:
 
   licenses:
     name: licence texts
-    needs: check
+    needs: plan
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -139,35 +173,30 @@ jobs:
           context: .
           target: licenses
           platforms: linux/amd64
-          build-args: ${{ needs.check.outputs.args }}
+          build-args: ${{ needs.plan.outputs.args }}
           provenance: false
           outputs: type=local,dest=${{ runner.temp }}/licenses
           cache-from: type=registry,ref=${{ env.IMAGE }}:cache-16-amd64
       - run: sh scripts/check-licenses.sh "$RUNNER_TEMP/licenses"
 
-  build:
-    name: build ${{ matrix.arch }}
-    needs: check
-    if: github.event_name != 'schedule'
+  build-amd64:
+    name: build amd64
+    needs: plan
+    if: needs.plan.outputs.image == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-    steps:
+    env:
+      ARCH: amd64
+    steps: &build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: free disk
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
-          sudo docker image prune -af >/dev/null
-          df -h /
-      - if: matrix.arch == 'arm64'
+        run: bash scripts/free-disk.sh 60
+      - if: env.ARCH == 'arm64'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
@@ -181,9 +210,9 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: linux/${{ matrix.arch }}
+          platforms: linux/${{ env.ARCH }}
           build-args: |
-            ${{ needs.check.outputs.args }}
+            ${{ needs.plan.outputs.args }}
             POPCAN_VERSION=16-${{ github.sha }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
@@ -191,21 +220,22 @@ jobs:
           provenance: mode=max
           sbom: true
           outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) }}
-          cache-from: type=registry,ref=${{ env.IMAGE }}:cache-16-${{ matrix.arch }}
-          cache-to: ${{ github.event_name != 'pull_request' && format('type=registry,ref={0}:cache-16-{1},mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true', env.IMAGE, matrix.arch) || '' }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:cache-16-${{ env.ARCH }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=registry,ref={0}:cache-16-{1},mode=max,compression=zstd,image-manifest=true,oci-mediatypes=true,ignore-error=true', env.IMAGE, env.ARCH) || '' }}
       - id: source
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: source
-          platforms: linux/${{ matrix.arch }}
-          build-args: ${{ needs.check.outputs.args }}
+          platforms: linux/${{ env.ARCH }}
+          build-args: ${{ needs.plan.outputs.args }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           provenance: mode=max
           outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) }}
-          cache-from: type=registry,ref=${{ env.IMAGE }}:cache-16-${{ matrix.arch }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:cache-16-${{ env.ARCH }}
+      - run: df -h /
       - if: github.event_name != 'pull_request'
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -216,36 +246,50 @@ jobs:
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: digest-${{ matrix.arch }}
+          name: digest-${{ env.ARCH }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: source-digest-${{ matrix.arch }}
+          name: source-digest-${{ env.ARCH }}
           path: ${{ runner.temp }}/source-digests/*
           if-no-files-found: error
           retention-days: 1
 
+  build-arm64:
+    name: build arm64
+    needs: plan
+    if: needs.plan.outputs.image == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 120
+    env:
+      ARCH: arm64
+    steps: *build
+
   boot:
-    name: boot amd64
-    needs: build
+    name: boot amd64 (${{ matrix.part }})
+    needs: build-amd64
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: read
-    timeout-minutes: 90
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [pages, touch, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: free disk
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
-          sudo docker image prune -af >/dev/null
-          df -h /
+        run: bash scripts/free-disk.sh 30
       - name: binder
         run: |
           sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
@@ -264,6 +308,7 @@ jobs:
       - env:
           IT_HOST: local
           IT_BOOT_TIMEOUT: 10m
+          IT_SHARD: ${{ matrix.part }}
         run: |
           export IMAGE="$IMAGE@sha256:$(ls "$RUNNER_TEMP/digest")"
           docker pull -q --platform linux/amd64 "$IMAGE"
@@ -278,7 +323,7 @@ jobs:
   release:
     name: tag, sign and attest
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [build, boot, root]
+    needs: [check, vuln, root, licenses, build-amd64, build-arm64, boot]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
