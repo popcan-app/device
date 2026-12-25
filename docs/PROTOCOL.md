@@ -428,7 +428,7 @@ connection of its own counts as a text field, whatever it does with the text.
 | `notification.ready` | `{}`: the listener (re)connected; call `notifications.list` |
 | `passkey.create` | `{requestId, rp, user, origin, package, clientDataHash, pubKeyCredParams, excludeCredentials, authenticatorSelection, attestation}` |
 | `passkey.get` | `{requestId, credentialId, rpId, origin, package, clientDataHash, userVerification}` |
-| `passkey.cancel` | `{requestId}`: the app gave up or 120 s passed |
+| `passkey.cancel` | `{requestId}`: nobody waits for the answer any more: the app is gone, took its request back or 120 s passed; a later `passkey.respond` is `nothing_pending` |
 | `autofill.query` | `{requestId, package, signers, user?, webDomain?, fields:[{hint?, type?, value?}]}`: an app's fillable fields; answer with `autofill.respond` |
 | `autofill.get` | `{requestId, entryId}`: the user picked an offered entry; answer with `autofill.respond` |
 | `autofill.cancel` | `{requestId}`: the app gave up or 120 s passed |
@@ -709,6 +709,10 @@ gets Popcan's entries in the system sheet.
    `not_allowed`, `excluded` (a credential in `excludeCredentials` is the
    portal's) or `not_supported` (no algorithm in `pubKeyCredParams`). The
    app gets the matching WebAuthn error. No answer in 120 s cancels it.
+5. The device sends `passkey.cancel` within about a second of the asking
+   app's end or of the app taking its request back, and refuses an answer
+   after that with `nothing_pending`: the app never got it, so a passkey
+   made for it must not be kept.
 
 The device builds `clientDataJSON` (`type`, `challenge`, `origin`, and
 `androidPackageName` for apps) and the WebAuthn JSON the app receives;

@@ -1,6 +1,7 @@
 package app.popcan.device;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.PendingIntent;
 import android.app.slice.Slice;
 import android.app.slice.SliceSpec;
@@ -18,6 +19,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.OutcomeReceiver;
+import android.os.SystemClock;
 import android.service.credentials.BeginCreateCredentialRequest;
 import android.service.credentials.BeginCreateCredentialResponse;
 import android.service.credentials.BeginGetCredentialOption;
@@ -36,12 +38,11 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.SynchronousQueue;
-import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -55,9 +56,11 @@ final class Passkeys {
     private static final String DOM_CREATE = "androidx.credentials.TYPE_CREATE_PUBLIC_KEY_CREDENTIAL_DOM_EXCEPTION/androidx.credentials.";
     private static final String HINT = "androidx.credentials.provider.credentialEntry.";
     private static final String CREATE_HINT = "androidx.credentials.provider.createEntry.";
-    private static final long TIMEOUT_S = 120;
+    private static final long TIMEOUT_MS = 120_000;
+    private static final long LOOK_MS = 1000;
 
-    private static final Map<String, SynchronousQueue<JSONObject>> pending = new ConcurrentHashMap<>();
+    private static final AutofillPending pending = new AutofillPending();
+    private static final Map<String, PasskeyAsker> askers = new ConcurrentHashMap<>();
     private static final Object lock = new Object();
 
     private static File store(Context c) {
@@ -106,9 +109,38 @@ final class Passkeys {
 
     static JSONObject respond(JSONObject p) throws Exception {
         String id = Limits.id(p, "requestId");
-        SynchronousQueue<JSONObject> q = pending.get(id);
-        if (q == null || !q.offer(p)) throw new Server.Failure("nothing_pending", "no passkey request " + id);
+        PasskeyAsker asker = askers.get(id);
+        if (asker != null && !asker.waits(procs(), tasks())) cancel(id);
+        if (asker == null || !pending.deliver(id, p)) throw new Server.Failure("nothing_pending", "no passkey request " + id);
         return new JSONObject().put("answered", true);
+    }
+
+    private static void cancel(String id) {
+        if (pending.cancel(id)) Server.emit("passkey.cancel", obj("requestId", id));
+    }
+
+    private static List<PasskeyAsker.Proc> procs() {
+        List<PasskeyAsker.Proc> out = new ArrayList<>();
+        List<ActivityManager.RunningAppProcessInfo> all = App.instance.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (all != null) for (ActivityManager.RunningAppProcessInfo i : all) out.add(new PasskeyAsker.Proc(i.pid, i.uid, i.importance));
+        return out;
+    }
+
+    private static List<PasskeyAsker.Task> tasks() {
+        List<PasskeyAsker.Task> out = new ArrayList<>();
+        for (ActivityManager.RunningTaskInfo t : App.instance.getSystemService(ActivityManager.class).getRunningTasks(100)) {
+            out.add(new PasskeyAsker.Task(t.taskId, Browser.user(t), t.baseActivity == null ? null : t.baseActivity.getPackageName(),
+                    t.baseIntent.getAction()));
+        }
+        return out;
+    }
+
+    private static JSONObject obj(String k, Object v) {
+        try {
+            return new JSONObject().put(k, v);
+        } catch (Exception e) {
+            return new JSONObject();
+        }
     }
 
     private static String b64(JSONObject o, String key) throws Server.Failure {
@@ -147,7 +179,7 @@ final class Passkeys {
         SigningInfo s = info.getSigningInfo();
         Signature[] now = s == null ? null : s.getApkContentsSigners();
         if (now == null || now.length == 0) return false;
-        java.util.List<String> hashes = new java.util.ArrayList<>(now.length);
+        List<String> hashes = new ArrayList<>(now.length);
         for (Signature sig : now) hashes.add(Export.sha256(sig));
         return TrustedChromium.matches(info.getPackageName(), hashes);
     }
@@ -245,11 +277,12 @@ final class Passkeys {
             super.onCreate(state);
             Intent in = getIntent();
             requestId = UUID.randomUUID().toString();
-            pending.put(requestId, new SynchronousQueue<>());
+            boolean registered = pending.register(requestId);
             boolean create = in.getBooleanExtra("create", false);
             Thread t = new Thread(() -> {
                 Intent result = new Intent();
                 try {
+                    if (!registered) throw new Answer("unknown");
                     if (create) create(in, result);
                     else get(in, result);
                     setResult(RESULT_OK, result);
@@ -264,7 +297,8 @@ final class Passkeys {
                     }
                     setResult(RESULT_OK, result);
                 } finally {
-                    pending.remove(requestId);
+                    askers.remove(requestId);
+                    pending.cancel(requestId);
                     runOnUiThread(this::finish);
                 }
             }, "popcan-passkey");
@@ -274,32 +308,25 @@ final class Passkeys {
         @Override
         protected void onDestroy() {
             super.onDestroy();
-            if (pending.remove(requestId) != null) event("passkey.cancel", obj("requestId", requestId));
-        }
-
-        private static JSONObject obj(String k, Object v) {
-            try {
-                return new JSONObject().put(k, v);
-            } catch (Exception e) {
-                return new JSONObject();
-            }
-        }
-
-        private static void event(String name, JSONObject data) {
-            App a = App.instance;
-            if (a != null && a.server != null) a.server.event(name, data);
+            cancel(requestId);
         }
 
         private JSONObject ask(String name, JSONObject data) throws Exception {
+            PasskeyAsker asker = new PasskeyAsker(Apps.packageUid(this, data.getString("package"), 0), procs(), tasks());
+            askers.put(requestId, asker);
             data.put("requestId", requestId);
-            event(name, data);
-            JSONObject r = pending.get(requestId).poll(TIMEOUT_S, TimeUnit.SECONDS);
-            if (r == null) {
-                event("passkey.cancel", obj("requestId", requestId));
-                throw new Answer("timeout");
+            Server.emit(name, data);
+            Object r = null;
+            for (long end = SystemClock.elapsedRealtime() + TIMEOUT_MS; r == null; r = pending.await(requestId, LOOK_MS)) {
+                if (!pending.open(requestId)) throw new Answer("cancelled");
+                boolean late = SystemClock.elapsedRealtime() >= end;
+                if (!late && asker.waits(procs(), tasks())) continue;
+                cancel(requestId);
+                throw new Answer(late ? "timeout" : "cancelled");
             }
-            if (r.has("error")) throw new Answer(r.optString("error"));
-            return r;
+            JSONObject answer = (JSONObject) r;
+            if (answer.has("error")) throw new Answer(answer.optString("error"));
+            return answer;
         }
 
         private static final class Answer extends Exception {
