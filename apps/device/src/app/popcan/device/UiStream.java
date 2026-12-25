@@ -69,6 +69,7 @@ final class UiStream {
         boolean renew = on && p.optBoolean("renew", false);
         JSONObject r = new JSONObject();
         synchronized (UiStream.class) {
+            if (on && Reach.off()) throw Reach.offFailure();
             Sub s = subs.get(display);
             if (renew && s != null) {
                 if (p.has("throttleMs")) s.throttle = UiDiff.throttle(p.optInt("throttleMs", 0));
@@ -346,22 +347,25 @@ final class UiStream {
         Map<String, AccessibilityNodeInfo> live = new HashMap<>();
         JSONArray windows = new JSONArray();
         int[] budget = {MAX_NODES};
-        boolean empty = false;
         if (s.anew) Ui.clearCache();
         s.anew = false;
         try {
-            for (AccessibilityWindowInfo w : Ui.windowsOn(s.display)) {
-                windows.put(Ui.window(w));
-                AccessibilityNodeInfo root = w.getRoot();
-                if (root == null) continue;
-                Ui.Walk k = new Ui.Walk(w.getId(), s.display);
-                walk(root, k.id(root, null, 0), null, k, budget, nodes, live);
-                empty |= k.empty;
-            }
+            Ui.reading(() -> {
+                boolean empty = false;
+                for (AccessibilityWindowInfo w : Ui.windowsOn(s.display)) {
+                    windows.put(Ui.window(w));
+                    AccessibilityNodeInfo root = w.getRoot();
+                    if (root == null) continue;
+                    Ui.Walk k = new Ui.Walk(w.getId(), s.display);
+                    walk(root, k.id(root, null, 0), null, k, budget, nodes, live);
+                    empty |= k.empty;
+                }
+                lookAgain(s, empty);
+                return null;
+            });
         } catch (Exception e) {
             return;
         }
-        lookAgain(s, empty);
         Map<String, String> now = new LinkedHashMap<>();
         for (Map.Entry<String, JSONObject> e : nodes.entrySet()) now.put(e.getKey(), e.getValue().toString());
         String ws = windows.toString();

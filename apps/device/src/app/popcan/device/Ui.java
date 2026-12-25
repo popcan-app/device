@@ -248,11 +248,11 @@ final class Ui {
         });
     }
 
-    private interface Read<T> {
+    interface Read<T> {
         T run() throws Exception;
     }
 
-    private static <T> T reading(Read<T> read) throws Exception {
+    static <T> T reading(Read<T> read) throws Exception {
         int before = beginRead();
         try {
             T r = read.run();
@@ -326,6 +326,7 @@ final class Ui {
         JSONObject r = new JSONObject();
         synchronized (Ui.class) {
             if (on) {
+                if (Reach.off()) throw Reach.offFailure();
                 watches.renew(one ? display : EVERY_DISPLAY, SystemClock.uptimeMillis());
             } else if (!one) {
                 watches.clear();
