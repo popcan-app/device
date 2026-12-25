@@ -136,7 +136,7 @@ final class Server {
                 hello.getJSONArray("features").put("audioOut");
                 AppSettings.features(hello.getJSONArray("features"));
                 hello.getJSONArray("features").put("pendingChoices").put("guardedBinds");
-                hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief").put("calendarAccounts");
+                hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief").put("readingModes").put("calendarAccounts");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -177,7 +177,8 @@ final class Server {
             if (Ready.gated(method)) Ready.await();
             String as = req.optString("as", "");
             if (!as.isEmpty() && !as.equals("agent")) throw new Failure("bad_request", "as: agent or nothing");
-            JSONObject result = as.isEmpty() ? h.handle(params) : Agents.handle(app, method, params, h);
+            Reach.allow(method, !as.isEmpty(), params);
+            JSONObject result = as.isEmpty() ? Agents.owner(method, params, h) : Agents.handle(app, method, params, h);
             res.put("ok", true);
             res.put("result", result == null ? new JSONObject() : result);
         } catch (Failure f) {

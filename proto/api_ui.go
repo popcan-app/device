@@ -343,9 +343,15 @@ type UIGlobalDone struct {
 	Via string `json:"via"`
 }
 
+// The three answers to who may read the screen (feature readingModes).
+const (
+	ReadingHidden  = "hidden"
+	ReadingVisible = "visible"
+	ReadingOff     = "off"
+)
+
 type A11yMode struct {
 	Mode            string   `json:"mode"`
-	Packages        []string `json:"packages"`
 	ExcludePackages []string `json:"excludePackages"`
 	Bridge          bool     `json:"bridge"`
 	Service         bool     `json:"service"`
@@ -355,7 +361,6 @@ type A11yMode struct {
 
 type A11yConfig struct {
 	Mode            string    `json:"mode,omitempty"`
-	Packages        *[]string `json:"packages,omitempty"`
 	ExcludePackages *[]string `json:"excludePackages,omitempty"`
 }
 

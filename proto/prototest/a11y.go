@@ -2,7 +2,9 @@ package prototest
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/popcan-app/device/proto"
 )
@@ -19,24 +21,36 @@ func (s *Server) bridgeOn() error {
 func (s *Server) a11yState() proto.A11yMode {
 	m := s.st.A11y
 	if m.Mode == "" {
-		m.Mode = "off"
+		m.Mode = proto.ReadingHidden
 	}
-	m.Packages = append([]string{}, m.Packages...)
 	m.ExcludePackages = append([]string{}, m.ExcludePackages...)
-	m.Bridge = m.Mode == "device" || m.Mode == "apps" && slices.ContainsFunc(s.st.Windows, func(w proto.Window) bool { return slices.Contains(m.Packages, w.Package) })
+	m.Bridge = m.Mode == proto.ReadingVisible
 	for _, w := range s.st.Windows {
-		if slices.Contains(m.ExcludePackages, w.Package) && m.Mode != "off" {
+		if slices.Contains(m.ExcludePackages, w.Package) && m.Bridge {
 			m.Bridge, m.Reason, m.Package = false, "excluded", w.Package
 		}
 	}
-	switch {
-	case m.Mode == "off":
-		m.Reason = "off"
-	case !m.Bridge && m.Reason == "":
-		m.Reason = "notListed"
+	if !m.Bridge && m.Reason == "" {
+		m.Reason = m.Mode
 	}
 	m.Service = m.Bridge
 	return m
+}
+
+func (s *Server) readingOff(method string, agent bool, params []byte) bool {
+	s.mu.Lock()
+	off := s.st.A11y.Mode == proto.ReadingOff
+	s.mu.Unlock()
+	if !off || method == "ui.global" {
+		return false
+	}
+	if method == "ui.watch" || method == "ui.subscribe" {
+		var p struct {
+			On *bool `json:"on"`
+		}
+		return json.Unmarshal(params, &p) != nil || p.On == nil || *p.On
+	}
+	return strings.HasPrefix(method, "ui.") || agent && strings.HasPrefix(method, "web.")
 }
 
 func (s *Server) snapshot(display int) proto.UISnapshot {
@@ -168,16 +182,16 @@ func (s *Server) a11y() {
 		if err := c.Decode(&p); err != nil {
 			return nil, err
 		}
-		if p.Mode != "" && !slices.Contains([]string{"off", "device", "apps"}, p.Mode) {
+		if p.Mode != "" && !slices.Contains([]string{proto.ReadingHidden, proto.ReadingVisible, proto.ReadingOff}, p.Mode) {
 			return nil, &proto.Error{Code: proto.CodeBadParams}
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if p.Mode != "" {
 			s.st.A11y.Mode = p.Mode
-		}
-		if p.Packages != nil {
-			s.st.A11y.Packages = slices.Clone(*p.Packages)
+			if p.Mode == proto.ReadingOff {
+				s.subscribed = nil
+			}
 		}
 		if p.ExcludePackages != nil {
 			s.st.A11y.ExcludePackages = slices.Clone(*p.ExcludePackages)

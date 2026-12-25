@@ -34,7 +34,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class Ui {
-    private static final long IDLE_MS = 15000;
     private static final long SETTLE_MS = 1500;
     private static final int MAX_NODES = 5000;
     private static final int MAX_MATCHES = 50;
@@ -69,6 +68,12 @@ final class Ui {
     private static void setWeb(boolean on) {
         enable(new ComponentName(context, WebAccessibility.class), on);
         web = on;
+        if (on && !held()) armIdle();
+    }
+
+    private static void armIdle() {
+        handler.removeCallbacks(idle);
+        handler.postDelayed(idle, ReachPolicy.idleMs(web, Reach.excludedForeground() != null));
     }
 
     static synchronized void enable(ComponentName component, boolean on) {
@@ -100,7 +105,7 @@ final class Ui {
     }
 
     static boolean firstWeb() {
-        if (web || Reach.bridge() != null) return false;
+        if (web || Reach.bridge() != null || Reach.off()) return false;
         setWeb(true);
         return true;
     }
@@ -120,8 +125,9 @@ final class Ui {
     }
 
     private static synchronized UiAutomation ui() throws Exception {
+        if (Reach.off()) throw Reach.offFailure();
         handler.removeCallbacks(idle);
-        if (!held()) handler.postDelayed(idle, IDLE_MS);
+        if (!held()) armIdle();
         if (automation != null) return automation;
         Class<?> iconn = Class.forName("android.app.IUiAutomationConnection");
         Object conn = Class.forName("android.app.UiAutomationConnection").getConstructor().newInstance();
@@ -223,7 +229,7 @@ final class Ui {
     }
 
     private static synchronized boolean held() {
-        return watches.next() >= 0 || (UiStream.holds() && Reach.bridge() == null);
+        return Reach.excludedForeground() == null && !Reach.off() && (watches.next() >= 0 || UiStream.holds() && Reach.bridge() == null);
     }
 
     static void holdChanged(boolean released) {
@@ -236,7 +242,7 @@ final class Ui {
                 }
             } else {
                 if (released || Reach.excludedForeground() != null) disconnectIfIdle();
-                else if (!handler.hasCallbacks(idle)) handler.postDelayed(idle, IDLE_MS);
+                else if (!handler.hasCallbacks(idle)) armIdle();
             }
         });
     }
@@ -265,17 +271,33 @@ final class Ui {
     }
 
     private static synchronized void disconnectIfIdle() {
-        if (held() || automation == null) return;
+        if (held()) return;
         if (reads > 0) {
             disconnectAfterRead = true;
             return;
         }
-        try {
-            UiAutomation.class.getMethod("disconnect").invoke(automation);
-        } catch (Exception ignored) {
+        letGo();
+    }
+
+    private static synchronized void letGo() {
+        if (automation != null) {
+            try {
+                UiAutomation.class.getMethod("disconnect").invoke(automation);
+            } catch (Exception ignored) {
+            }
+            automation = null;
         }
-        automation = null;
         if (web) setWeb(false);
+    }
+
+    static void off() {
+        UiStream.off();
+        synchronized (Ui.class) {
+            watches.clear();
+            armWatches();
+            handler.removeCallbacks(idle);
+            letGo();
+        }
     }
 
     static JSONObject watch(JSONObject p) throws Exception {
@@ -299,11 +321,8 @@ final class Ui {
             r.put("watching", on);
             if (on && !watches.has(EVERY_DISPLAY)) r.put("displays", new JSONArray(watches.displays()));
         }
-        if (on) ui();
-        else {
-            handler.removeCallbacks(idle);
-            handler.postDelayed(idle, IDLE_MS);
-        }
+        if (!on) holdChanged(true);
+        else if (Reach.excludedForeground() == null) ui();
         return r;
     }
 
@@ -318,7 +337,7 @@ final class Ui {
             watches.expire(SystemClock.uptimeMillis());
             armWatches();
         }
-        holdChanged(false);
+        holdChanged(true);
     }
 
     private static boolean watched(int display) {
@@ -1449,6 +1468,7 @@ final class Ui {
     }
 
     static Bitmap screenshot() throws Exception {
+        if (Reach.off()) throw new Server.Failure("not_ready", "no frame yet");
         Bitmap b = reading(() -> ui().takeScreenshot());
         if (b == null) throw new Server.Failure("not_ready", "no screenshot of display 0");
         return b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b;

@@ -759,6 +759,8 @@ public class MainActivity extends Activity {
         android.view.accessibility.AccessibilityManager am = getSystemService(android.view.accessibility.AccessibilityManager.class);
         am.addAccessibilityStateChangeListener(on -> log("reader " + id + " " + on));
         log("reader " + id + " " + am.isEnabled());
+        String enabled = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        log("listed " + id + " " + (enabled != null && enabled.contains("app.popcan.device/")));
     }
 
     private void row(String id) {

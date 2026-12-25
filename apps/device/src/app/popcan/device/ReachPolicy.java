@@ -4,7 +4,7 @@ import java.util.Collection;
 import java.util.regex.Pattern;
 
 final class ReachPolicy {
-    static final String OFF = "off", DEVICE = "device", APPS = "apps";
+    static final String HIDDEN = "hidden", VISIBLE = "visible", OFF = "off";
     static final int MAX_PACKAGES = 500;
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*");
 
@@ -38,7 +38,7 @@ final class ReachPolicy {
     private ReachPolicy() {}
 
     static boolean mode(String m) {
-        return OFF.equals(m) || DEVICE.equals(m) || APPS.equals(m);
+        return HIDDEN.equals(m) || VISIBLE.equals(m) || OFF.equals(m);
     }
 
     static boolean validPackage(String s) {
@@ -50,12 +50,19 @@ final class ReachPolicy {
         return null;
     }
 
-    static Decision decide(String mode, Collection<String> packages, Collection<String> exclude, Collection<String> foreground) {
-        if (!DEVICE.equals(mode) && !APPS.equals(mode)) return new Decision(false, "off", null);
+    static Decision decide(String mode, Collection<String> exclude, Collection<String> foreground) {
+        if (!VISIBLE.equals(mode)) return new Decision(false, mode, null);
         String bank = excluded(exclude, foreground);
-        if (bank != null) return new Decision(false, "excluded", bank);
-        if (DEVICE.equals(mode)) return new Decision(true, null, null);
-        for (String p : foreground) if (packages.contains(p)) return new Decision(true, null, p);
-        return new Decision(false, "notListed", null);
+        return bank != null ? new Decision(false, "excluded", bank) : new Decision(true, null, null);
+    }
+
+    /** Whether a call needs the screen read, which Off refuses to everybody; agents get no pages of web views either. */
+    static boolean readsScreen(String method, boolean agent, boolean ends) {
+        if (method.equals("ui.global") || ends && (method.equals("ui.watch") || method.equals("ui.subscribe"))) return false;
+        return method.startsWith("ui.") || agent && method.startsWith("web.");
+    }
+
+    static long idleMs(boolean pageRead, boolean excludedInFront) {
+        return pageRead || excludedInFront ? 15_000 : 300_000;
     }
 }

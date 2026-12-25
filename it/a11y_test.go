@@ -66,7 +66,7 @@ func TestUIBridge(t *testing.T) {
 	off := false
 	t.Cleanup(func() {
 		_, _ = dev.UiSubscribe(ctxFor(t, 30*time.Second), proto.UISubscribe{Display: 0, On: &off})
-		_, _ = dev.A11ySet(ctxFor(t, 30*time.Second), proto.A11yConfig{Mode: "off", Packages: &[]string{}, ExcludePackages: &[]string{}})
+		_, _ = dev.A11ySet(ctxFor(t, 30*time.Second), proto.A11yConfig{Mode: proto.ReadingHidden, ExcludePackages: &[]string{}})
 	})
 	if _, err := dev.UiSubscribe(ctx, proto.UISubscribe{Display: 0}); err != nil {
 		t.Fatal(err)
@@ -85,9 +85,9 @@ func TestUIBridge(t *testing.T) {
 
 	changed := dev.Subscribe(16, proto.EventA11yChanged)
 	defer changed.Close()
-	st, err := dev.A11ySet(ctx, proto.A11yConfig{Mode: "device", ExcludePackages: &[]string{}})
-	if err != nil || st.Mode != "device" || !st.Bridge {
-		t.Fatalf("a11y.set device: %+v %v", st, err)
+	st, err := dev.A11ySet(ctx, proto.A11yConfig{Mode: proto.ReadingVisible, ExcludePackages: &[]string{}})
+	if err != nil || st.Mode != proto.ReadingVisible || !st.Bridge {
+		t.Fatalf("a11y.set visible: %+v %v", st, err)
 	}
 	for !st.Service {
 		select {
@@ -114,8 +114,8 @@ func TestUIBridge(t *testing.T) {
 			st, _ = proto.DecodeEvent[proto.A11yMode](e)
 		}
 	}
-	if st, err = dev.A11ySet(ctx, proto.A11yConfig{Mode: "off", ExcludePackages: &[]string{}}); err != nil || st.Bridge {
-		t.Fatalf("a11y.set off: %+v %v", st, err)
+	if st, err = dev.A11ySet(ctx, proto.A11yConfig{Mode: proto.ReadingHidden, ExcludePackages: &[]string{}}); err != nil || st.Bridge {
+		t.Fatalf("a11y.set hidden: %+v %v", st, err)
 	}
 	if g, err := dev.UiGlobal(ctx, proto.UIGlobal{Action: "home"}); err != nil || g.Via != "key" {
 		t.Fatalf("ui.global home: %+v %v", g, err)

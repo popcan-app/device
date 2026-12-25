@@ -380,6 +380,7 @@ func (s *Server) serveControl(nc net.Conn) {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 			Params json.RawMessage `json:"params"`
+			As     string          `json:"as"`
 		}
 		if json.Unmarshal(line, &req) != nil {
 			c.send(map[string]any{"ok": false, "error": map[string]string{"code": proto.CodeBadRequest, "message": "not a JSON object"}})
@@ -398,6 +399,8 @@ func (s *Server) serveControl(nc net.Conn) {
 		var res any
 		if h == nil {
 			err = &proto.Error{Code: proto.CodeUnknownMethod}
+		} else if s.readingOff(req.Method, req.As != "", req.Params) {
+			err = &proto.Error{Code: proto.CodeReadingOff}
 		} else if waitsForReady(req.Method) {
 			if err = s.awaitReady(); err == nil {
 				res, err = h(call)

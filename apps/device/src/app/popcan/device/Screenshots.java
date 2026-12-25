@@ -60,9 +60,9 @@ final class Screenshots {
         getHwBuffer = shb.getMethod("getHardwareBuffer");
     }
 
-    /** The display as the caller may see it: an agent gets black where an app shows something it marks as sensitive. */
+    /** The display as the caller may see it: an agent gets black where an app shows something it marks as sensitive, unless reading is off. */
     static Bitmap shown(int id) throws Exception {
-        if (!Agents.asking()) return capture(id);
+        if (!Agents.asking() || Reach.off()) return capture(id);
         long start = SystemClock.uptimeMillis();
         List<Rect> hidden = Ui.sensitiveAreas(id);
         Bitmap b = capture(id);

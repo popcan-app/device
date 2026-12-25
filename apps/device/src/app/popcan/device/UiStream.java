@@ -113,6 +113,27 @@ final class UiStream {
         return !subs.isEmpty() && paused == null;
     }
 
+    static void off() {
+        List<JSONObject> out = new ArrayList<>();
+        synchronized (UiStream.class) {
+            for (Sub s : subs.values()) {
+                try {
+                    out.add(empty(s, new JSONObject().put("reason", "off")));
+                } catch (Exception ignored) {
+                }
+            }
+            subs.clear();
+            lease.clear();
+            armExpiry();
+        }
+        for (JSONObject o : out) Server.emit("ui.snapshot", o);
+    }
+
+    private static JSONObject empty(Sub s, JSONObject paused) throws Exception {
+        return new JSONObject().put("display", s.display).put("seq", ++s.seq).put("windows", new JSONArray()).put("nodes", new JSONArray())
+                .put("truncated", false).put("paused", paused);
+    }
+
     static AccessibilityNodeInfo lookup(String id) {
         synchronized (UiStream.class) {
             for (Sub s : subs.values()) {
@@ -141,8 +162,7 @@ final class UiStream {
                     continue;
                 }
                 try {
-                    out.add(new JSONObject().put("display", s.display).put("seq", ++s.seq).put("windows", new JSONArray()).put("nodes", new JSONArray())
-                            .put("truncated", false).put("paused", pause(pkg)));
+                    out.add(empty(s, pause(pkg)));
                 } catch (Exception ignored) {
                 }
             }

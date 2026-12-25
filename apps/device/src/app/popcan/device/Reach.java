@@ -24,10 +24,10 @@ final class Reach {
 
     private static Context context;
     private static Handler handler;
-    private static String mode = ReachPolicy.OFF;
-    private static Set<String> packages = new TreeSet<>(), exclude = new TreeSet<>();
+    private static String mode = ReachPolicy.HIDDEN;
+    private static Set<String> exclude = new TreeSet<>();
     private static List<String> foreground = Collections.emptyList();
-    private static ReachPolicy.Decision decision = ReachPolicy.decide(ReachPolicy.OFF, packages, exclude, foreground);
+    private static ReachPolicy.Decision decision = ReachPolicy.decide(ReachPolicy.HIDDEN, exclude, foreground);
     private static String excluded;
     private static boolean watched, polling;
     private static JSONObject last;
@@ -44,9 +44,8 @@ final class Reach {
         handler = new Handler(t.getLooper());
         SharedPreferences sp = prefs();
         synchronized (Reach.class) {
-            mode = sp.getString("mode", ReachPolicy.OFF);
+            mode = sp.getString("reading", ReachPolicy.HIDDEN);
             if (!ReachPolicy.mode(mode)) mode = ReachPolicy.OFF;
-            packages = new TreeSet<>(sp.getStringSet("packages", Collections.emptySet()));
             exclude = new TreeSet<>(sp.getStringSet("exclude", Collections.emptySet()));
         }
         watched = watchForeground();
@@ -66,6 +65,18 @@ final class Reach {
         return decision.bridge ? s : null;
     }
 
+    static synchronized boolean off() {
+        return ReachPolicy.OFF.equals(mode);
+    }
+
+    static Server.Failure offFailure() {
+        return new Server.Failure("reading_off", "the owner turned reading the screen off");
+    }
+
+    static void allow(String method, boolean agent, JSONObject p) throws Server.Failure {
+        if (off() && ReachPolicy.readsScreen(method, agent, !p.optBoolean("on", true))) throw offFailure();
+    }
+
     static synchronized Set<String> unread() {
         return exclude;
     }
@@ -75,7 +86,7 @@ final class Reach {
     }
 
     static synchronized JSONObject state() throws Exception {
-        JSONObject o = new JSONObject().put("mode", mode).put("packages", new JSONArray(packages)).put("excludePackages", new JSONArray(exclude))
+        JSONObject o = new JSONObject().put("mode", mode).put("excludePackages", new JSONArray(exclude))
                 .put("bridge", decision.bridge).put("service", ReachService.instance != null);
         if (decision.reason != null) o.put("reason", decision.reason);
         if (decision.pkg != null) o.put("package", decision.pkg);
@@ -84,17 +95,15 @@ final class Reach {
 
     static JSONObject set(JSONObject p) throws Exception {
         String m;
-        Set<String> pk, ex;
+        Set<String> ex;
         synchronized (Reach.class) {
             m = p.has("mode") ? p.optString("mode", "") : mode;
-            pk = p.has("packages") ? names(p, "packages") : packages;
             ex = p.has("excludePackages") ? names(p, "excludePackages") : exclude;
         }
-        if (!ReachPolicy.mode(m)) throw new Server.Failure("bad_params", "mode: off, device or apps");
-        prefs().edit().putString("mode", m).putStringSet("packages", new HashSet<>(pk)).putStringSet("exclude", new HashSet<>(ex)).commit();
+        if (!ReachPolicy.mode(m)) throw new Server.Failure("bad_params", "mode: hidden, visible or off");
+        prefs().edit().putString("reading", m).putStringSet("exclude", new HashSet<>(ex)).commit();
         synchronized (Reach.class) {
             mode = m;
-            packages = new TreeSet<>(pk);
             exclude = new TreeSet<>(ex);
         }
         update();
@@ -150,13 +159,14 @@ final class Reach {
         String bank, wasBank;
         synchronized (Reach.class) {
             foreground = fg;
-            d = ReachPolicy.decide(mode, packages, exclude, fg);
+            d = ReachPolicy.decide(mode, exclude, fg);
             decision = d;
             bank = ReachPolicy.excluded(exclude, fg);
             wasBank = excluded;
             excluded = bank;
         }
         Ui.enable(component(), d.bridge);
+        if (off()) Ui.off();
         if (bank == null ? wasBank != null : !bank.equals(wasBank)) UiStream.excludedChanged(bank);
         Ui.holdChanged(false);
         announce();
@@ -178,7 +188,7 @@ final class Reach {
     }
 
     private static synchronized boolean needsForeground() {
-        return !exclude.isEmpty() || ReachPolicy.APPS.equals(mode);
+        return !exclude.isEmpty();
     }
 
     private static void schedulePoll() {

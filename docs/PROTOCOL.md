@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -183,13 +183,14 @@ Features and what they bring, beyond the methods named after them:
 | `guardedBinds` | `binds` in `Isolation`: apps can't bind the guarded ports ([App isolation](#app-isolation)) |
 | `permissionPolicy` | `permissions.policy.get`, `permissions.policy.set`, the `permissions.reconciled` event, `origin`, `refused` and the `activity` and `sensors` groups in `AppPermissions`, `default` in `apps.permissions.set`, `exactAlarm`, `hibernation`, `fullScreen` and `allFiles` in `AppAccess` ([Permission policy](#permission-policy)) |
 | `linkSelection` | `links`, `domains`, `selectedDomains` and `takenDomains` in `AppAccess`, `links` in `apps.access.set` ([App settings](#app-settings)) |
-| `a11yMode` | `a11y.state`, `a11y.set`, event `a11y.changed`: Accessibility mode, Popcan's own accessibility service turned on for the device or for listed apps and off while an excluded app is in front ([Accessibility mode](#accessibility-mode)) |
+| `a11yMode` | `a11y.state`, `a11y.set`, event `a11y.changed` ([Reading the screen](#reading-the-screen)) |
 | `uiBridge` | `ui.subscribe`, `ui.global`, the events `ui.snapshot`, `ui.delta`, `ui.announce`, `ui.focus`, `ui.scrolled` and `ui.paneTitle`, `nodeId` and `display` on every `Node`, the node semantics (`actions`, `customActions`, `stateDescription`, `heading`, `collection`, `range`, `expanded`, `checkedState`, …), `nodeId` in `ui.act` and `ui.capture`, the `ui.act` actions after `showOnScreen`, and password values left out of the tree ([UI bridge](#ui-bridge)) |
 | `dexopt` | `packages.dexopt`, `packages.dexopt.state`, `packages.dexopt.cancel`: Android's background compilation of apps on request ([App compilation](#app-compilation)) |
 | `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 | `uiMoving` | `moving` in the answers of `ui.tree`, `ui.find`, `ui.wait` and `ui.scrollTo`: the positions are of something that was scrolling ([UI tree](#ui-tree)) |
 | `agentCalls` | `as:"agent"` in a request, the error `excluded`, and `sensitive` in `Node` ([Calls of agents](#calls-of-agents)) |
 | `uiBrief` | `brief` in `ui.tree` ([UI tree](#ui-tree)) |
+| `readingModes` | `mode` of `a11y.set` is `hidden`, `visible` or `off`, the error `reading_off`, and `excludePackages` holds for the owner's reads too ([Reading the screen](#reading-the-screen)) |
 | `fileExpect` | `expect` in a write on `@popcan.files` ([Shared storage](#shared-storage)) |
 | `calendarAccounts` | `calendar.accounts`, `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
 
@@ -206,7 +207,7 @@ request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call; for `input.*`, nothing on the display took the event, with `obscured` when Android dropped a touch as untrusted), `timeout`, `nothing_pending`, `hal_unavailable`,
 `enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, a call held for
-[readiness](#readiness) for 60 seconds, contacts and calendar when their sync account couldn't be set up, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, the codes only `store.*` gives ([Popcan Store](#store-errors)), and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`), and `excluded` ([Calls of agents](#calls-of-agents)). Messages are for logs only and
+[readiness](#readiness) for 60 seconds, contacts and calendar when their sync account couldn't be set up, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, the codes only `store.*` gives ([Popcan Store](#store-errors)), and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`), `excluded` and `reading_off` ([Reading the screen](#reading-the-screen)). Messages are for logs only and
 may change.
 
 ## Methods
@@ -309,8 +310,8 @@ may change.
 | `ui.views` | | `{text}`: the focused activity's View hierarchy (`dumpsys activity top`) |
 | `ui.subscribe` | `{display, on?=true, renew?=false, throttleMs?=200}` | `{displays, throttleMs?, leaseMs?, paused?}`: `ui.snapshot` of that display, then `ui.delta` and the other bridge events while on; `throttleMs` is kept between 100 and 300. Global, not per connection; subscribing again sends a fresh snapshot, `renew:true` only extends the lease. A subscription not renewed within `leaseMs` (30000) is dropped. Feature `uiBridge` ([UI bridge](#ui-bridge)) |
 | `ui.global` | `{action, display?=0}` | `{via:"accessibility"\|"key"}`: `action` is `back`, `home`, `recents`, `notifications`, `quickSettings`, `powerDialog` or `lockScreen`. Feature `uiBridge` ([UI bridge](#ui-bridge)) |
-| `a11y.state` | | `A11yState` ([Accessibility mode](#accessibility-mode)) |
-| `a11y.set` | `{mode?, packages?, excludePackages?}` | `A11yState`: omitted keys keep their value; kept across restarts. Feature `a11yMode` |
+| `a11y.state` | | `A11yState` ([Reading the screen](#reading-the-screen)) |
+| `a11y.set` | `{mode?, excludePackages?}` | `A11yState`: omitted keys keep their value; kept across restarts. Feature `a11yMode` |
 | `input.tap` | `{display?=0, x, y, ms?=50, wait?=true}` | |
 | `input.swipe` | `{display?=0, x1, y1, x2, y2, ms?=300, wait?=true}` | |
 | `input.touch` | `{display?=0, events:[{type:"down"\|"move"\|"up"\|"cancel", pointers:[{id, x, y}], pointer?, delayMs?}], wait?=true}` | any gesture, up to 10 pointers |
@@ -1352,14 +1353,16 @@ Root, system, shell and the sidecars are not app uids and reach everything. The 
 The system app reads screens through Android's accessibility tree, the
 one UiAutomator, Appium and Maestro read, connected the way `uiautomator`
 connects (a `UiAutomation` client, not an accessibility service in the
-enabled list). It connects on the first `ui.*` call and disconnects after
-15 seconds without one, unless `ui.watch` or `ui.subscribe` holds it. Both are
-leases of 30 s, so a client that forgot about them or is gone doesn't keep the
-reader connected; the next call connects it again;
-when an app in `excludePackages` comes to the front it lets go at once
-unless `ui.watch` is on.
-While [Accessibility mode](#accessibility-mode) has Popcan's accessibility
-service on, every `ui.*` call reads through that service instead. Chromium and WebView
+enabled list). It connects on the first `ui.*` call and disconnects five
+minutes after the last one, or 15 seconds after it when a web page was read
+or an app in `excludePackages` is in front of another display. `ui.watch` and
+`ui.subscribe` hold it. Both are leases of 30 s, so a client that forgot about
+them or is gone doesn't keep the reader connected; it is let go when the last
+one ends, and the next call connects it again. When an app in
+`excludePackages` comes to the front it lets go at once, whatever holds it, and
+comes back for the leases when the app leaves.
+While [reading](#reading-the-screen) is `visible` and Popcan's accessibility
+service is on, every `ui.*` call reads through that service instead. Chromium and WebView
 build the page's tree only while an accessibility service is enabled, so
 when a call meets an empty web view the app also enables its own empty
 service (`app.popcan.device/.WebAccessibility`) and waits for the page;
@@ -1589,33 +1592,48 @@ through the reader on display 0 (`unsupported` on other displays).
 
 Everything in these events comes from apps and is untrusted text.
 
-## Accessibility mode
+## Reading the screen
 
-`A11yState` (feature `a11yMode`):
+`A11yState` (feature `a11yMode`; the modes are feature `readingModes`):
 
 ```json
-{"mode":"apps","packages":["org.example.chat"],"excludePackages":["com.bank.app"],"bridge":false,"service":false,
+{"mode":"visible","excludePackages":["com.bank.app"],"bridge":false,"service":false,
  "reason":"excluded","package":"com.bank.app"}
 ```
 
-By default (`mode:"off"`) the device reads screens only as
-[UI tree](#ui-tree) says, invisible to apps while idle. In Accessibility
-mode it also turns on its own accessibility service,
-`app.popcan.device/.ReachService`, marked as an accessibility tool: it sees
-views apps keep from other readers (sensitive views) and runs global
-actions, and apps see accessibility on, as they would with any screen
-reader. `mode` is `off`, `device` (the service is on whatever is in front)
-or `apps` (on only while an app in `packages` is in front of a display).
-While an app in `excludePackages` is in front of any display the service
-is off whatever the mode, and [UI bridge](#ui-bridge) subscriptions pause;
-nothing is hidden from or faked to that app, it simply sees no
-accessibility service while it is in front. Lists hold at most 500 package
-names.
+| `mode` | Who reads | What an app can notice |
+|---|---|---|
+| `hidden` (default) | the reader of [UI tree](#ui-tree), connected while something uses it | that accessibility is on, while the reader is connected. Popcan is not in the list of enabled services, except while a web page is read: then `app.popcan.device/.WebAccessibility` is in it |
+| `visible` | Popcan's own accessibility service `app.popcan.device/.ReachService`, marked as an accessibility tool | the same all the time, and the service in the list, as with any screen reader |
+| `off` | nobody | nothing: accessibility is off unless another service is on |
+
+Android builds the readable screen only while apps are told that accessibility
+is on. The device never tells an app anything else, so `hidden` means "not
+listed" and not "undetectable".
+
+With `off` every `ui.*` call is `reading_off` for the owner too, except
+`ui.global` and ending a `ui.watch` or `ui.subscribe`; subscriptions end with a
+`ui.snapshot` that has `paused:{reason:"off"}`. Text and sign-ins that need
+the reader to find a field (`ime.commit` on a display without the editor,
+`autofill.fill`) are `reading_off`, and so is `web.*` for an agent. Pictures
+work. What an app marks as sensitive can then not be found, so **an agent's
+pictures show it**; apps in `excludePackages` stay refused, on every display
+as soon as one may show something. Android's own autofill, the editor's text
+that a keyboard gets and page tools called by the owner (`web.*`) don't use
+accessibility and go on.
+
+While an app in `excludePackages` is in front of any display the service is
+off and the reader lets go, whatever the mode, and [UI bridge](#ui-bridge)
+subscriptions pause. The app sees accessibility off because it is off. Nobody
+reads it, the owner's calls included: `ui.*` calls that read are `excluded`
+while it has a visible task or window on the display they name (any, without
+one). The owner's pictures and touches work. A call that reads another display
+connects the reader for that time, which the app can notice. The list holds at
+most 500 package names.
 
 `bridge` says whether the service should be on now and `service` whether
-Android has it connected; `reason` says why the bridge is off (`off`,
-`excluded` with that `package` in front, `notListed`), and `package` names
-the listed app that turned it on in mode `apps`. The device watches which
+Android has it connected; `reason` says why the bridge is off (`hidden`,
+`off`, or `excluded` with that `package` in front). The device watches which
 apps are in front of each display and sends `a11y.changed` when anything
 in the state changes. Other accessibility services are never turned on by
 the device ([Permission policy](#permission-policy)).
@@ -1625,8 +1643,8 @@ the device ([Permission policy](#permission-policy)).
 A request with `"as":"agent"` beside `method` (feature `agentCalls`) is one
 the server makes for an agent or a skill; without `as` it is the owner's or
 the server's own, and any other value is `bad_request`. For an agent the
-device itself keeps to the list `excludePackages` of `a11y.set`, whatever the
-[Accessibility mode](#accessibility-mode) is:
+device itself keeps to the list `excludePackages` of `a11y.set`, whatever its
+`mode` is:
 
 - `ui.*`, `input.*` and `display.screenshot` are `excluded` while an app of
   the list has a visible task or window on the display they name; without a
@@ -1641,7 +1659,7 @@ device itself keeps to the list `excludePackages` of `a11y.set`, whatever the
 - `a11y.set`, `ui.subscribe`, `ui.views` and `ime.text` are `rejected`.
 
 What an app marks as sensitive for accessibility is withheld from agents
-always, with everything inside it: such a `Node` has `sensitive:true`, its
+in every `mode` that reads, with everything inside it: such a `Node` has `sensitive:true`, its
 place, role, class, `id` and state, and no text, name, description, hint or
 semantics; selectors by `name`, `text`, `desc` and `checked` don't find it,
 and `copy` and `cut` on it are `rejected`. It is black in

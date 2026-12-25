@@ -62,14 +62,14 @@ func TestA11y(t *testing.T) {
 	if _, err := c.UiGlobal(ctx, proto.UIGlobal{Action: "fly"}); !proto.IsCode(err, proto.CodeBadParams) {
 		t.Fatalf("err = %v", err)
 	}
-	if st, err := c.A11yState(ctx); err != nil || st.Mode != "off" || st.Bridge || st.Reason != "off" {
+	if st, err := c.A11yState(ctx); err != nil || st.Mode != proto.ReadingHidden || st.Bridge || st.Reason != proto.ReadingHidden {
 		t.Fatalf("%+v %v", st, err)
 	}
 	changed := c.Subscribe(1, proto.EventA11yChanged)
-	if st, err := c.A11ySet(ctx, proto.A11yConfig{Mode: "device"}); err != nil || !st.Bridge || !st.Service {
+	if st, err := c.A11ySet(ctx, proto.A11yConfig{Mode: proto.ReadingVisible}); err != nil || !st.Bridge || !st.Service {
 		t.Fatalf("%+v %v", st, err)
 	}
-	if st, err := proto.DecodeEvent[proto.A11yMode](<-changed.C); err != nil || st.Mode != "device" {
+	if st, err := proto.DecodeEvent[proto.A11yMode](<-changed.C); err != nil || st.Mode != proto.ReadingVisible {
 		t.Fatalf("%+v %v", st, err)
 	}
 	if g, err := c.UiGlobal(ctx, proto.UIGlobal{Action: "home"}); err != nil || g.Via != "accessibility" {
@@ -78,11 +78,29 @@ func TestA11y(t *testing.T) {
 	if st, err := c.A11ySet(ctx, proto.A11yConfig{ExcludePackages: &[]string{"app.example"}}); err != nil || st.Bridge || st.Reason != "excluded" || st.Package != "app.example" {
 		t.Fatalf("%+v %v", st, err)
 	}
-	if st, err := c.A11ySet(ctx, proto.A11yConfig{Mode: "apps", Packages: &[]string{"app.example"}, ExcludePackages: &[]string{}}); err != nil || !st.Bridge {
+	if st, err := c.A11ySet(ctx, proto.A11yConfig{ExcludePackages: &[]string{}}); err != nil || !st.Bridge {
 		t.Fatalf("%+v %v", st, err)
 	}
 	if _, err := c.A11ySet(ctx, proto.A11yConfig{Mode: "on"}); !proto.IsCode(err, proto.CodeBadParams) {
 		t.Fatalf("err = %v", err)
+	}
+	if st, err := c.A11ySet(ctx, proto.A11yConfig{Mode: proto.ReadingOff}); err != nil || st.Bridge || st.Reason != proto.ReadingOff {
+		t.Fatalf("%+v %v", st, err)
+	}
+	for name, call := range map[string]func(context.Context) error{
+		"ui.tree":      func(ctx context.Context) error { _, err := c.UiTree(ctx, proto.UITree{}); return err },
+		"ui.subscribe": func(ctx context.Context) error { _, err := c.UiSubscribe(ctx, proto.UISubscribe{}); return err },
+		"web.pages": func(ctx context.Context) error {
+			_, err := c.WebPages(proto.AsAgent(ctx), proto.WebPagesRequest{})
+			return err
+		},
+	} {
+		if err := call(ctx); !proto.IsCode(err, proto.CodeReadingOff) {
+			t.Errorf("%s with reading off: %v", name, err)
+		}
+	}
+	if _, err := c.DisplayScreenshot(proto.AsAgent(ctx), proto.Screenshot{ID: 0}); err != nil {
+		t.Errorf("a picture with reading off: %v", err)
 	}
 	off := false
 	if sub, err := c.UiSubscribe(ctx, proto.UISubscribe{Display: 0, On: &off}); err != nil || len(sub.Displays) != 0 {

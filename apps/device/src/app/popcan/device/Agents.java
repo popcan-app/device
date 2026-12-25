@@ -15,7 +15,7 @@ import org.json.JSONObject;
 
 /** Calls the server makes for an agent or a skill: refused for the apps the owner keeps from them, and without sensitive content. */
 final class Agents {
-    private static final ThreadLocal<Boolean> asking = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> asking = new ThreadLocal<>(), reading = new ThreadLocal<>();
 
     private Agents() {}
 
@@ -39,6 +39,25 @@ final class Agents {
         } finally {
             asking.remove();
         }
+    }
+
+    /** The owner's own calls: only what reads an app is held to the list. */
+    static JSONObject owner(String method, JSONObject p, Server.Handler h) throws Exception {
+        if (!AgentPolicy.readsForOwner(method) || Reach.unread().isEmpty()) return h.handle(p);
+        reading.set(true);
+        try {
+            int display = AgentPolicy.display(method, integer(p, "display"), integer(p, "id"));
+            screen(display);
+            JSONObject r = h.handle(p);
+            if (AgentPolicy.reads(method)) screen(display);
+            return r;
+        } finally {
+            reading.remove();
+        }
+    }
+
+    private static boolean guarded() {
+        return asking() || Boolean.TRUE.equals(reading.get());
     }
 
     private static Integer integer(JSONObject p, String key) {
@@ -115,28 +134,38 @@ final class Agents {
     }
 
     private static void apps(Collection<String> packages) throws Server.Failure {
-        String pkg = asking() ? AgentPolicy.refused(Reach.unread(), packages) : null;
+        String pkg = guarded() ? AgentPolicy.refused(Reach.unread(), packages) : null;
         if (pkg != null) throw refusal(pkg);
     }
 
     private static Server.Failure refusal(String pkg) {
-        return new Server.Failure("excluded", "the owner keeps " + pkg + " from agents");
+        return new Server.Failure("excluded", "the owner keeps " + pkg + " from being read");
     }
 
-    /** Refuses while an app the owner keeps from agents shows on a display (any, when negative). */
+    /** Refuses while an app the owner keeps from being read shows on a display (any, when negative). */
     static void screen(int display) throws Exception {
-        if (!asking() || Reach.unread().isEmpty()) return;
+        if (!guarded() || Reach.unread().isEmpty()) return;
         for (ActivityManager.RunningTaskInfo t : App.instance.getSystemService(ActivityManager.class).getRunningTasks(100)) {
             if (!t.isVisible() || display >= 0 && Browser.display(t) != display) continue;
             List<String> shown = new ArrayList<>();
             for (ComponentName c : new ComponentName[] {t.topActivity, t.baseActivity}) if (c != null) shown.add(c.getPackageName());
             apps(shown);
         }
-        Ui.checkWindows(display);
+        if (Reach.off()) processes();
+        else Ui.checkWindows(display);
+    }
+
+    /** Without the reader nobody can tell on which display an app's window is, so an app that may show one counts. */
+    private static void processes() throws Server.Failure {
+        List<ActivityManager.RunningAppProcessInfo> all = App.instance.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (all == null) throw new Server.Failure("not_ready", "which apps show something is not known");
+        for (ActivityManager.RunningAppProcessInfo i : all) {
+            if (i.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE && i.pkgList != null) apps(Arrays.asList(i.pkgList));
+        }
     }
 
     static void element(AccessibilityNodeInfo n) throws Server.Failure {
-        if (asking() && n.getPackageName() != null) app(n.getPackageName().toString());
+        if (guarded() && n.getPackageName() != null) app(n.getPackageName().toString());
     }
 
     interface Job {

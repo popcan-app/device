@@ -73,6 +73,7 @@ const (
 	CodeNotSupported      = "not_supported"
 	CodeNotOwned          = "not_owned"
 	CodeExcluded          = "excluded"
+	CodeReadingOff        = "reading_off"
 )
 
 type Error struct {

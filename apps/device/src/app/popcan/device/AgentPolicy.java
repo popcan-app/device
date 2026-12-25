@@ -31,6 +31,11 @@ final class AgentPolicy {
         return method.equals("display.screenshot") || method.startsWith("ui.") && !ACTS.contains(method);
     }
 
+    /** Whether the owner's own call reads an app too, which "do not read this app" refuses as well; pictures stay. */
+    static boolean readsForOwner(String method) {
+        return method.startsWith("ui.") && !Set.of("ui.watch", "ui.subscribe", "ui.global").contains(method);
+    }
+
     static String refused(Collection<String> unread, Collection<String> packages) {
         for (String p : packages) if (unread.contains(p)) return p;
         return null;

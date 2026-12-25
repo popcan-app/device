@@ -80,6 +80,7 @@ const (
 	FeatureUIMoving           = "uiMoving"
 	FeatureAgentCalls         = "agentCalls"
 	FeatureUIBrief            = "uiBrief"
+	FeatureReadingModes       = "readingModes"
 	FeatureFileExpect         = "fileExpect"
 	FeatureCalendarAccounts   = "calendarAccounts"
 )
@@ -111,7 +112,7 @@ var Features = []string{
 	FeatureDexopt,
 	FeatureUIMoving,
 	FeatureAgentCalls,
-	FeatureUIBrief, FeatureFileExpect,
+	FeatureUIBrief, FeatureFileExpect, FeatureReadingModes,
 	FeatureCalendarAccounts,
 }
 

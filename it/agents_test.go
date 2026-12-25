@@ -138,9 +138,8 @@ func TestAnAppIsKeptFromAgents(t *testing.T) {
 	if _, err := dev.DisplayScreenshot(agent, proto.Screenshot{ID: d.ID}); err != nil {
 		t.Errorf("a picture of another display: %v", err)
 	}
-	if r, err := dev.UiFind(owner, proto.UIFind{Selector: item}); err != nil || len(r.Matches) != 1 {
-		t.Errorf("the owner: %d matches, %v", len(r.Matches), err)
-	}
+	_, err = dev.UiFind(owner, proto.UIFind{Selector: item})
+	excluded(t, "ui.find of the owner", err)
 	if _, err := dev.DisplayScreenshot(owner, proto.Screenshot{ID: 0}); err != nil {
 		t.Errorf("the owner's picture: %v", err)
 	}
