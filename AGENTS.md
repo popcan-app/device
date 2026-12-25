@@ -26,6 +26,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/rro`, `build/sysconfig`, `build/permissions`: static overlays, package allowlists, privileged permissions (`build/permissions/check.py` fails the build when an allowlist and a manifest differ)
 - `build/memory`: lmkd's settings (`lmkd.prop`, appended by `lmkd.sh`) and `services.sh`, which removes the triggers of the tracing and profiling daemons; `test.sh` runs in `make check`
 - `build/prune/prune.sh`: the system apps removed before `FROM scratch`
+- `build/layers/split.sh`: divides the finished root file system into the image's layers, stable ones first (DECISIONS 127); `test.sh` runs in `make check` on Linux
 - `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards
 - `build/play`: microG and Popcan Store downloads with theirs (checksum, package, signer, ABI)
 - `vendor/`: init scripts and shell services copied into `/vendor`
@@ -36,7 +37,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 ## Commands
 
 - `make check`: the gate (Go tests and vet for linux, shell syntax, `formula check`)
-- `make root-tests`: the tests of `cmd/popcan-net` and `cmd/popcan-init` that need root and a real kernel, each in a fresh privileged container on a Linux Docker host; a CI job of its own
+- `make root-tests`: the tests of `cmd/popcan-net` that need root and a real kernel, each in a fresh privileged container on a Linux Docker host; a CI job of its own
 - `make vuln`: `go mod verify` and govulncheck over the linux build, a CI job of its own
 - `make image`: one platform, `PLATFORM=linux/arm64` by default; run it in the Lima VM, not on the Mac
 - `make licenses`, `make source`: build only the licence stages (and check them) or the GPL source target into `bin/`

@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","systemPackages","signatures","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -159,8 +159,8 @@ Features and what they bring, beyond the methods named after them:
 | `animations` | `device.animations`, `animations` in `DeviceState` |
 | `mitmWindows` | `net.mitm.window`, `decrypt` and `mitmUntil` in `net.apps.set`, the decryption fields of `NetState` and `net.owner` ([Decryption windows](#decryption-windows)) |
 | `caCerts` | `ca.*` ([Runtime CAs](#runtime-cas)) |
-| `web` | `web.*`, events `web.evaluated` and `web.evalPolicy` ([Web content](#web-content)) |
-| `autofill` | `autofill.*` and the events `autofill.query`, `autofill.get`, `autofill.save` and `autofill.cancel`: the device is the autofill provider, the portal keeps the credentials; listed only once the system `AutofillService` is active ([Autofill](#autofill)) |
+| `web` | `web.*` ([Web content](#web-content)) |
+| `autofill` | `autofill.*` and the events `autofill.query`, `autofill.get` and `autofill.cancel`: the device is the autofill provider, the portal keeps the credentials; listed only once the system `AutofillService` is active ([Autofill](#autofill)) |
 | `peerUid` | `uid` in `hello`, to pin the server of every socket ([Transport](#transport)) |
 | `isolationSubnets` | `subnets` in `net.isolation.set`, `extraSubnets` in `Isolation`, `169.254.0.0/16` guarded ([App isolation](#app-isolation)) |
 | `browserClosed` | event `browser.closed` ([Browser per display](#browser-per-display)) |
@@ -260,7 +260,7 @@ may change.
 | `compose.list` | | `{requests:[ComposeRequest]}`: requests not answered yet, kept 10 minutes |
 | `compose.attachment` | `{requestId, index}` | `{requestId, index, size, data}`: an attachment's bytes, base64 |
 | `compose.respond` | `{requestId, result?="sent"\|"cancelled"}` | `{answered}`: returns the result to an app waiting for one and forgets the request |
-| `display.create` | `{width?=1080, height?=2400, dpi?=420, name?, decorations?=false}` | `Display`: a new virtual display; at most 8 |
+| `display.create` | `{width?=1080, height?=2400, dpi?=420, name?, decorations?=false}` | `Display`: a new virtual display; at most 16 |
 | `display.list` | | `{displays:[Display]}`: every display, Popcan's and Android's (0 is the main screen), except the mirrors of screen streams |
 | `display.remove` | `{id}` | removes a Popcan display; its Chromium window is closed and its activities are destroyed |
 | `display.launch` | `{display, package, activity?, newTask?=false, url?}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere. For `org.chromium.chrome` it opens the display's Chromium window (see `browser.open`) at `url` |
@@ -318,21 +318,15 @@ may change.
 | `net.reset` | | `NetState`: no routes, no MITM, everything direct |
 | `net.owner` | `{proto:"tcp"\|"udp", src, srcPort, dst, dstPort}` | `{uid, packages, sharedUserId?, route, mitm}`: the app owning that socket |
 | `net.uids` | | `{uids:[{uid, packages, sharedUserId?}]}`: every app uid |
-| `packages.install` | `{upload \| uploads:[id], splits?="device"\|"all", replace?=true, grant?=true, downgrade?=false, target?="user"}` | `{id, queued}`: queues the install and returns; the outcome comes as `packages.installed` or `packages.failed` with this `id` (the first upload's) |
+| `packages.install` | `{upload \| uploads:[id], splits?="device"\|"all", replace?=true, grant?=true, downgrade?=false}` | `{id, queued}`: queues the install and returns; the outcome comes as `packages.installed` or `packages.failed` with this `id` (the first upload's) |
 | `packages.info` | `{upload \| uploads:[id], splits?}` | `PackageInfo`: what `install` would do, without installing |
 | `packages.list` | `{thirdParty?=true, allUsers?=false}` | `{packages:[{package, versionName?, versionCode, splits, installer?, system, enabled, firstInstall, lastUpdate, signers, signerLineage?, users?, disabledUsers?}]}`, sorted by package, disabled apps included: the main user's apps, or with `allUsers` those of every clone profile too, each with the `users` that have it and, with `appUsers`, the `disabledUsers` among them; `enabled` is the main user's |
 | `packages.uninstall` | `{package, keepData?=false, user?=0}` | `{package, keptData, user?}` |
 | `packages.uploads` | | `{uploads:[{id, name?, size, complete, busy, expiresAt?}]}` |
 | `packages.discard` | `{upload}` | `{upload}`: deletes a finished upload now |
-| `packages.system.list` | | `{packages:[SystemPackage], rebootRequired, disabled?}` |
-| `packages.system.remove` | `{package}` | `{package, state:"dropped"\|"pending-remove", rebootRequired}` |
 | `packages.dexopt` | | `{started:true, running, startedAt}`: starts Android's background compilation of apps and answers at once; while it runs a second call joins it ([App compilation](#app-compilation)) |
 | `packages.dexopt.state` | | `DexoptState`: `{running, startedAt?, endedAt?, result?:"done"\|"cancelled"\|"failed"}` |
 | `packages.dexopt.cancel` | | `DexoptState`: stops the compilation; `running:true` when it did not stop within 5 s |
-| `signatures.state` | | `SignatureState` |
-| `signatures.set` | `{enabled, packages?:[package]}` | `SignatureState`: turns the signature override on (granting it to `packages`) or off (revoking every grant) |
-| `signatures.grant` | `{package}` | `SignatureState` |
-| `signatures.revoke` | `{package}` | `SignatureState` |
 | `services.state` | | `ServicesState` |
 | `services.configure` | `{microg?:bool, store?:bool}` | `ServicesState`: turns microG and Popcan Store on or off; at least one of the two, an omitted one keeps its state |
 | `store.auth.status` | | `StoreAuth` |
@@ -422,7 +416,6 @@ as the current input method; otherwise they fail with `no_editor`.
 | `passkey.cancel` | `{requestId}`: the app gave up or 120 s passed |
 | `autofill.query` | `{requestId, package, signers, user?, webDomain?, fields:[{hint?, type?, value?}]}`: an app's fillable fields; answer with `autofill.respond` |
 | `autofill.get` | `{requestId, entryId}`: the user picked an offered entry; answer with `autofill.respond` |
-| `autofill.save` | `{requestId, package, signers, webDomain?, username, password}`: the user agreed to save what an app submitted |
 | `autofill.cancel` | `{requestId}`: the app gave up or 120 s passed |
 | `compose.request` | `ComposeRequest`: an app asked to write an email, send an SMS or dial a number |
 | `compose.cancel` | `{requestId}`: the app waiting for a result went away, or 5 minutes passed |
@@ -452,15 +445,12 @@ as the current input method; otherwise they fail with `no_editor`.
 | `browser.closed` | `{display, taskId, reason:"closed"\|"gone"}`: a display's routed Chromium window went away, closed by `browser.close` or `display.remove` (`closed`) or by anything else (`gone`), such as Chromium restarting itself after `device.locale`; checked once a second |
 | `clipboard.changed` | `Clip`: the primary clip changed, from an app or from `clipboard.set` |
 | `packages.progress` | `{id, stage:"inspecting"\|"writing"\|"committing"\|"obb", bytes?, total?}`: at most two a second while writing |
-| `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}`; for `target:"system"` also `{target, systemId, rebootRequired}` |
-| `signatures.changed` | `SignatureState`, after any change, including a chosen package installed again and re-granted |
+| `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}` |
 | `services.changed` | `ServicesState`, after `services.configure` changed it, also when the call failed halfway |
 | `packages.failed` | `{id, package?, code, message, installed?}`: `installed` is true when only the OBB files failed |
 | `store.progress` | `{id, package, stage, bytes?, total?}`: at most about two a second and one per new stage ([Popcan Store](#installing)) |
 | `store.installed` | `{id, package, versionCode, versionName?, previous?, users, splits?, obb?, ms}` |
 | `store.failed` | `{id, package, versionCode, code, message, installed?, users?}`: `installed` is true when Android has the app and only a later step failed |
-| `web.evaluated` | `{page, caller, length, sha256, at, url?, origin?, ok, exception?, error?}`: one per `web.eval` call, see [Web content](#web-content) |
-| `web.evalPolicy` | `EvalState`: `web.eval` turned on or off |
 | `contacts.changed`, `calendar.changed` | `{dirty}`: something on the device changed Popcan contacts or events; `pull` them |
 | `device.ready` | `{}`: the device finished booting; calls held for it are answered now ([Readiness](#readiness)) |
 | `permissions.reconciled` | `{package, user?, granted:[permission], special:[name], applied:[{group, level}], skipped:[{permission, reason}]}` (`applied` also lists access choices, `group` naming the access and `level` its value): the permission policy changed something for an app or failed to ([Permission policy](#permission-policy)) |
@@ -710,7 +700,7 @@ in `hello` only when Popcan is the device's selected autofill service.
    display's top app. It returns `{filled}`.
 5. `autofill.cancel {requestId}` ends a request the app gave up, that the
    framework cancelled, or that went unanswered. Saving new or changed
-   credentials (`autofill.save`) is not implemented yet; the service
+   credentials is not implemented; the service
    acknowledges Android's save request and stores nothing.
 
 ## Notifications
@@ -1157,9 +1147,6 @@ lists lose their tail, and `truncated` says so.
 | `web.cookies.clear` | as `web.cookies` | `{origin, deleted}` |
 | `web.storage` | `{page}` or `{site, browser?}`, `valueMax?=4096` | `{origin, localStorage:[{key, value, truncated?}], sessionStorage?, indexedDB:[{name, version, stores}], cacheStorage:[name], usage?:{bytes, quota, byType}, truncated}`; `sessionStorage` only for a page; IndexedDB without records |
 | `web.storage.clear` | as `web.storage`, `types?` | `{origin, cleared}`: `types` from `local_storage`, `session_storage` (page only), `indexeddb`, `cache_storage`, `service_workers`, `file_systems`, `websql`, `cookies`, `shader_cache` or `all`; by default all but `cookies` and `shader_cache` |
-| `web.eval` | `{page, expression, caller, maxBytes?=65536}` | `{page, url, type, subtype?, value?, description?, exception?:{text, line, column}, truncated?, valueBytes?}`: only while evaluation is on |
-| `web.eval.enable` | `{enabled, reason?, caller?}` | `EvalState`; `reason` (1–500 characters) is required to turn it on |
-| `web.eval.state` | | `EvalState` |
 
 - `Page`: `{page, kind:"chromium"|"webview", browser, title, url, package?, pid?, display?, displays?, windowId?, attached?, visible?}`.
   `title` and `url` come from the page and are untrusted.
@@ -1202,25 +1189,16 @@ only WebViews whose app called `setWebContentsDebuggingEnabled(true)` or
 is debuggable are listed; with `POPCAN_BUILD_TYPE=userdebug` WebView
 enables debugging for every app (`"all"`).
 
-`web.eval` is off by default and stays a last resort: turning it on
-needs a reason, kept with the switch in the system app's device-protected
-storage, and each call needs a `caller`. Every call made while it is on, successful or not,
-emits `web.evaluated {page, caller, length, sha256, at, url?, origin?, ok, exception?, error?}`
-(the expression's length and hash, never its text), and each switch
-emits `web.evalPolicy` (`EvalState`). The expression is at most 64 KiB of
-UTF-8. popcan-web runs an expression only for the system app, so the
-switch and the audit can't be skipped by a client of `@popcan.web`.
-
 Pages come only from sockets their browser serves: a socket named like
 Chromium's or a WebView's but bound by another app is left out and listed
 in `unreachable`, so an app can neither pose as a browser nor receive
-navigations, expressions or clears meant for one.
+navigations or clears meant for one.
 
 Errors: `helper_unavailable` (popcan-web isn't running), `not_found`
 (no such page or browser), `unreachable` (the browser's socket refused or
 went away), `devtools` (the browser answered with an error), `timeout`,
 `too_large` (a page over 400 000 nodes, or a reply over 16 MiB),
-`disabled` (`web.eval` while it is off), `bad_params`.
+`bad_params`.
 
 ## Network routes
 
@@ -1667,7 +1645,7 @@ An installed app's APKs come out of the same socket (feature `packageExport`), s
 
 The files are the APKs Android installed, byte for byte: `base.apk` and one `split_<split>.apk` per installed split (`split_<index>.apk` if the split name has characters outside `[A-Za-z0-9._-]`), never re-signed. To install them again, upload each file as its own upload and call `packages.install {uploads:[…]}` ([several uploads](#formats)); the usual checks apply, so an installed copy accepts them only with the same signer. OBB files and the app's data are not part of an export ([App data](#app-data) copies the data). `packages.export` on `@popcan.device` returns the same `PackageExport` without the bytes.
 
-`signers` (feature `packageSigners`, also in `packages.list` items and `PackageInfo`) holds the SHA-256 of each current signing certificate (its DER encoding, what `apksigner verify --print-certs` prints), lowercase hex, the same for an uploaded APK and for the installed package; a [signature override](#signature-override) doesn't change it; `signerLineage` lists the certificates of a rotated key (APK Signature Scheme v3), oldest first and the current one last, and is absent when the key never rotated.
+`signers` (feature `packageSigners`, also in `packages.list` items and `PackageInfo`) holds the SHA-256 of each current signing certificate (its DER encoding, what `apksigner verify --print-certs` prints), lowercase hex, the same for an uploaded APK and for the installed package; the certificate microG shows other apps ([Bundled services](#bundled-services)) doesn't change it; `signerLineage` lists the certificates of a rotated key (APK Signature Scheme v3), oldest first and the current one last, and is absent when the key never rotated.
 
 A store may name either. Google Play's `certSha256` of an app whose key rotated can be the old certificate or the new one, so compare it with `signers` and `signerLineage` together: a listed app matches when one of Play's digests is in either list, and is another build only when none is.
 
@@ -1703,11 +1681,10 @@ Before the PackageInstaller session the device checks, and fails with the code i
 
 The session is a full install with install reason `user`, package source `other` (so Android's restricted settings for sideloaded apps don't apply) and no user action; `testOnly` APKs are allowed, and with `grant` the permissions the [permission policy](#permission-policy) would grant are granted in the session itself (`setPermissionState`), restricted ones (SMS, call log, background location) allowlisted; the policy's other steps run right after the commit, before `packages.installed`. Only permissions whose protection is `dangerous` without the `development` or `appop` flag count, so development and signature permissions an app asks for (`WRITE_SECURE_SETTINGS`, `READ_LOGS`, `DUMP`, `SYSTEM_ALERT_WINDOW`, `FAKE_PACKAGE_SIGNATURE`…) are never granted by an install. The system app does not ask to become the update owner, so `adb install` and other installers can still update the app. `downgrade` asks Android to accept a lower `versionCode`, which it does on this image because the build is debuggable. One install runs at a time; up to 8 wait, more are refused with `busy`.
 
-`packages.failed` codes, from the device's own checks or from the PackageInstaller status (refined by the legacy `INSTALL_FAILED_*` code; `blocked` also means an APK signed with the platform's own key, or with a `sharedUserId` of `android.uid.*`): `invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported` (system packages only), `aborted`, `timeout`, `failed` (any other failure), `internal`. `message` is for logs.
+`packages.failed` codes, from the device's own checks or from the PackageInstaller status (refined by the legacy `INSTALL_FAILED_*` code; `blocked` also means an APK signed with the platform's own key, or with a `sharedUserId` of `android.uid.*`): `invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `aborted`, `timeout`, `failed` (any other failure), `internal`. `message` is for logs.
 
 OBB files are written after the install to `/sdcard/Android/obb/<package>/`, which vold then gives to the app's uid (group `ext_obb_rw`), as when the app writes them itself. If that fails the app stays installed and `packages.failed` carries `installed:true` and code `storage`.
 
-`target:"system"` stages a [system package](#system-packages) instead of installing.
 
 `PackageInfo` from `packages.info`:
 
@@ -1736,48 +1713,19 @@ The job can take minutes and most of the processor. Apps keep running meanwhile,
 
 `packages.dexopt.cancel` always asks Android to stop, also when no job is known: if popcan-web itself restarted during a job, Android compiles on while `state` answers `running:false` with no `result`. A server that sees that, or that lost the answer to `packages.dexopt`, sends a cancel to be sure. A job that has not ended after 2 hours is stopped and ends as `failed`.
 
-### System packages
-
-> **The portal must warn before it stages a system package.** Running an app as a privileged system app is a grey area: it can break or bypass what the app's publisher and other services expect, may violate their terms of service, and the user does it on their own responsibility; Popcan takes none. Show this, and have the user confirm it, before every `packages.install` with `target:"system"`.
-
-A user can supply any app to run as a privileged system app, as if the image had it in `/system/priv-app`: it gets `FLAG_SYSTEM` and `PRIVATE_FLAG_PRIVILEGED`, the privileged permissions it requests (this image doesn't enforce the privapp allowlist, `ro.control_privapp_permissions=disable`) and the system linker namespace. The image's own Google-facing apps are not such packages: see [Bundled services](#bundled-services); a copy of one of them staged on an older image is deleted at the first boot of an image that carries it. Nothing is modified or re-signed.
-
-`packages.install` with `target:"system"` takes the same uploads, formats, split choice and checks as a normal install, and fails the same way, plus: `blocked` for `android` and the system app, `unsupported` for OBB files (install those after the boot), `conflict` when the package is part of the image, `storage` beyond 32 system packages. An installed version, whether a user app or an earlier system package, must accept the new signature. The chosen APKs and their native libraries (the device ABI's, extracted as a system app needs them) are stored with their SHA-256 in the system app's device-protected storage on the data volume; `packages.installed` then carries `target:"system"`, `systemId` and `rebootRequired:true`. Staging a package that has a pending one replaces it; staging over an active one marks the active one `pending-remove`.
-
-Nothing changes until the next boot. Before Android starts, popcan-init checks every staged package (files owned by the system app, nothing else in its directory, sizes and hashes as recorded) and binds a copy of `/system/priv-app` over the original with a read-only directory `user-<id>` per package; a package that fails the check, or a damaged list of them, stops the boot with a message in the container log. `POPCAN_SYSTEM_PACKAGES=off` boots without reading any of them, and Android then deletes their data as for a removal. After the boot the system app marks mounted packages `active` and, with `grant`, reconciles them with the [permission policy](#permission-policy).
-
-`packages.system.remove` drops a pending package at once (`dropped`) or marks an active one `pending-remove`; an update on the data partition (`updatedOnData`, installed over the system package by `adb install` or a store) is uninstalled first. The next boot doesn't mount it, deletes its files and Android's caches for it, and Android wipes its data, so the device is back to a clean state.
-
-`SystemPackage`: `{id, package, state:"pending-install"|"active"|"pending-remove", versionCode, versionName?, label?, files, bytes, updatedOnData?, privileged?}`. `privileged` says whether Android scanned it from its mounted directory; `rebootRequired` is true while any package isn't `active`; `disabled` reports a boot with `POPCAN_SYSTEM_PACKAGES=off`. `label` and `versionName` come from the uploaded files.
-
-## Signature override
-
-> **The portal must warn before it turns the override on or grants it to an app.** Letting an app report a signing certificate it doesn't have is a grey area: apps and services rely on signatures to know who they talk to, doing this may violate their terms of service, and the user does it on their own responsibility; Popcan takes none. Show this, and have the user confirm it, before `signatures.set` with `enabled:true` and before `signatures.grant`.
-
-Some apps (service frameworks that stand in for another vendor's, typically installed as [system packages](#system-packages)) only work if Android reports another signing certificate for them. The image can do that, off by default and per app:
-
-- An app gets the override only if it requests `android.permission.FAKE_PACKAGE_SIGNATURE`, declares the certificate in an application `<meta-data android:name="fake-signature" android:value="<hex of the DER certificate>">`, and holds the permission. The system app defines that permission as `signature|development`: no permission dialog can grant it, and the system app revokes it from every app the portal hasn't chosen while the override is on (an install with all permissions granted, `pm grant` over adb) and from every app while it is off.
-- The override is code in the image's one `services.jar`. It is used only on boots after the portal turned it on: at `post-fs-data` the system app's flag sets `ro.popcan.signatures`, and without it the code returns what Android computed. microG is the exception, see [Bundled services](#bundled-services).
-- For such an app, `getPackageInfo` and `getInstalledPackages` report that certificate in `signatures` (`GET_SIGNATURES`) and `signingInfo` (`GET_SIGNING_CERTIFICATES`) as asked by the caller, to every caller except the system app. So the protocol never reports the override: `signers` in `packages.list`, the installed version's checks in `PackageInfo` and package exports always name the certificate the package is really signed with, the same value `packages.info` gives for its APK. `checkSignatures`, `hasSigningCertificate`, signature permissions and shared uids keep using the real certificate, so the app gains no permission from it. Nothing else is touched: no keys are built in, the only package names are those of the bundled services, and there is no attestation, Play Integrity or root hiding.
-
-`signatures.set {enabled:true, packages}` sets the flag and grants the permission to each listed app, after checking that it is installed (`not_found`), requests the permission and declares the meta-data (`bad_params`, before any change); `unsupported` if the image has no override. Granted apps are remembered and granted again when they are reinstalled. `signatures.grant` and `signatures.revoke` change one app while the override is on. `signatures.set {enabled:false}` revokes every grant and clears the flag. Turning it on or off takes effect at the next boot (restart the container); grants and revokes act at once, but apps that cached package information may need a force-stop.
-
-`SignatureState`: `{available, enabled, active, restartRequired, packages:[{package, requested, declared, granted, chosen, installed?}]}`. `enabled` is the flag, `active` whether this boot runs the override, `restartRequired` when they differ. `packages` lists apps that request the permission or declare the meta-data, plus chosen ones (`installed:false` once removed).
-
-The bundled microG and Popcan Store are not part of this: `SignatureState` doesn't list them, and `signatures.set` and `signatures.grant` refuse them with `rejected`, because `services.configure` alone decides about them.
-
 ## Bundled services
 
-The image carries three apps in `/system/priv-app`: microG's GmsCore (`com.google.android.gms`) and its Play Store stand-in (`com.android.vending`), both from popcan-app/services, and Popcan Store (`app.popcan.store`). On a phone whose owner never agreed they are off: disabled for every Android user, with no process, no signature override and no traffic, from the first boot on, also after an image upgrade over old data and in a new clone profile.
+The image carries three apps in `/system/priv-app`: microG's GmsCore (`com.google.android.gms`) and its Play Store stand-in (`com.android.vending`), both from popcan-app/services, and Popcan Store (`app.popcan.store`). On a phone whose owner never agreed they are off: disabled for every Android user, with no process, no foreign certificate and no traffic, from the first boot on, also after an image upgrade over old data and in a new clone profile.
 
 > **The portal must have the owner's word before `services.configure` turns anything on.** microG talks to Google for the phone, and Popcan Store downloads apps from Google Play; both are the owner's choice and may be against Google's terms.
 
-`services.configure {microg:true}` makes, as one step: GmsCore and the stand-in enabled for the main user and every clone profile, the signature override for these two, at once and without a restart (whatever `signatures.set` says, and for no other app), their battery use `unrestricted`, the push mode of `device.gcm`, and microG's location permission unless somebody changed it on the phone. A clone profile made or started later gets the same before it runs. `{store:true}` enables Popcan Store for the main user only; it runs there and installs for any user ([Popcan Store](#popcan-store)).
+`services.configure {microg:true}` makes, as one step: GmsCore and the stand-in enabled for the main user and every clone profile, Google's certificate shown for these two (below), at once and without a restart, their battery use `unrestricted`, the push mode of `device.gcm`, and microG's location permission unless somebody changed it on the phone. A clone profile made or started later gets the same before it runs. `{store:true}` enables Popcan Store for the main user only; it runs there and installs for any user ([Popcan Store](#popcan-store)).
 
-`false` disables the packages for every user, revokes the override, stops their processes, also those of a profile that is being removed (the reply comes after the last one is gone, `timeout` if one stays, with the packages off), drops the push connections kept for sleeping clones, sets the push mode they see to `off` and their battery use back to `optimized`. Their data and the Google accounts stay for the next time.
+`false` disables the packages for every user, takes the certificate back, stops their processes, also those of a profile that is being removed (the reply comes after the last one is gone, `timeout` if one stays, with the packages off), drops the push connections kept for sleeping clones, sets the push mode they see to `off` and their battery use back to `optimized`. Their data and the Google accounts stay for the next time.
 
 - **Atomic.** If one part fails, what the call was turning on is off again and the call fails; what it was turning off stays off. `services.changed` comes then too if something did change.
 - **Idempotent.** The same call again repairs what drifted and changes nothing else; `services.changed` comes only with a change.
+- **The certificate.** Apps accept microG only if Android reports Google's certificate for it. While microG is on, `getPackageInfo` and `getInstalledPackages` report the certificate the two packages name in their `fake-signature` meta-data, in `signatures` and `signingInfo`, to every caller except the system app; `signers` in this protocol is always the real one. It holds for the image's own copies of these two packages only: no other app can get it, whatever it declares or is granted, and there is no switch. `checkSignatures`, `hasSigningCertificate`, signature permissions and shared uids keep using the real certificate. There is no attestation, Play Integrity or root hiding.
 - **Kept.** The word is written to disk before anything starts, survives a restart and an image upgrade, and is checked at every start. Nobody else can switch the three packages: `apps.enabled.set` answers `rejected`, and Android ignores Settings, other apps and the shell.
 
 `ServicesState`: `{microg, store, push, versions}`. `push` is the mode in force: `off` while microG is off, otherwise what `device.gcm` chose (`real` by default). `versions` maps the three package names to the installed version names. Without the feature both methods answer `unsupported`.
@@ -2165,7 +2113,7 @@ Call log permissions count as `phone`. Only permissions whose protection is `dan
 
 ### Permission policy
 
-With feature `permissionPolicy` the system app grants apps their permissions by itself, whoever installed them: Popcan's installer, another installer on the device (an app store), or the system packages after their first boot. The policy is stored on the device, so it works without the server.
+With feature `permissionPolicy` the system app grants apps their permissions by itself, whoever installed them: Popcan's installer, or another installer on the device (an app store). The policy is stored on the device, so it works without the server.
 
 ```json
 {"version":"3f2a","mode":"all","special":["exactAlarm","noHibernation","battery"],"exclude":["sms"],
@@ -2191,7 +2139,7 @@ Nothing is ever revoked by the policy itself: only an owner's `ask` or `deny` re
 
 In clone profiles, `mode`, `special` and `exclude` apply as for the main user, except that the power allowlist and turning full-screen intents off are the main user's only. The owner's choices are per user: a choice for a profile never touches the main user's copy or another profile's, and one for the main user never reaches a profile, once `users` is there. Until then (a server without `appUsers` and nothing chosen for a profile yet) the main user's choices keep their old meaning in profiles: the policy doesn't grant those groups to a profile's copy by itself, and nothing else. A profile's choices are applied when it starts, after `permissions.policy.set`, when the app is installed or updated for it, and right after a `store.install` or `packages.install` for it; they are kept over an uninstall and a reinstall, and dropped with the profile: Android gives a new profile the number of a removed one, and it must not inherit its choices. `permissions.reconciled` for a profile carries its `user`, and is sent for profiles only once `users` is there.
 
-Installs with `grant:false` (and system packages staged with it) are left alone by steps 2 and 3 until they are installed again with `grant:true`; an install that fails leaves the app held or not as it was. A second pass with nothing to change does nothing and sends no event. `permissions.reconciled` is sent when a pass granted, applied or failed something.
+Installs with `grant:false` are left alone by steps 2 and 3 until they are installed again with `grant:true`; an install that fails leaves the app held or not as it was. A second pass with nothing to change does nothing and sends no event. `permissions.reconciled` is sent when a pass granted, applied or failed something.
 
 ### Keyboard and storage
 

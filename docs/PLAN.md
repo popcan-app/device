@@ -10,10 +10,13 @@
 - CI building both architectures natively with a registry cache, signing and attesting the merged image.
 - arm64 verified by booting in a Lima VM ([README.md](../README.md#verified)).
 
+## Done since
+
+- Popcan's server drives the phone through the control protocol alone, from its sidecar, and passes the identity from the device profile.
+- The integration suite in `it/` boots the image in a Lima VM (`make it`) and in CI before a release.
+- Browser pins are raised by `scripts/bump-browser.sh`, checked against the release's attestation; every pin lives in `versions/16.yaml`.
+
 ## Next
 
-1. Popcan's server (popcan-app/popcan) speaks the control protocol from its sidecar, with no adb: answers `biometric.prompt` from the portal, types through `ime.*`, sets the inset for phone clients. Popcan is not changed by this repository.
-2. Popcan pulls `ghcr.io/popcan-app/device:16` and passes `POPCAN_*` identity from the device profile.
-3. An `it` suite (`make it`) that boots the image in the Lima VM and runs the checks in the README automatically.
-4. Bump procedure for Chromium and redroid pins: one change updating `versions/16.yaml`, every checksum and the guards.
-5. The open questions in [QUESTIONS.md](QUESTIONS.md).
+1. Lower what a watched phone renders ([QUESTIONS.md](QUESTIONS.md) 9).
+2. The other open questions in [QUESTIONS.md](QUESTIONS.md).
