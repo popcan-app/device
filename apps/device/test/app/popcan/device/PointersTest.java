@@ -249,10 +249,42 @@ public final class PointersTest {
                 return Pointers.Cover.STARTING;
             });
             check("a press before the app's window is up " + shows, r, shows == Integer.MAX_VALUE ? Pointers.REFUSED : Pointers.LANDED);
-            check("stays within the settle time " + shows, c.t - pressed <= Pointers.SETTLE_MS, true);
+            check("stays within the settle time " + shows, c.t - pressed <= Pointers.STARTING_MS, true);
             int sent = 0;
             for (String l : d.log) if (l.startsWith("DOWN") && !l.equals("DOWN?")) sent++;
             check("goes untargeted only once " + shows, sent, r == Pointers.LANDED ? 3 : 2);
+        }
+
+        for (long draws : new long[] {Pointers.SETTLE_MS + 500, Pointers.STARTING_MS + 500}) {
+            c = new FakeClock();
+            d = new Dispatcher();
+            d.window = false;
+            d.clock = c;
+            d.owner = 1000;
+            FakeClock drawing = c;
+            Dispatcher slow = d;
+            long up = c.t + 4000 + draws;
+            int[] settles = new int[1];
+            s = new Pointers.Stroke(d, 10075, c.t, true);
+            int r = s.press(c, Pointers.DOWN, one, true, new Pointers.Cover() {
+                @Override
+                public int check() {
+                    if (drawing.t >= up) {
+                        slow.window = true;
+                        slow.owner = 10075;
+                    }
+                    return STARTING;
+                }
+
+                @Override
+                public void settle() {
+                    settles[0]++;
+                    drawing.t += 4000;
+                }
+            });
+            check("an animation takes nothing from the wait for a slow first picture " + draws, r,
+                    draws < Pointers.STARTING_MS ? Pointers.LANDED : Pointers.REFUSED);
+            check("and is waited for once " + draws, settles[0], 1);
         }
 
         c = new FakeClock();

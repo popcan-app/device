@@ -4,7 +4,7 @@ final class Pointers {
     static final int DOWN = 0, UP = 1, MOVE = 2, CANCEL = 3, POINTER_DOWN = 5, POINTER_UP = 6;
     private static final int INDEX_SHIFT = 8, MASK = 0xff;
     static final P[] NONE = new P[0];
-    static final long SETTLE_MS = 1000, SETTLE_STEP_MS = 50, SLOW_MS = 500;
+    static final long SETTLE_MS = 1000, SETTLE_STEP_MS = 50, SLOW_MS = 500, STARTING_MS = 3000;
     static final int LANDED = 0, REFUSED = 1, COVERED = 2;
 
     static final class P {
@@ -83,6 +83,9 @@ final class Pointers {
         int UNKNOWN = 0, COVERED = 1, GONE = 2, STARTING = 3;
 
         int check();
+
+        default void settle() {
+        }
     }
 
     static final int MAX_RESTARTS = 5;
@@ -140,7 +143,7 @@ final class Pointers {
         }
 
         int press(Clock c, int action, P[] ps, boolean wait, Cover cover) throws Exception {
-            boolean first = true, refused = false;
+            boolean first = true, refused = false, settled = false;
             int top = uid;
             long from = c.now();
             while (true) {
@@ -151,7 +154,7 @@ final class Pointers {
                 } catch (Mismatch m) {
                     if (!starts(action)) return REFUSED;
                     if (!first) {
-                        if (cover.check() != Cover.STARTING || c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return REFUSED;
+                        if (cover.check() != Cover.STARTING || c.now() + SETTLE_STEP_MS - from > STARTING_MS) return REFUSED;
                         refused = false;
                         c.sleep(SETTLE_STEP_MS);
                         continue;
@@ -170,7 +173,13 @@ final class Pointers {
                 if (k == Cover.COVERED) return COVERED;
                 refused = k == Cover.GONE;
                 if (k == Cover.STARTING) uid = top;
-                if (k == Cover.UNKNOWN || uid < 0 || c.now() + SETTLE_STEP_MS - from > SETTLE_MS) return REFUSED;
+                if (k == Cover.UNKNOWN || uid < 0 || c.now() + SETTLE_STEP_MS - from > (k == Cover.STARTING ? STARTING_MS : SETTLE_MS)) return REFUSED;
+                if (k == Cover.STARTING && !settled) {
+                    long before = c.now();
+                    cover.settle();
+                    from += c.now() - before;
+                    settled = true;
+                }
                 c.sleep(SETTLE_STEP_MS);
             }
         }

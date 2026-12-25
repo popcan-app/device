@@ -21,7 +21,7 @@ final class Input {
     private static final int FRAME_MS = 8;
     private static final long AFTER_MS = 1500;
     private static final long MAX_GESTURE_MS = 60_000;
-    private static final int LOG_MS = 1000, LOG_LAG_MS = 30;
+    private static final int LOG_MS = 3000, LOG_LAG_MS = 30;
     private static final Map<Integer, Lane> lanes = new ConcurrentHashMap<>();
     private static final Map<Integer, Long> backs = new ConcurrentHashMap<>();
     private static final Pointers.Clock CLOCK = new Pointers.Clock() {
@@ -35,7 +35,7 @@ final class Input {
             SystemClock.sleep(ms);
         }
     };
-    private static Method inject, injectTo, setDisplay;
+    private static Method inject, injectTo, setDisplay, sync;
 
     private static synchronized void init() throws Exception {
         if (inject != null) return;
@@ -58,6 +58,18 @@ final class Input {
         } catch (java.lang.reflect.InvocationTargetException x) {
             if (x.getCause() instanceof IllegalArgumentException) throw new Pointers.Mismatch();
             throw x;
+        }
+    }
+
+    private static void still() {
+        try {
+            Object wm = Class.forName("android.view.WindowManagerGlobal").getMethod("getWindowManagerService").invoke(null);
+            synchronized (Input.class) {
+                if (sync == null) sync = wm.getClass().getMethod("syncInputTransactions", boolean.class);
+            }
+            sync.invoke(wm, true);
+        } catch (Exception e) {
+            android.util.Log.w("PopcanInput", "the end of the animations is not known", e);
         }
     }
 
@@ -164,6 +176,7 @@ final class Input {
         try {
             Long back = backs.get(d);
             boolean closing = back != null && SystemClock.uptimeMillis() - back < Pointers.SETTLE_MS;
+            if (settle) still();
             Pointers.gesture(sink(d), CLOCK, settle ? topUid(d) : -1, closing, body);
         } catch (Pointers.Lost l) {
             throw rejected();
@@ -210,6 +223,11 @@ final class Input {
             if (found != null) return COVERED;
             if (starting) return STARTING;
             return gone ? GONE : UNKNOWN;
+        }
+
+        @Override
+        public void settle() {
+            still();
         }
 
         private void read() {

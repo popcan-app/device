@@ -1069,11 +1069,12 @@ Decided by the agent; the maintainer may revisit.
 
 A tap two seconds after a browser came back to the front was `rejected`. The activity was on top, but it had not finished drawing: with nobody watching, the compositor runs slowly, and Chromium needed two seconds for its first picture. Until then the only input window at the point is the activity's own `ActivityRecordInputSink`, which belongs to uid 1000 and takes no touches. The targeted press was refused as another uid's window, the untargeted one reached nothing, and 79 gave up at once. The tap itself speeds the compositor up, and the browser finished drawing 62 ms later.
 
-- **The sink counts as a window on its way.** When the dispatcher's last word about the point names a sink of uid 1000, and nothing was dropped as untrusted, the first touch is sent again every 50 ms within the same second, aimed at the top app only.
-- **So does a point with no window.** While one app replaces another, the sink of the old one goes away some frames before the window of the new one arrives. "No valid window target" in between keeps the wait going, within the same second.
+- **The sink counts as a window on its way.** When the dispatcher's last word about the point names a sink of uid 1000, and nothing was dropped as untrusted, the first touch is sent again every 50 ms, aimed at the top app only, for at most 3 s: on a busy computer one second was too short for the first picture.
+- **So does a point with no window.** While one app replaces another, the sink of the old one goes away some frames before the window of the new one arrives. "No valid window target" in between keeps the wait going, within the same 3 s.
+- **A moving window is not touched.** A tap on a window that still slides in lands beside its target and is reported as done. A gesture that waits for its result therefore starts when the window manager says that no window animates (`syncInputTransactions`, 5 s at most, as `UiAutomation` does), and a wait for the first picture asks for it once more. Touches that do not wait, such as the owner's own, go at once.
 - **Nobody else gets the touch.** A window of another uid that appears during the wait is never touched, as in 79.
 - **No restart for it.** A `down` that waited only for the window to come up is not sent again when that window goes away on it: it was not closing before the `down`, which is what 79 asks for.
-- **The price.** A point where the top app never has a window, beside a dialog-sized activity for example, is `rejected` after that second instead of at once.
+- **The price.** A point where the top app never has a window, beside a dialog-sized activity for example, is `rejected` after those 3 s instead of at once.
 
 ## 141. Autofill and passkeys work in clone profiles through the main user's process (2026-12-25, amends 16 and 105)
 
