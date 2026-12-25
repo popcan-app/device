@@ -9,6 +9,14 @@ import (
 
 func TestHostFilter(t *testing.T) {
 	const highHalf = uint64(0xffffffff) << 32
+	type way struct{ arch, nr uint32 }
+	callers := map[string][]way{
+		"amd64": {{0xc000003e, 16}, {0xc000003e, 0x40000000 | 514}, {0x40000003, 54}},
+		"arm64": {{0xc00000b7, 29}, {0x40000028, 54}},
+	}
+	if len(callers) != len(hostSyscalls) {
+		t.Fatalf("%d architectures tested, %d filtered", len(callers), len(hostSyscalls))
+	}
 	type call struct {
 		name  string
 		data  []byte
@@ -27,19 +35,15 @@ func TestHostFilter(t *testing.T) {
 			{"the number in the wrong argument", seccompData(s.arch, s.ioctl[0], binderFreeze, 0, binderFreeze), seccompRetAllow, seccompRetAllow},
 			{"the number in the high half", seccompData(s.arch, s.ioctl[0], 3, uint64(binderFreeze)<<32), seccompRetAllow, seccompRetAllow},
 		}
-		ways := []struct{ arch, nr uint32 }{{s.compat, s.compatIoctl}}
-		for _, nr := range s.ioctl {
-			ways = append(ways, struct{ arch, nr uint32 }{s.arch, nr})
-		}
-		for _, w := range ways {
+		for _, w := range callers[goarch] {
 			for _, c := range []struct {
 				name        string
 				cmd         uint64
 				plain, f2fs int
 			}{
-				{"binder freeze", binderFreeze, seccompRetPerm, seccompRetPerm},
-				{"binder freeze with a high half", highHalf | binderFreeze, seccompRetPerm, seccompRetPerm},
-				{"binder freeze state", binderFreezeGet, seccompRetPerm, seccompRetPerm},
+				{"binder freeze", 0x400c620e, seccompRetPerm, seccompRetPerm},
+				{"binder freeze with a high half", highHalf | 0x400c620e, seccompRetPerm, seccompRetPerm},
+				{"binder freeze state", 0xc00c620f, seccompRetPerm, seccompRetPerm},
 				{"filesystem shutdown", goingDown, seccompRetAllow, seccompRetPerm},
 				{"filesystem shutdown with a high half", highHalf | goingDown, seccompRetAllow, seccompRetPerm},
 				{"binder call", 0xc0306201, seccompRetAllow, seccompRetAllow},

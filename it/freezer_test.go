@@ -77,6 +77,7 @@ func TestBinderRefusesTheFreezer(t *testing.T) {
 	since := time.Now().UnixMilli() - 1000
 	prefix := "PROBE binder " + probe(t, 0, url.Values{"binder": {""}}) + " "
 	got := strings.TrimPrefix(probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, prefix) }, 60*time.Second), prefix)
+	t.Log(got)
 	answers := map[string]int{}
 	for _, f := range strings.Fields(got) {
 		name, value, _ := strings.Cut(f, "=")
