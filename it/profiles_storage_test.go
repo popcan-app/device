@@ -82,24 +82,18 @@ func TestProfileStorageEndsBesideAnother(t *testing.T) {
 	}
 }
 
+// Android locks a stopped profile's storage a moment after the stop, usually within 200 ms. The starts are spread over that time.
 func TestProfileStartsRightAfterItsStop(t *testing.T) {
 	phase(t, "")
 	since := time.Now().UnixMilli()
 	user := cloneProfile(t, "it-quick", true)
 	storageUp(t, since, user)
 	begun := time.Now().UnixMilli()
-	for round := range 24 {
-		again := time.Now().UnixMilli()
+	for round := range 40 {
 		if _, err := dev.ProfilesStop(ctxFor(t, time.Minute), proto.ProfileStop{User: user}); err != nil {
 			t.Fatal(err)
 		}
-		if round%2 == 0 {
-			eventually(t, 30*time.Second, "Android locks the stopped profile", func() bool {
-				return tagSays(t, again, "ActivityManager", "CE storage for user #")
-			})
-		} else {
-			time.Sleep(time.Duration(round) * 20 * time.Millisecond)
-		}
+		time.Sleep(time.Duration(round) * 5 * time.Millisecond)
 		startAgain(t, user)
 	}
 	t.Logf("locked again by Android: %t, unlocked again: %t",
