@@ -139,3 +139,35 @@ func TestReady(t *testing.T) {
 		t.Fatalf("device.state waited: %v", err)
 	}
 }
+
+func TestNotificationsOfAnotherUser(t *testing.T) {
+	t.Parallel()
+	s := New(Default())
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := proto.Dial(ctx, s.Dialer(), proto.Options{Conns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s.PostNotification(proto.Notification{Key: "0|n", Package: "app.example", Clearable: true})
+	s.PostNotification(proto.Notification{Key: "10|n", User: 10, Package: "app.example", Clearable: true})
+	s.PostNotification(proto.Notification{Key: "10|m", User: 10, Package: "app.example", Clearable: true})
+	if err := c.NotificationsDismiss(ctx, proto.NotificationDismiss{Key: "10|n"}); !proto.IsCode(err, proto.CodeNotFound) {
+		t.Fatalf("a copy's notification without its user: %v", err)
+	}
+	removed := c.Subscribe(4, proto.EventNotificationRemoved)
+	if err := c.NotificationsOpen(ctx, proto.NotificationKey{Key: "10|n", User: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := proto.DecodeEvent[proto.NotificationRemoved](<-removed.C); err != nil || r.User != 10 || r.Key != "10|n" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if err := c.NotificationsDismiss(ctx, proto.NotificationDismiss{All: true, User: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if l := s.State().Notifications; len(l) != 1 || l[0].User != 0 {
+		t.Fatalf("left: %+v", l)
+	}
+}

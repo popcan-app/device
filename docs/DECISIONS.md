@@ -1114,3 +1114,14 @@ Decided by the agent; the maintainer may revisit.
 - **`storage` in `profiles.*`.** `profiles.ensure` waits up to 10 s for the storage and says `storage:false` when there is none. It waits without the lock of the profiles, so calls for other profiles go on. The profile runs all the same: many apps need no shared storage.
 - **The build checks what the helpers call.** The platform's jar lacks methods that nothing there uses. `Patch.java` now fails when a helper names a method or field that is missing, which showed only as a restart loop of `system_server` before.
 - **Rejected.** Longer limits. A patch of `vold`, which has no source build here; its newer way to unmount without signals is switched off when it is compiled. Ending the session before the unmount: MediaProvider then waits for a file system that is still mounted, and its scans go on.
+
+## 144. A notification names the user whose copy posted it, and a profile that Android locks while it starts is unlocked again (2026-12-25, amends 130)
+
+Decided by the agent; the maintainer may revisit.
+
+- **The user is part of every call.** Android's key begins with the user, but nothing told a client so, and a call with the key of a copy's notification acted on the copy silently. `user` now stands in the notification, in `notification.removed` and in each call that names one, and the phone compares it. Without `user` a call means the main user, as everywhere else in the API, so a client that drops it gets `not_found` and not the wrong copy.
+- **`all` clears one user.** It used to clear every profile's at once. For an agent it leaves the notifications of apps the owner keeps from it, which the agent can't see either.
+- **Label and icons come from the copy's user**, so they are there for an app that only a profile has.
+- **Sizes, permissions, accesses, clearing and stopping needed nothing.** They take `user` since `appUsers`, and what is kept from agents is a package, whichever user has it. `logs.read` leaves out such a package's lines for every user too.
+- **A quick stop and start could leave a profile locked.** Android locks a stopped profile's storage on a thread of its own, after a check whether the profile was started again. A start between that check and the lock unlocks the storage first, loses it to the lock, and Android then leaves the user running and locked for good. `profiles.ensure` waited 15 s and answered `timeout`, and so did each call after it. The start now asks Android to unlock the user again when it runs without its storage key for half a second. Half a second keeps it out of the way of an ordinary start, which has the key within milliseconds.
+- **Rejected: waiting in `profiles.stop` until the storage is locked.** Android stops idle profiles by itself too, and a stop would take seconds longer.

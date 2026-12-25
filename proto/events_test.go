@@ -59,6 +59,7 @@ func TestTyped(t *testing.T) {
 		want any
 	}{
 		{Event{Name: EventNotificationRemoved, Data: json.RawMessage(`{"key":"k","reason":2}`)}, &NotificationRemoved{Key: "k", Reason: 2}},
+		{Event{Name: EventNotificationRemoved, Data: json.RawMessage(`{"key":"10|k","user":10,"reason":2}`)}, &NotificationRemoved{Key: "10|k", User: 10, Reason: 2}},
 		{Event{Name: EventContactsChanged, Data: json.RawMessage(`{"dirty":3}`)}, &Dirty{Dirty: 3}},
 	}
 	for _, tt := range tests {

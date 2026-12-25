@@ -131,6 +131,7 @@ type BiometricEvent struct {
 
 type NotificationRemoved struct {
 	Key    string `json:"key"`
+	User   int    `json:"user,omitempty"`
 	Reason int    `json:"reason"`
 }
 

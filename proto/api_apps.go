@@ -574,6 +574,7 @@ type NotificationAction struct {
 type Notification struct {
 	Key               string                `json:"key"`
 	Package           string                `json:"package"`
+	User              int                   `json:"user,omitempty"`
 	AppLabel          string                `json:"appLabel,omitempty"`
 	ID                int                   `json:"id"`
 	Tag               string                `json:"tag,omitempty"`
@@ -614,33 +615,39 @@ type Notifications struct {
 
 type NotificationIconRequest struct {
 	Key   string `json:"key"`
+	User  int    `json:"user,omitempty"`
 	Which string `json:"which,omitempty"`
 }
 
 type NotificationIcon struct {
 	Key   string `json:"key"`
+	User  int    `json:"user,omitempty"`
 	Which string `json:"which"`
 	PNG   []byte `json:"png"`
 }
 
 type NotificationKey struct {
-	Key string `json:"key"`
+	User int    `json:"user,omitempty"`
+	Key  string `json:"key"`
 }
 
 type NotificationActionRequest struct {
 	Key    string            `json:"key"`
+	User   int               `json:"user,omitempty"`
 	Index  int               `json:"index"`
 	Inputs map[string]string `json:"inputs,omitempty"`
 }
 
 type NotificationDismiss struct {
-	Key string `json:"key,omitempty"`
-	All bool   `json:"all,omitempty"`
+	Key  string `json:"key,omitempty"`
+	All  bool   `json:"all,omitempty"`
+	User int    `json:"user,omitempty"`
 }
 
 type NotificationSnooze struct {
-	Key string `json:"key"`
-	Ms  int64  `json:"ms"`
+	Key  string `json:"key"`
+	User int    `json:"user,omitempty"`
+	Ms   int64  `json:"ms"`
 }
 
 type NotificationSettingsRequest struct {

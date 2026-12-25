@@ -166,6 +166,10 @@ final class Agents {
         if (pkg != null) throw refusal(pkg);
     }
 
+    static boolean kept(String pkg) {
+        return guarded() && Reach.unread().contains(pkg);
+    }
+
     private static Server.Failure refusal(String pkg) {
         return new Server.Failure("excluded", "the owner keeps " + pkg + " from being read");
     }

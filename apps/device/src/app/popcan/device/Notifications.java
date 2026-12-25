@@ -24,6 +24,8 @@ import android.service.notification.StatusBarNotification;
 import android.util.Base64;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -80,10 +82,22 @@ final class Notifications {
         return l;
     }
 
-    private static StatusBarNotification find(String key) throws Server.Failure {
+    private static StatusBarNotification find(JSONObject p) throws Server.Failure {
+        String key = Limits.id(p, "key");
+        int user = Apps.user(p);
         StatusBarNotification[] a = live().getActiveNotifications(new String[] {key});
-        if (a == null || a.length == 0 || a[0] == null) throw new Server.Failure("not_found", "no notification " + key);
+        if (a == null || a.length == 0 || a[0] == null || user(a[0]) != user) {
+            throw new Server.Failure("not_found", "no notification " + key + (user != 0 ? " in user " + user : ""));
+        }
         return a[0];
+    }
+
+    private static int user(StatusBarNotification s) {
+        return Math.max(0, s.getUserId());
+    }
+
+    private static JSONObject named(JSONObject o, StatusBarNotification s) throws Exception {
+        return user(s) == 0 ? o : o.put("user", user(s));
     }
 
     static JSONObject list(Context c) throws Exception {
@@ -102,7 +116,7 @@ final class Notifications {
     }
 
     static JSONObject open(Context c, JSONObject p) throws Exception {
-        StatusBarNotification s = find(Limits.id(p, "key"));
+        StatusBarNotification s = find(p);
         Notification n = s.getNotification();
         if (n.contentIntent == null) throw new Server.Failure("rejected", "the notification has no content intent");
         n.contentIntent.send(c, 0, null, null, null, null, sendOptions());
@@ -111,7 +125,7 @@ final class Notifications {
     }
 
     static JSONObject action(Context c, JSONObject p) throws Exception {
-        StatusBarNotification s = find(Limits.id(p, "key"));
+        StatusBarNotification s = find(p);
         Notification.Action[] actions = s.getNotification().actions;
         int i = p.optInt("index", -1);
         if (actions == null || i < 0 || i >= actions.length) throw new Server.Failure("bad_params", "no action " + i);
@@ -137,9 +151,18 @@ final class Notifications {
 
     static JSONObject dismiss(JSONObject p) throws Exception {
         if (p.optBoolean("all")) {
-            live().cancelAllNotifications();
+            Listener l = live();
+            int user = Apps.user(p);
+            List<String> keys = new ArrayList<>();
+            StatusBarNotification[] all = l.getActiveNotifications();
+            if (all != null) {
+                for (StatusBarNotification s : all) {
+                    if (user(s) == user && s.isClearable() && !Agents.kept(s.getPackageName())) keys.add(s.getKey());
+                }
+            }
+            if (!keys.isEmpty()) l.cancelNotifications(keys.toArray(new String[0]));
         } else {
-            live().cancelNotification(find(Limits.id(p, "key")).getKey());
+            live().cancelNotification(find(p).getKey());
         }
         return new JSONObject();
     }
@@ -147,12 +170,13 @@ final class Notifications {
     static JSONObject snooze(JSONObject p) throws Exception {
         long ms = p.optLong("ms", 0);
         if (ms <= 0) throw new Server.Failure("bad_params", "ms must be positive");
-        live().snoozeNotification(find(Limits.id(p, "key")).getKey(), ms);
+        live().snoozeNotification(find(p).getKey(), ms);
         return new JSONObject();
     }
 
     static JSONObject icon(Context c, JSONObject p) throws Exception {
-        StatusBarNotification s = find(Limits.id(p, "key"));
+        StatusBarNotification s = find(p);
+        c = Profiles.as(c, user(s));
         Notification n = s.getNotification();
         String which = p.optString("which", "small");
         Drawable d = null;
@@ -180,7 +204,7 @@ final class Notifications {
                 throw new Server.Failure("bad_params", "which is small, large, picture or app");
         }
         if (d == null) throw new Server.Failure("not_found", "no " + which + " icon");
-        return new JSONObject().put("key", s.getKey()).put("which", which).put("png", png(d));
+        return named(new JSONObject().put("key", s.getKey()).put("which", which).put("png", png(d)), s);
     }
 
     private static Drawable load(Context c, Icon i) {
@@ -211,12 +235,12 @@ final class Notifications {
         Notification n = s.getNotification();
         Bundle x = n.extras;
         JSONObject o = new JSONObject();
-        o.put("key", s.getKey()).put("package", s.getPackageName()).put("id", s.getId());
+        named(o.put("key", s.getKey()).put("package", s.getPackageName()).put("id", s.getId()), s);
         if (s.getTag() != null) o.put("tag", s.getTag());
         o.put("postTime", s.getPostTime());
         if (n.when != 0) o.put("when", n.when);
         try {
-            PackageManager pm = l.getPackageManager();
+            PackageManager pm = Profiles.pm(l, user(s));
             o.put("appLabel", String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(s.getPackageName(), 0))));
         } catch (PackageManager.NameNotFoundException ignored) {
         }
@@ -334,7 +358,7 @@ final class Notifications {
         @Override
         public void onNotificationRemoved(StatusBarNotification s, RankingMap ranking, int reason) {
             try {
-                emit("notification.removed", new JSONObject().put("key", s.getKey()).put("reason", reason));
+                emit("notification.removed", named(new JSONObject().put("key", s.getKey()).put("reason", reason), s));
             } catch (Exception e) {
                 Log.w(App.TAG, "notification removed: " + e);
             }

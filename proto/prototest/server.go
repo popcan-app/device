@@ -1174,18 +1174,32 @@ func (s *Server) builtin() {
 		return proto.Notifications{Notifications: slices.Clone(s.st.Notifications)}, nil
 	}
 	removeNotification := func(c *Call, reason int) (any, error) {
-		var p proto.NotificationKey
+		var p proto.NotificationDismiss
 		if err := c.Decode(&p); err != nil {
 			return nil, err
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		i := slices.IndexFunc(s.st.Notifications, func(n proto.Notification) bool { return n.Key == p.Key })
+		if p.All && reason == 2 {
+			s.st.Notifications = slices.DeleteFunc(s.st.Notifications, func(n proto.Notification) bool {
+				gone := n.User == p.User && n.Clearable
+				if gone {
+					c.After(func() {
+						s.Emit(proto.EventNotificationRemoved, proto.NotificationRemoved{Key: n.Key, User: n.User, Reason: 3})
+					})
+				}
+				return gone
+			})
+			return nil, nil
+		}
+		i := slices.IndexFunc(s.st.Notifications, func(n proto.Notification) bool { return n.Key == p.Key && n.User == p.User })
 		if i < 0 {
 			return nil, notFound()
 		}
 		s.st.Notifications = slices.Delete(s.st.Notifications, i, i+1)
-		c.After(func() { s.Emit(proto.EventNotificationRemoved, proto.NotificationRemoved{Key: p.Key, Reason: reason}) })
+		c.After(func() {
+			s.Emit(proto.EventNotificationRemoved, proto.NotificationRemoved{Key: p.Key, User: p.User, Reason: reason})
+		})
 		return nil, nil
 	}
 	h["notifications.open"] = func(c *Call) (any, error) { return removeNotification(c, 1) }

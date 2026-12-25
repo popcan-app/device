@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -196,6 +196,7 @@ Features and what they bring, beyond the methods named after them:
 | `screenFrames` | `framing` in a request on `@popcan.screen` and `{"bitRate":n}` while it streams ([Screen streams](#screen-streams)) |
 | `calendarOccurrences` | `originalId` and `originalStart` in `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
 | `profileLogins` | autofill and passkeys in clone profiles, `users` in `passkeys.sync` and `androidUser` in `passkey.create` and `passkey.get` ([Passkeys](#passkeys), [Autofill](#autofill)) |
+| `notificationUsers` | `user` in `Notification`, `notification.removed` and every `notifications.*` call that names one, and `notifications.dismiss {all:true}` for one user ([Notifications](#notifications)) |
 
 ## Requests and replies
 
@@ -254,11 +255,11 @@ may change.
 | `calendar.events` | `{calendar, after?=0, limit?=100}` | `{events:[{localId, event}], more}`: the events of one of them |
 | `calendar.reset` | | `{deleted}`: removes the Popcan calendars and their events |
 | `notifications.list` | | `{notifications:[Notification]}`: everything posted now |
-| `notifications.icon` | `{key, which?="small"\|"large"\|"picture"\|"app"}` | `{key, which, png}`: at most 512 px, base64 |
-| `notifications.open` | `{key}` | sends the content intent, as a tap on the notification; auto-cancel notifications go away |
-| `notifications.action` | `{key, index, inputs?:{resultKey: text}}` | sends action `index`; `inputs` answers its remote inputs (inline reply) |
-| `notifications.dismiss` | `{key}` or `{all:true}` | as a swipe; ongoing ones stay |
-| `notifications.snooze` | `{key, ms}` | hides it for `ms`, then it is posted again |
+| `notifications.icon` | `{key, user?=0, which?="small"\|"large"\|"picture"\|"app"}` | `{key, user?, which, png}`: at most 512 px, base64 |
+| `notifications.open` | `{key, user?=0}` | sends the content intent, as a tap on the notification; auto-cancel notifications go away |
+| `notifications.action` | `{key, user?=0, index, inputs?:{resultKey: text}}` | sends action `index`; `inputs` answers its remote inputs (inline reply) |
+| `notifications.dismiss` | `{key, user?=0}` or `{all:true, user?=0}` | as a swipe; ongoing ones stay. `all` clears those of one user, and for an agent leaves those of apps kept from it |
+| `notifications.snooze` | `{key, user?=0, ms}` | hides it for `ms`, then it is posted again |
 | `notifications.settings` | `{hideOnDevice?}` | `{hideOnDevice, connected}`; `hideOnDevice` (default true) hides the shade, icons and heads-up on the device |
 | `passkeys.sync` | `{passkeys:[{id, rpId, userName, userDisplayName?, userHandle, lastUsed?, users?}]}` | `{count}`: replaces the passkeys the device offers; no private keys; `users` are the only Android users a passkey is offered in, everywhere without it |
 | `passkeys.list` | | `{passkeys:[…]}`: what the device offers now, with passkeys created since the last sync |
@@ -425,7 +426,7 @@ connection of its own counts as a text field, whatever it does with the text.
 | `biometric.answered` | `{modality, result}` |
 | `biometric.enrolled` | `{modality, user, id}` |
 | `notification.posted` | `Notification`: new or updated (same `key`) |
-| `notification.removed` | `{key, reason}`: `reason` is `NotificationListenerService.REASON_*` (1 click, 2 cancel, 3 cancel all, 8 app cancel, 18 snoozed, …) |
+| `notification.removed` | `{key, user?, reason}`: `reason` is `NotificationListenerService.REASON_*` (1 click, 2 cancel, 3 cancel all, 8 app cancel, 18 snoozed, …) |
 | `notification.ready` | `{}`: the listener (re)connected; call `notifications.list` |
 | `passkey.create` | `{requestId, rp, user, origin, package, clientDataHash, pubKeyCredParams, excludeCredentials, authenticatorSelection, attestation, androidUser?}` |
 | `passkey.get` | `{requestId, credentialId, rpId, origin, package, clientDataHash, userVerification, androidUser?}` |
@@ -799,6 +800,14 @@ swipe from the top edge, but no icons sit at the top.
 
 Fields an app did not set are absent. Titles, texts and labels are the
 app's untrusted display text.
+
+**Clone profiles** (feature `notificationUsers`). `user` is the Android user
+whose copy of the app posted the notification, absent for the main user, in
+the event, the list and `notification.removed`. A call that names a
+notification takes its `user` beside the `key`; without it the call means the
+main user, and one that belongs to another user is `not_found`. So a client
+that shows a notification without its `user` can't act on a copy by mistake.
+What an action, a reply or the content intent starts runs in the copy.
 
 For alerts (a visual flash for a call or an alarm): `importance` is the
 notification's effective importance as Android ranked it when it was posted
