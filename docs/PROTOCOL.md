@@ -1435,8 +1435,13 @@ used at once: only a page can be behind its tree.
 An app may draw something new without telling Android's accessibility, as apps
 built with Jetpack Compose do while no accessibility service is enabled. No
 answer of these methods starts from what was read more than 0.5 s earlier, so a
-wait finds such content at most 0.5 s after it appeared, plus the time of one
-read.
+wait finds such content about 0.6 s after it appeared at the latest, plus the
+time of the reads. What shows for less than that can be missed.
+
+Android gives an app 5 s to answer for its elements, and what it does not answer
+for is left out. The first look of `ui.wait`, or of the wait before `ui.act` and
+`ui.capture`, that takes 5 s or more is not counted: the wait goes on for as
+much longer than `timeoutMs`, and `gone` does not take that look for a proof.
 
 With `brief` (feature `uiBrief`) the nodes of `ui.tree` come without `nodeId`
 and without the node semantics of `uiBridge`, which the device then doesn't

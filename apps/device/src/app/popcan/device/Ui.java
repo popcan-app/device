@@ -1253,8 +1253,11 @@ final class Ui {
         if (!selector(p)) throw new Server.Failure("bad_params", "give nodeId, ref or a selector");
         int index = p.optInt("index", 0);
         Rect last = null;
+        WaitLimit limit = new WaitLimit(deadline);
         for (;;) {
+            long start = SystemClock.uptimeMillis();
             List<Match> ms = search(p, index + 1);
+            limit.excuses(start, SystemClock.uptimeMillis());
             if (ms.size() > index) {
                 Match m = ms.get(index);
                 m.node.refresh();
@@ -1264,7 +1267,7 @@ final class Ui {
             } else {
                 last = null;
             }
-            if (SystemClock.uptimeMillis() > deadline) throw new Server.Failure("timeout", "no visible, enabled and settled element matches");
+            if (limit.over(SystemClock.uptimeMillis())) throw new Server.Failure("timeout", "no visible, enabled and settled element matches");
             pause(100);
         }
     }
@@ -1275,17 +1278,18 @@ final class Ui {
 
     private static JSONObject readUntil(JSONObject p) throws Exception {
         if (!selector(p)) throw new Server.Failure("bad_params", "give a selector");
-        long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
+        WaitLimit limit = new WaitLimit(SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000));
         boolean gone = p.optBoolean("gone", false);
         fresh(p.optInt("display", -1));
         for (;;) {
             long start = SystemClock.uptimeMillis();
             List<Match> ms = search(p, 1);
-            if (gone && ms.isEmpty()) return new JSONObject();
+            boolean excused = limit.excuses(start, SystemClock.uptimeMillis());
+            if (gone && ms.isEmpty() && !excused) return new JSONObject();
             if (!gone && !ms.isEmpty()) {
                 return moving(new JSONObject().put("match", describe(ms.get(0).node, ms.get(0).ref)), p.optInt("display", -1), start);
             }
-            if (SystemClock.uptimeMillis() > deadline) throw new Server.Failure("timeout", gone ? "the element is still there" : "nothing matches");
+            if (limit.over(SystemClock.uptimeMillis())) throw new Server.Failure("timeout", gone ? "the element is still there" : "nothing matches");
             pause(100);
         }
     }
