@@ -31,6 +31,7 @@ public final class PopcanStorage {
     private static final String SCANNER = "com.android.providers.media.MediaService";
     private static final long QUIET_MS = 5000, DETACH_MS = 200, LOOK_MS = 20;
     private static final int RELEASE_MS = 6000;
+    private static final long STOP_MS = QUIET_MS + RELEASE_MS;
 
     private static final Set<Integer> stopping = new HashSet<>();
     private static final Set<Integer> telling = new HashSet<>();
@@ -97,8 +98,14 @@ public final class PopcanStorage {
                 telling.remove(user);
                 stopping.notifyAll();
             }
+            if (state == UNMOUNTABLE) mountAgain(c, vol, user);
         }
-        if (state == UNMOUNTABLE) mountAgain(c, vol, user);
+    }
+
+    private static boolean stops(int user) {
+        synchronized (stopping) {
+            return stopping.contains(user);
+        }
     }
 
     static long pause(int tried) {
@@ -119,9 +126,7 @@ public final class PopcanStorage {
         }
         new Thread(() -> {
             SystemClock.sleep(wait);
-            synchronized (stopping) {
-                if (stopping.contains(user)) return;
-            }
+            if (stops(user)) return;
             try {
                 IStorageManager storage = IStorageManager.Stub.asInterface(ServiceManager.getService("mount"));
                 boolean failed = false;
@@ -139,7 +144,20 @@ public final class PopcanStorage {
     public static void stopping(int user) {
         long token = Binder.clearCallingIdentity();
         try {
-            if (clone(user) != null) quiet(user);
+            if (clone(user) == null) return;
+            synchronized (stopping) {
+                stopping.add(user);
+            }
+            Thread t = new Thread(() -> {
+                try {
+                    quiet(user);
+                } catch (Exception | LinkageError e) {
+                    Log.e(TAG, "the storage service may still use the files of profile " + user, e);
+                }
+            }, TAG);
+            t.start();
+            t.join(STOP_MS);
+            if (t.isAlive()) Log.w(TAG, "the storage service does not answer, profile " + user + " stops without it");
         } catch (Exception | LinkageError e) {
             Log.e(TAG, "the storage service may still use the files of profile " + user, e);
         } finally {
@@ -152,7 +170,6 @@ public final class PopcanStorage {
         StorageSessionController c;
         ImmutableVolumeInfo vol;
         synchronized (stopping) {
-            stopping.add(user);
             for (long left; telling.contains(user) && (left = end - SystemClock.uptimeMillis()) > 0;) stopping.wait(left);
             c = controller;
             vol = mounted.remove(user);
@@ -168,6 +185,7 @@ public final class PopcanStorage {
                 Log.w(TAG, "the storage service still scans, profile " + user + " doesn't wait for it");
                 break;
             }
+            if (!stops(user)) return;
             if (now - detached >= DETACH_MS) {
                 c.notifyVolumeStateChangedBase(ejecting);
                 detached = now;
@@ -175,7 +193,7 @@ public final class PopcanStorage {
             scans = scans(uid);
             if (scans) SystemClock.sleep(LOOK_MS);
         }
-        release(user, uid);
+        if (stops(user)) release(user, uid);
     }
 
     private static void release(int user, int uid) throws IOException {

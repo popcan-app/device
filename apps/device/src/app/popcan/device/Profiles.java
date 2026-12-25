@@ -220,7 +220,15 @@ final class Profiles {
         return new JSONObject().put("profiles", new JSONArray(out));
     }
 
-    static synchronized JSONObject ensure(Context c, JSONObject p) throws Exception {
+    static JSONObject ensure(Context c, JSONObject p) throws Exception {
+        JSONObject profile = started(c, p);
+        int id = profile.getInt("user");
+        boolean storage = awaitStorage(c, id);
+        touch(id);
+        return profile.put("running", isRunning(c.getSystemService(UserManager.class), of(id))).put("storage", storage);
+    }
+
+    private static synchronized JSONObject started(Context c, JSONObject p) throws Exception {
         UserManager um = c.getSystemService(UserManager.class);
         if (p.has("user")) {
             int userId = Apps.user(p);
@@ -228,7 +236,6 @@ final class Profiles {
             Object existing = findUser(um, userId);
             if (existing == null) throw new Server.Failure("not_found", "no profile user " + userId);
             startUser(um, userId);
-            awaitStorage(c, userId);
             touch(userId);
             return toJson(c, um, existing).put("created", false);
         }
@@ -245,7 +252,6 @@ final class Profiles {
                     int id = userId(u);
                     if (id > 0 && TYPE_CLONE.equals(userType(u)) && name.equals(userName(u))) {
                         startUser(um, id);
-                        awaitStorage(c, id);
                         touch(id);
                         return toJson(c, um, u).put("created", false);
                     }
@@ -277,7 +283,6 @@ final class Profiles {
         int id = userId(created);
         PermissionPolicy.forgetUser(id);
         startUser(um, id);
-        awaitStorage(c, id);
         touch(id);
         return toJson(c, um, created).put("created", true);
     }
@@ -594,15 +599,17 @@ final class Profiles {
         return false;
     }
 
-    private static void awaitStorage(Context c, int userId) throws Exception {
+    private static boolean awaitStorage(Context c, int userId) throws Exception {
+        UserManager um = c.getSystemService(UserManager.class);
         long deadline = SystemClock.uptimeMillis() + STORAGE_TIMEOUT_MS;
         while (!hasStorage(c, userId)) {
-            if (SystemClock.uptimeMillis() >= deadline) {
-                Log.w("PopcanDevice", "profile " + userId + " has no shared storage");
-                return;
+            if (SystemClock.uptimeMillis() >= deadline || !isRunning(um, of(userId))) {
+                Log.w(App.TAG, "profile " + userId + " has no shared storage");
+                return false;
             }
             SystemClock.sleep(50);
         }
+        return true;
     }
 
     private static JSONObject toJson(Context c, UserManager um, Object u) throws Exception {
