@@ -94,6 +94,8 @@ public final class Patch {
                     List.of("Ljava/lang/String;", "Ljava/lang/String;"), SYSTEM_SERVICE, Patch::startServiceFromJar),
             new Target(TELEPHONY_REGISTRY, "systemRunning",
                     List.of(), "V", Patch::telephonyRunning),
+            new Target("Lcom/android/server/storage/StorageSessionController;", "onUnlockUser",
+                    List.of("I"), "V", Patch::shareStorage),
             new Target("Lcom/android/server/storage/StorageSessionController;", "onVolumeRemove",
                     List.of("Lcom/android/server/storage/ImmutableVolumeInfo;"), STORAGE_CONNECTION, Patch::endStorageSession));
 
@@ -516,6 +518,15 @@ public final class Patch {
                 new ImmutableInstruction21t(Opcode.IF_EQZ, 0, 3),
                 new ImmutableInstruction10x(Opcode.RETURN_VOID),
                 new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 4, 1, 2, 3, 4, 0, base),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID)));
+    }
+
+    static List<Method> shareStorage(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", List.of("I"), "V");
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/storage/PopcanStorage;", "unlocking", List.of("I"), "V");
+        return List.of(renamed(m), body(m, 2,
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 1, 0, 0, 0, 0, hook),
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 0, 1, 0, 0, 0, base),
                 new ImmutableInstruction10x(Opcode.RETURN_VOID)));
     }
 
