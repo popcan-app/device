@@ -206,6 +206,7 @@ type uplink struct {
 	dot  int
 	dots map[uint16]bool
 	far  map[byte]int
+	on   map[int]int
 	stop func()
 }
 
@@ -219,10 +220,22 @@ func sniff(t *testing.T) *uplink {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := &uplink{dots: map[uint16]bool{}, far: map[byte]int{}}
+	u := &uplink{dots: map[uint16]bool{}, far: map[byte]int{}, on: map[int]int{}}
 	done := make(chan struct{})
 	u.stop = func() { close(done); _ = unix.Close(fd) }
-	t.Cleanup(func() { u.stop() })
+	t.Cleanup(func() {
+		u.stop()
+		if !t.Failed() {
+			return
+		}
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		for index, n := range u.on {
+			if i, err := net.InterfaceByIndex(index); err == nil {
+				t.Logf("%d packets to or from the far host on %s", n, i.Name)
+			}
+		}
+	})
 	_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 200000})
 	go func() {
 		buf := make([]byte, 65536)
@@ -245,6 +258,11 @@ func sniff(t *testing.T) *uplink {
 				continue
 			}
 			hl := int(ip[0]&0x0f) * 4
+			if far := net.ParseIP(farPeer).To4(); far.Equal(ip[12:16]) || far.Equal(ip[16:20]) {
+				u.mu.Lock()
+				u.on[ll.Ifindex]++
+				u.mu.Unlock()
+			}
 			if len(ip) >= hl+8 && netip.AddrFrom4([4]byte(ip[16:20])).String() == farPeer && !(ip[9] == unix.IPPROTO_TCP && len(ip) < hl+20) &&
 				!(ip[9] == unix.IPPROTO_TCP && int(binary.BigEndian.Uint16(ip[2:])) <= hl+int(ip[hl+12]>>4)*4) {
 				u.mu.Lock()
