@@ -1074,6 +1074,18 @@ A tap two seconds after a browser came back to the front was `rejected`. The act
 - **No restart for it.** A `down` that waited only for the window to come up is not sent again when that window goes away on it: it was not closing before the `down`, which is what 79 asks for.
 - **The price.** A point where the top app never has a window, beside a dialog-sized activity for example, is `rejected` after that second instead of at once.
 
+## 142. An agent's text goes only where its taps may go (2026-12-25, amends 124)
+
+Decided by the agent; the maintainer may revisit.
+
+- **The app is the one Android has connected to the keyboard**, by its uid, not the last text field the keyboard heard of. `ime.*` of an agent is refused when that app is on the list or when an app of the list shows on a display where that app shows. A clone has the same package names, so it is held to the same list. An app without a task counts for every display.
+- **Not every display each time.** An app of the list on another display does not stop an agent from typing beside it, the same as for a tap that names its display.
+- **Checked, then compared.** The check reads windows and can't run on the main thread, where text is typed. The uid is compared again there, and a call that would reach another app is `rejected`.
+- **No field, no text.** Without a text field Android gives the keyboard a stand-in connection that says yes to everything. For an agent that is `no_editor` now, and the message names `input.key`. The stand-in is told by its identity, it is the connection of the binding itself, and not by an input type of 0, because terminals have connections of their own with that type.
+- **The owner's calls keep the stand-in.** The live screen sends every letter as `ime.commit`, so that is how the owner types into a terminal or a game.
+- **Answers to autofill and passkey requests are not for agents.** They put text into the app that asked, and only the server gives them. `autofill.fill` stays, it checks the display before it looks for a field.
+- **The other ways were gone through.** `input.*`, `ui.act` and `ui.global` check the display, `web.*` the app of the page, `browser.open` the browser, `notifications.action` the app of the notification, `display.launch` the app it leads to. `clipboard.set` reaches an app only through a paste, which is a key or an action. `nfc.*`, camera and microphone carry no text or keys and are not held to the list.
+
 ## 143. The storage service outlives a stopped profile, and a profile's storage that failed is mounted again (2026-12-25, amends 130, 132)
 
 - **What went wrong.** One process, MediaProvider, serves the shared storage of every user. Before `vold` unmounts a profile's storage it sends a signal to each process that has files open there. Android spares MediaProvider, which `vold` knows by its SELinux label. The container has no SELinux labels, so MediaProvider was ended like any app, and the storage of the whole phone went away and came back. It had such files open in two cases: a scan, which it queues at each mount and which can begin after the profile has begun to stop, and an app of another user that has a file of the profile open, because MediaProvider then holds the file too.

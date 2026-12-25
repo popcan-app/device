@@ -8,6 +8,7 @@ import android.view.KeyEvent;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.ExtractedText;
 import android.view.inputmethod.ExtractedTextRequest;
+import android.view.inputmethod.InputBinding;
 import android.view.inputmethod.InputConnection;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
@@ -17,6 +18,7 @@ import org.json.JSONObject;
 
 final class Ime {
     private static final String PREFS = "ime";
+    private static final String KEYS = "; an app that reads keys itself takes them from input.key";
     private static final Object lock = new Object();
     private static JSONObject editor;
     private static boolean shown;
@@ -34,6 +36,16 @@ final class Ime {
     static String editorPackage() {
         JSONObject e = editor;
         return e == null ? null : e.optString("package", null);
+    }
+
+    /** The app Android has connected to the keyboard, with or without a text field; -1 for none. */
+    static int boundUid() throws Exception {
+        return onMain(() -> bound(Keyboard.current));
+    }
+
+    private static int bound(Keyboard k) {
+        InputBinding b = k == null ? null : k.getCurrentInputBinding();
+        return b == null ? -1 : b.getUid();
     }
 
     static JSONObject state() throws JSONException {
@@ -96,7 +108,7 @@ final class Ime {
             int display = p.getInt("display");
             if (!editorMatchesDisplay(display)) {
                 if (Ui.commitOnDisplay(display, text)) return new JSONObject();
-                throw new Server.Failure("no_editor", "no text field has focus on display " + display);
+                throw new Server.Failure("no_editor", "no text field has focus on display " + display + KEYS);
             }
         }
         int cursor = p.optInt("cursor", 1);
@@ -135,7 +147,7 @@ final class Ime {
         int meta = p.optInt("meta", 0);
         String action = p.optString("action", "press");
         int repeat = Math.max(1, p.optInt("repeat", 1));
-        return result(ic -> {
+        return result(false, ic -> {
             boolean ok = true;
             for (int i = 0; i < repeat; i++) {
                 long t = SystemClock.uptimeMillis();
@@ -197,8 +209,18 @@ final class Ime {
     }
 
     private static JSONObject result(Op op) throws Exception {
+        return result(Agents.asking(), op);
+    }
+
+    private static JSONObject result(boolean field, Op op) throws Exception {
+        Integer checked = Agents.typingInto();
         return onMain(() -> {
-            boolean ok = op.run(connection());
+            InputConnection ic = connection();
+            if (checked != null && checked != bound(Keyboard.current)) {
+                throw new Server.Failure("rejected", "another app took the keyboard meanwhile");
+            }
+            if (field && standIn(ic)) throw new Server.Failure("no_editor", "no text field has focus" + KEYS);
+            boolean ok = op.run(ic);
             if (!ok) throw new Server.Failure("rejected", "the editor rejected the call");
             return new JSONObject();
         });
@@ -216,14 +238,20 @@ final class Ime {
         if (!p.has("display")) return;
         int display = p.optInt("display", 0);
         if (!editorMatchesDisplay(display)) {
-            throw new Server.Failure("no_editor", "no text field has focus on display " + display);
+            throw new Server.Failure("no_editor", "no text field has focus on display " + display + KEYS);
         }
+    }
+
+    /** Without a text field Android connects the keyboard to a stand-in, which takes every text and at most presses keys. */
+    private static boolean standIn(InputConnection ic) {
+        InputBinding b = Keyboard.current.getCurrentInputBinding();
+        return b != null && b.getConnection() == ic;
     }
 
     private static InputConnection connection() throws Server.Failure {
         Keyboard k = Keyboard.current;
         InputConnection ic = k == null ? null : k.getCurrentInputConnection();
-        if (ic == null || k.getCurrentInputEditorInfo() == null) throw new Server.Failure("no_editor", "no text field has focus");
+        if (ic == null || k.getCurrentInputEditorInfo() == null) throw new Server.Failure("no_editor", "no text field has focus" + KEYS);
         return ic;
     }
 

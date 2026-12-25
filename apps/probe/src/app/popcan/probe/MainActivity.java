@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("overlay")) overlay(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("popup")) popup(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("sensitive")) sensitive(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("keys")) keys(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("row")) row(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("reader")) reader(getIntent().getStringExtra("id"));
         String perms = getIntent().getStringExtra("perms");
@@ -757,6 +758,25 @@ public class MainActivity extends Activity {
         plain.setText("Plain text");
         root.addView(plain, 0);
         root.post(() -> log("sensitive " + id + " shown"));
+    }
+
+    private void keys(String id) {
+        android.view.View v = new android.view.View(this);
+        v.setFocusable(true);
+        v.setFocusableInTouchMode(true);
+        v.setOnKeyListener((w, code, e) -> {
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) log("key " + id + " " + code);
+            return code != android.view.KeyEvent.KEYCODE_BACK;
+        });
+        root.addView(v, 0, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, getResources().getDisplayMetrics().heightPixels / 4));
+        v.requestFocus();
+        root.postDelayed(() -> focused(v, id, 100), 1000);
+    }
+
+    private void focused(android.view.View v, String id, int looks) {
+        boolean on = v.isFocused() && hasWindowFocus();
+        if (on || looks == 0) log("keys " + id + " " + on);
+        else root.postDelayed(() -> focused(v, id, looks - 1), 100);
     }
 
     private void reader(String id) {

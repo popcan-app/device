@@ -14,8 +14,10 @@ public final class AgentPolicyTest {
     }
 
     public static void main(String[] args) {
-        for (String m : new String[] {"a11y.set", "ui.subscribe", "ui.views", "ime.text"}) check(m, AgentPolicy.ownerOnly(m), true);
-        for (String m : new String[] {"ui.tree", "a11y.state", "input.tap"}) check(m, AgentPolicy.ownerOnly(m), false);
+        for (String m : new String[] {"a11y.set", "ui.subscribe", "ui.views", "ime.text", "autofill.offer", "autofill.respond", "passkey.respond"}) {
+            check(m, AgentPolicy.ownerOnly(m), true);
+        }
+        for (String m : new String[] {"ui.tree", "a11y.state", "input.tap", "ime.commit", "ime.key", "autofill.fill"}) check(m, AgentPolicy.ownerOnly(m), false);
         for (String m : new String[] {"ui.tree", "ui.find", "ui.act", "ui.capture", "ui.views", "ui.later"}) check(m + " of the owner", AgentPolicy.readsForOwner(m), true);
         for (String m : new String[] {"ui.watch", "ui.subscribe", "ui.global", "display.screenshot", "input.tap", "web.text"}) {
             check(m + " of the owner", AgentPolicy.readsForOwner(m), false);
@@ -34,6 +36,14 @@ public final class AgentPolicyTest {
 
         for (String m : new String[] {"ui.tree", "ui.find", "ui.wait", "ui.capture", "ui.scrollTo", "display.screenshot"}) check(m, AgentPolicy.reads(m), true);
         for (String m : new String[] {"ui.act", "ui.global", "input.tap", "display.launch"}) check(m, AgentPolicy.reads(m), false);
+
+        List<AgentPolicy.Front> shown = List.of(new AgentPolicy.Front(0, 0, "com.example.a"), new AgentPolicy.Front(3, 0, "com.example.b"),
+                new AgentPolicy.Front(4, 10, "com.example.a"), new AgentPolicy.Front(5, 0, "com.example.a"));
+        check("typing into an app on two displays", AgentPolicy.typedOn(shown, List.of("com.example.a"), 0), Set.of(0, 5));
+        check("typing into its clone", AgentPolicy.typedOn(shown, List.of("com.example.a"), 10), Set.of(4));
+        check("typing into one of a shared uid", AgentPolicy.typedOn(shown, List.of("com.example.x", "com.example.b"), 0), Set.of(3));
+        check("typing into an app without a task", AgentPolicy.typedOn(shown, List.of("com.example.b"), 10), Set.of(AgentPolicy.ANYWHERE));
+        check("typing into nobody", AgentPolicy.typedOn(shown, List.of(), 0), Set.of(AgentPolicy.ANYWHERE));
 
         Set<String> unread = Set.of("com.example.bank");
         check("another app", AgentPolicy.refused(unread, List.of("com.example.bank2", "com.example")), null);

@@ -5,10 +5,11 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 
 final class AgentPolicy {
     static final int NOWHERE = -2, ANYWHERE = -1;
-    private static final Set<String> OWNER = Set.of("a11y.set", "ui.subscribe", "ui.views", "ime.text");
+    private static final Set<String> OWNER = Set.of("a11y.set", "ui.subscribe", "ui.views", "ime.text", "autofill.offer", "autofill.respond", "passkey.respond");
     private static final Set<String> ACTS = Set.of("ui.act", "ui.global");
 
     private AgentPolicy() {}
@@ -34,6 +35,24 @@ final class AgentPolicy {
     /** Whether the owner's own call reads an app too, which "do not read this app" refuses as well; pictures stay. */
     static boolean readsForOwner(String method) {
         return method.startsWith("ui.") && !Set.of("ui.watch", "ui.subscribe", "ui.global").contains(method);
+    }
+
+    static final class Front {
+        final int display, user;
+        final String pkg;
+
+        Front(int display, int user, String pkg) {
+            this.display = display;
+            this.user = user;
+            this.pkg = pkg;
+        }
+    }
+
+    /** The displays where the app that has the keyboard shows; every display when that is not known. */
+    static Set<Integer> typedOn(Collection<Front> shown, Collection<String> packages, int user) {
+        Set<Integer> out = new TreeSet<>();
+        for (Front f : shown) if (f.user == user && packages.contains(f.pkg)) out.add(f.display);
+        return out.isEmpty() ? Collections.singleton(ANYWHERE) : out;
     }
 
     static String refused(Collection<String> unread, Collection<String> packages) {

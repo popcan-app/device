@@ -402,7 +402,14 @@ may change.
 | `device.storage` | | `{dataBytes, dataTotal, dataFree}`: the data partition, in bytes |
 
 `ime.*` calls that act on text need a focused editor and the Popcan keyboard
-as the current input method; otherwise they fail with `no_editor`.
+as the current input method; otherwise they fail with `no_editor`. Without a
+text field Android connects the keyboard to a stand-in that takes any text and
+turns at most a single character into a key press. The owner's calls go to it as
+before, an agent's `ime.commit`, `ime.compose`, `ime.finishCompose`,
+`ime.delete`, `ime.select` and `ime.action` are `no_editor` then. An app that
+reads keys itself (a terminal, a game, a page with input of its own) takes them
+from `input.key`; `ime.key` works there too. An app that gives the keyboard a
+connection of its own counts as a text field, whatever it does with the text.
 
 ## Events
 
@@ -1659,13 +1666,19 @@ device itself keeps to the list `excludePackages` of `a11y.set`, whatever its
   the list has a visible task or window on the display they name; without a
   display, on any. Input waiting for its turn is checked again when it comes,
   an answer that shows a screen again before it is sent.
-- `ime.*` is `excluded` while the focused editor belongs to such an app, and
-  every method whose `package`, notification `key`, web page or folder under
-  `Android/media` does, a `files.move` or `files.delete` of a folder around
-  that one too; so is a `display.launch` whose `uri` leads to one.
+- `ime.*` is `excluded` while an app of the list has the keyboard, with or
+  without a text field, in the main profile or a clone, or shows on a display
+  where the app with the keyboard shows. When Android names no such app or
+  display, every display counts. A call is `rejected` when the keyboard went to
+  another app after the check.
+- Every method whose `package`, notification `key`, web page or folder under
+  `Android/media` belongs to such an app is `excluded`, a `files.move` or
+  `files.delete` of a folder around that one too; so is a `display.launch` whose
+  `uri` leads to one.
 - `web.pages`, `notifications.list` and `logs.read` leave out what belongs to
   such an app.
-- `a11y.set`, `ui.subscribe`, `ui.views` and `ime.text` are `rejected`.
+- `a11y.set`, `ui.subscribe`, `ui.views`, `ime.text`, `autofill.offer`,
+  `autofill.respond` and `passkey.respond` are `rejected`.
 
 What an app marks as sensitive for accessibility is withheld from agents
 in every `mode` that reads, with everything inside it: such a `Node` has `sensitive:true`, its

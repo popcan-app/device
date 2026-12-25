@@ -16,6 +16,7 @@ import org.json.JSONObject;
 /** Calls the server makes for an agent or a skill: refused for the apps the owner keeps from them, and without sensitive content. */
 final class Agents {
     private static final ThreadLocal<Boolean> asking = new ThreadLocal<>(), reading = new ThreadLocal<>();
+    private static final ThreadLocal<Integer> typing = new ThreadLocal<>();
 
     private Agents() {}
 
@@ -38,6 +39,7 @@ final class Agents {
             return filter(app, method, r);
         } finally {
             asking.remove();
+            typing.remove();
         }
     }
 
@@ -66,7 +68,7 @@ final class Agents {
 
     private static void named(App app, String method, JSONObject p) throws Exception {
         if (p.has("package")) app(p.optString("package"));
-        if (method.startsWith("ime.")) app(Ime.editorPackage());
+        if (method.startsWith("ime.")) typing(app);
         if (method.startsWith("browser.")) app(Browser.CHROMIUM);
         if (method.startsWith("notifications.") && p.has("key")) apps(AgentPolicy.ofKey(p.optString("key")));
         if (method.startsWith("files.")) {
@@ -78,6 +80,28 @@ final class Agents {
         if (method.startsWith("web.") && !method.equals("web.pages")) {
             apps(webApps(app, AgentPolicy.page(p.optString("page"), p.optString("target"), p.optString("browser"))));
         }
+    }
+
+    private static void typing(App app) throws Exception {
+        app(Ime.editorPackage());
+        int uid = Ime.boundUid();
+        typing.set(uid);
+        String[] of = uid < 0 ? null : app.getPackageManager().getPackagesForUid(uid);
+        List<String> packages = of == null ? Collections.emptyList() : Arrays.asList(of);
+        apps(packages);
+        List<AgentPolicy.Front> shown = new ArrayList<>();
+        for (ActivityManager.RunningTaskInfo t : app.getSystemService(ActivityManager.class).getRunningTasks(100)) {
+            if (!t.isVisible()) continue;
+            for (ComponentName c : new ComponentName[] {t.topActivity, t.baseActivity}) {
+                if (c != null) shown.add(new AgentPolicy.Front(Browser.display(t), Browser.user(t), c.getPackageName()));
+            }
+        }
+        for (int display : AgentPolicy.typedOn(shown, packages, uid / 100000)) screen(display);
+    }
+
+    /** The app whose keyboard was checked for this call, null when nothing is kept from agents. */
+    static Integer typingInto() {
+        return typing.get();
     }
 
     private static Collection<String> webApps(App app, String page) throws Server.Failure {
@@ -103,6 +127,10 @@ final class Agents {
                 });
             case "notifications.list":
                 return keep(r, "notifications", o -> !Reach.unread().contains(o.optString("package")));
+            case "ime.state":
+                JSONObject editor = r.optJSONObject("editor");
+                if (editor != null) app(editor.optString("package"));
+                return r;
             case "logs.read":
                 Set<Integer> uids = new HashSet<>();
                 for (String pkg : Reach.unread()) {
