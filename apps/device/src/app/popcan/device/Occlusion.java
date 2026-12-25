@@ -9,7 +9,7 @@ final class Occlusion {
     private static final String ENTRY = "* package=";
     private static final String DROP = "Dropping untrusted touch event due to ", OCCLUDED = "Untrusted touch due to occlusion";
     private static final String UNCONNECTED = "Not sending touch to ", NO_CONNECTION = " because there's no corresponding connection";
-    private static final String MISDIRECTED = "Dropping injected touch event: ", SINKING = "Not sending touch gesture to ", SINK = " ActivityRecordInputSink ", SYSTEM = " owned by uid 1000.";
+    private static final String MISDIRECTED = "Dropping injected touch event: ", SINKING = "Not sending touch gesture to ", SINK = " ActivityRecordInputSink ", SYSTEM = " owned by uid 1000.", NOTHING = "Dropping injected touch event: No valid window target ";
     private static final int MAX_NAME = 128;
     private static final float NEAR = 1.5f;
 
@@ -62,7 +62,8 @@ final class Occlusion {
         for (String m : messages) {
             String t = m.trim();
             if (t.startsWith(DROP) || t.startsWith(STACK) || t.startsWith(OCCLUDED)) return false;
-            if (t.startsWith(MISDIRECTED)) sink = t.contains(SINK) && t.endsWith(SYSTEM);
+            if (t.startsWith(NOTHING)) sink = true;
+            else if (t.startsWith(MISDIRECTED)) sink = t.contains(SINK) && t.endsWith(SYSTEM);
             else if (t.startsWith(SINKING) || t.startsWith(UNCONNECTED)) sink = t.contains(SINK);
         }
         return sink;

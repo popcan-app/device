@@ -83,6 +83,12 @@ public final class OcclusionTest {
                 "Dropping injected touch event: Injected event targeted at uid 10075 would be dispatched to window 'a1 Dialog' owned by uid 1000.")), false);
         check("an app's window named like a sink", Occlusion.starting(List.of(misdirected, sinking,
                 "Dropping injected touch event: Injected event targeted at uid 10075 would be dispatched to window 'a1 ActivityRecordInputSink x' owned by uid 10090.")), false);
+        String nothing = "Dropping injected touch event: No valid window target for injection into uid 10075.";
+        check("no window between the last app's sink and the next app", Occlusion.starting(List.of(misdirected, sinking, misdirected, nothing)), true);
+        check("no window at the first try", Occlusion.starting(List.of(nothing)), true);
+        check("another window came after the gap", Occlusion.starting(List.of(misdirected, nothing,
+                "Dropping injected touch event: Injected event targeted at uid 10075 would be dispatched to window 'a1 Dialog' owned by uid 10090.")), false);
+        check("a drop beats a gap", Occlusion.starting(List.of(nothing, "Dropping untrusted touch event due to com.overlay/10090")), false);
         check("a drop beats a sink", Occlusion.starting(List.of(sinking, "Dropping untrusted touch event due to com.overlay/10090")), false);
 
         check("nothing dropped", Occlusion.find(List.of("Dropping event because no targets were found: MotionEvent(...)"), at), null);
