@@ -4,6 +4,7 @@ package it
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
@@ -179,14 +180,28 @@ func key(id string, users ...int) proto.Passkey {
 
 func confirmed[T any](t *testing.T, sub *proto.Subscription, name string) T {
 	t.Helper()
+	var last error
 	for range 30 {
-		_, _ = dev.UiAct(ctxFor(t, 20*time.Second), proto.UIAct{Selector: proto.Selector{Text: "Continue", Exact: true, Package: selectorPkg}, Action: "click", TimeoutMs: 1000})
+		_, last = dev.UiAct(ctxFor(t, 20*time.Second), proto.UIAct{Selector: proto.Selector{Text: "Continue", Exact: true, Package: selectorPkg}, Action: "click", TimeoutMs: 1000})
 		if v, ok := nextEvent[T](t, sub, name, time.Second); ok {
 			return v
 		}
 	}
-	t.Fatalf("no %s after the system's sheet", name)
+	t.Fatalf("no %s after the system's sheet: %v; %s", name, last, windows(t))
 	panic("unreachable")
+}
+
+func windows(t *testing.T) string {
+	t.Helper()
+	tree, err := dev.UiTree(ctxFor(t, 20*time.Second), proto.UITree{Compact: true})
+	if err != nil {
+		return "ui.tree: " + err.Error()
+	}
+	seen := []string{"windows"}
+	for _, w := range tree.Windows {
+		seen = append(seen, fmt.Sprintf("%s %q with %d nodes", w.Package, w.Title, len(w.Nodes)))
+	}
+	return strings.Join(seen, ", ")
 }
 
 func probeLogged(t *testing.T, since int64, want string) {
@@ -201,7 +216,7 @@ func signIn(t *testing.T, user int) {
 	t.Helper()
 	sub := dev.Subscribe(64, "passkey.*")
 	defer sub.Close()
-	since := time.Now().UnixMilli() - 500
+	since := time.Now().UnixMilli()
 	launchIn(t, user, url.Values{"passkey": {"get"}, "rp": {loginRP}})
 	g := confirmed[proto.PasskeyGet](t, sub, proto.EventPasskeyGet)
 	if g.AndroidUser != user || g.Package != probePkg {
