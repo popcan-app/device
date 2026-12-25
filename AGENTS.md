@@ -38,7 +38,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `scripts/go-licenses.sh`, `scripts/check-licenses.sh`: the licence texts the build puts under `/system/etc/popcan/licenses/`; `THIRD-PARTY-GO` lists the Go modules in the image
 - `scripts/measure-reading.sh`: CPU and memory of a phone at rest, for comparing the positions of reading (DECISIONS 131)
 - `scripts/binder-majors.sh`: the device majors of the kernel's binder driver, C or Rust, for `boot.sh` and CI; `scripts/browser-behind.sh`: the nightly check that the pinned browser release is the newest
-- `scripts/boot.sh`: runs the image the way Popcan's Docker provider does; `check-fast.sh` and `fuzz.sh` come from `formula sync`
+- `scripts/boot.sh`: runs the image the way Popcan's server does; `check-fast.sh` and `fuzz.sh` come from `formula sync`
 
 ## Commands
 
@@ -65,5 +65,5 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - What agents and skills may not see or do is decided on the phone: `Agents` wraps every call marked `as:"agent"`, and the plain rules are in `AgentPolicy` (DECISIONS 124). A new method that shows a screen, or names an app in a parameter other than `package`, needs a line there and in `AgentPolicyTest`.
 - Android runs the system app once more in a clone profile for its autofill and passkeys. That copy starts nothing of its own (`App.onCreate`) and hands every request to the main user's process through `Clones$Provider`, which takes the profile from the caller's uid (DECISIONS 141).
 - The `AutofillService` is a parse boundary (SEC-2): the app-supplied `AssistStructure` an autofill request carries is parsed only in `Autofill`/`AutofillFields`, with caps on the fields it reports, and nothing in it (package name, web domain, field text) raises trust — the web domain is honoured only for the pinned Chromium via `TrustedChromium`/`AutofillIdentity` (DECISIONS 105).
-- Changing what the image needs from the host or the container spec means changing Popcan's Docker provider (popcan-app/popcan) and `scripts/boot.sh` in the same piece of work.
+- Changing what the image needs from the host or the container spec means changing Popcan's provider (`internal/devices/docker` in popcan-app/popcan) and `scripts/boot.sh` in the same piece of work.
 - An image change is verified by booting it with `scripts/boot.sh` in the Lima VM and running the checks in `README.md#verified`; afterwards `docker system prune -af --volumes` and `fstrim` the VM.

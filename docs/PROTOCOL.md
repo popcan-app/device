@@ -9,7 +9,7 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
 
 - Abstract unix socket `@popcan.device` inside Android's network
   namespace. Popcan's server reaches it, and every other socket in this
-  document, from a sidecar container that shares that namespace (Docker
+  document, from a sidecar container that shares that namespace (Podman
   `--network container:<android>`) and runs as uid 0: abstract sockets
   belong to the network namespace, so a plain `connect()` works and no adb
   is involved. For debugging, `adb forward tcp:7100
@@ -35,19 +35,19 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
   network: root, system, shell and the sidecar listen and answer there (a
   listener on `[::]:7300` is reachable at that interface's address), apps
   can't reach it or answer from it (see [App isolation](#app-isolation)),
-  and Android's own networking never sees it. Popcan's Docker provider
+  and Android's own networking never sees it. Popcan's server
   creates the container on an internal bridge for its sidecars and connects
   the uplink before starting it:
 
   ```sh
-  docker network create --internal popcan-devices
-  docker network create popcan-uplink
-  docker create --name dev1 --network popcan-devices … ghcr.io/popcan-app/device:16 …
-  docker network connect popcan-uplink dev1
-  docker start dev1
+  podman network create --internal popcan-devices
+  podman network create popcan-uplink
+  podman create --name dev1 --network popcan-devices … ghcr.io/popcan-app/device:16 …
+  podman network connect popcan-uplink dev1
+  podman start dev1
   ```
 
-  Docker numbers the interfaces in its own order (the uplink may be `eth0`
+  The engine numbers the interfaces in its own order (the uplink may be `eth0`
   or `eth1`), which doesn't matter. Connect the uplink before the start;
   a management network may also be connected while the device runs, and is
   guarded within 2 seconds. Without any uplink the device has no internet,
@@ -1384,7 +1384,7 @@ Apps must not reach what only the portal should: root adbd, the sidecars' listen
 - the extra ports set with `net.isolation.set`, such as a sidecar's API port, on the same addresses;
 - anything through the interfaces the container runtime created (every interface present before Android starts, such as `eth0` and `eth1`, and any `eth<N>` connected later) and anything in their subnets, except DNS (port 53) to the runtime's resolvers there;
 - `169.254.0.0/16` (cloud metadata services such as `169.254.169.254`), always;
-- the extra subnets set with `net.isolation.set`: the Docker host's other addresses and the host's LAN, where the Popcan panel or other devices' published ports listen.
+- the extra subnets set with `net.isolation.set`: the host's other addresses and the host's LAN, where the Popcan panel or other devices' published ports listen.
 
 A route's or the MITM's listener port stays guarded for the rest of the boot after the route goes away, and a new one is guarded before any app is steered to it. A sidecar port that serves no route, such as its API, belongs in `ports` before it starts listening.
 

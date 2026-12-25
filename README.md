@@ -33,7 +33,7 @@ What it adds to redroid:
 - **Fingerprint and face unlock answered from the portal**: fake AIDL HALs with working enrolment; when an app calls `BiometricPrompt`, the socket raises `biometric.prompt` and the portal answers `match` or `no_match`.
 - **Chromium 160** ([popcan-app/browser](https://github.com/popcan-app/browser)) behind the system app's browser router (a Chromium window per display and profile slot via `app.popcan.browser.SLOT`, idle compositor throttling via `debug.popcan.hwc.idle`, and root/shell-only WebView DevTools on `ro.build.type=user` builds), checked at build time for checksum, package, signer, ABI and uncompressed libraries.
 - **Wi-Fi from boot**: a simulated access point `FizzBuzz` the device joins at boot, with no privileges beyond Android's own (see [Wi-Fi](#wi-fi)).
-- **A private network for the sidecars**: the container can sit on an internal Docker network next to its uplink; root and the sidecar listen and answer there, apps can't reach it, and Android keeps using the uplink (see [Container networks](#container-networks)).
+- **A private network for the sidecars**: the container can sit on an internal container network next to its uplink; root and the sidecar listen and answer there, apps can't reach it, and Android keeps using the uplink (see [Container networks](#container-networks)).
 - **A device identity set by whoever runs it**: model, manufacturer, brand, device, build number, fingerprint, serial, device name and MAC addresses, at runtime (see [Identity](#identity)).
 - **No status bar**: the main screen has no clock, icons or notification area, and apps start at its top edge ([docs/DECISIONS.md](docs/DECISIONS.md) 71); notifications reach the server through `notification.*`.
 - **App compilation on request**: Android's nightly compilation of apps is not scheduled on a phone that is never idle; `packages.dexopt` runs it when the server asks ([docs/DECISIONS.md](docs/DECISIONS.md) 117).
@@ -44,7 +44,7 @@ What it adds to redroid:
 
 ## Running it
 
-The host kernel needs binder (built-in `CONFIG_ANDROID_BINDERFS=y` on Alpine `linux-lts`, or `modprobe binder_linux` from `linux-modules-extra` on Ubuntu/Debian; since Linux 7.4 the driver is called `rust_binder`, which `scripts/boot.sh` takes too and no boot has tested yet) and PSI (`/proc/pressure`; pass `psi=1` on kernels built with `CONFIG_PSI_DEFAULT_DISABLED=y` such as Alpine `linux-lts` so Android's `lmkd` does not block `ActivityManagerService`). Nothing else on the host changes; `mac80211_hwsim` is not required. [scripts/boot.sh](scripts/boot.sh) runs the image the way Popcan's Docker provider does, without `--privileged`:
+The host kernel needs binder (built-in `CONFIG_ANDROID_BINDERFS=y` on Alpine `linux-lts`, or `modprobe binder_linux` from `linux-modules-extra` on Ubuntu/Debian; since Linux 7.4 the driver is called `rust_binder`, which `scripts/boot.sh` takes too and no boot has tested yet) and PSI (`/proc/pressure`; pass `psi=1` on kernels built with `CONFIG_PSI_DEFAULT_DISABLED=y` such as Alpine `linux-lts` so Android's `lmkd` does not block `ActivityManagerService`). Nothing else on the host changes; `mac80211_hwsim` is not required. [scripts/boot.sh](scripts/boot.sh) runs the image the way Popcan does with Podman, without `--privileged`:
 
 ```sh
 IMAGE=ghcr.io/popcan-app/device:16 bash scripts/boot.sh
@@ -95,14 +95,14 @@ The image never loads kernel modules itself.
 
 ### Container networks
 
-The device may sit on several Docker networks. The one holding the container's default route is the uplink: Android's Wi-Fi is NATed through it. Every other network is a management network for Popcan's sidecars: root, system, shell and the sidecar listen and answer on its interface (a sidecar on `[::]:7300` is reachable at that address from the network), apps can't reach it or answer from it, and Android never manages it. Popcan's Docker provider uses an internal bridge for its sidecars plus an uplink:
+The device may sit on several container networks. The one holding the container's default route is the uplink: Android's Wi-Fi is NATed through it. Every other network is a management network for Popcan's sidecars: root, system, shell and the sidecar listen and answer on its interface (a sidecar on `[::]:7300` is reachable at that address from the network), apps can't reach it or answer from it, and Android never manages it. Popcan's server uses an internal bridge for its sidecars plus an uplink:
 
 ```sh
-docker network create --internal popcan-devices
-docker network create popcan-uplink
-docker create --name dev1 --network popcan-devices … ghcr.io/popcan-app/device:16 …
-docker network connect popcan-uplink dev1
-docker start dev1
+podman network create --internal popcan-devices
+podman network create popcan-uplink
+podman create --name dev1 --network popcan-devices … ghcr.io/popcan-app/device:16 …
+podman network connect popcan-uplink dev1
+podman start dev1
 ```
 
 Connect the uplink before the start; a management network connected while the device runs is guarded within 2 seconds. Details: [docs/PROTOCOL.md](docs/PROTOCOL.md#transport), [docs/DECISIONS.md](docs/DECISIONS.md) (55).
