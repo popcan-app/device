@@ -3,6 +3,9 @@
 package it
 
 import (
+	"io"
+	"net"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -120,5 +123,104 @@ func TestAPageIsReadWhileHidden(t *testing.T) {
 	t.Logf("let go after %v", time.Since(read).Round(time.Millisecond))
 	if reader, listed := noticed(t); reader != "false" || listed != "false" {
 		t.Errorf("15 s after a page: an app sees reader %s, listed %s", reader, listed)
+	}
+}
+
+func TestOffIsNotUndoneByAListSetMeanwhile(t *testing.T) {
+	phase(t, "")
+	if err := dev.Hello().Require(proto.FeatureReadingModes); err != nil {
+		t.Skip(err)
+	}
+	ctx := ctxFor(t, 3*time.Minute)
+	none := []string{}
+	t.Cleanup(func() {
+		_, _ = dev.A11ySet(ctxFor(t, 30*time.Second), proto.A11yConfig{Mode: proto.ReadingHidden, ExcludePackages: &none})
+	})
+	undone := 0
+	for range 20 {
+		setReading(t, proto.ReadingHidden)
+		stop, stopped := make(chan struct{}), make(chan error, 1)
+		go func() {
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					stopped <- nil
+					return
+				default:
+				}
+				list := []string{"com.example.a", "com.example.b"}[:1+i%2]
+				if _, err := dev.A11ySet(ctx, proto.A11yConfig{ExcludePackages: &list}); err != nil {
+					stopped <- err
+					return
+				}
+			}
+		}()
+		time.Sleep(30 * time.Millisecond)
+		_, err := dev.A11ySet(ctx, proto.A11yConfig{Mode: proto.ReadingOff})
+		time.Sleep(50 * time.Millisecond)
+		close(stop)
+		if stopErr := <-stopped; err != nil || stopErr != nil {
+			t.Fatal(err, stopErr)
+		}
+		st, err := dev.A11yState(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode != proto.ReadingOff {
+			undone++
+		}
+	}
+	if undone > 0 {
+		t.Errorf("%d of 20 times reading was on again after off", undone)
+	}
+}
+
+func TestAnAgentsPageReadEndsWithOff(t *testing.T) {
+	phase(t, "")
+	if err := dev.Hello().Require(proto.FeatureReadingModes); err != nil {
+		t.Skip(err)
+	}
+	owner := ctxFor(t, 3*time.Minute)
+	agent := proto.AsAgent(owner)
+	t.Cleanup(func() {
+		_, _ = dev.A11ySet(ctxFor(t, 30*time.Second), proto.A11yConfig{Mode: proto.ReadingHidden})
+		_, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: chromiumPkg})
+	})
+	l, err := net.Listen("tcp", "127.0.0.1:"+webPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan struct{}, 8)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.URL.Path == "/slow" {
+			asked <- struct{}{}
+			time.Sleep(3 * time.Second)
+		}
+		_, _ = io.WriteString(w, "<!doctype html><title>Popcan it</title><p>Text")
+	})}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	web := "http://127.0.0.1:" + webPort
+	setReading(t, proto.ReadingHidden)
+	if _, err := dev.BrowserOpen(owner, proto.BrowserOpen{Display: 0, URL: web + "/off"}); err != nil {
+		t.Fatal(err)
+	}
+	page := waitPage(t, 0, "/off")
+	ended := make(chan error, 1)
+	go func() {
+		_, err := dev.WebNavigate(agent, proto.WebNavigate{Page: page.Page, URL: web + "/slow"})
+		ended <- err
+	}()
+	select {
+	case <-asked:
+	case err := <-ended:
+		t.Fatalf("the page was not asked for: %v", err)
+	}
+	if _, err := dev.A11ySet(owner, proto.A11yConfig{Mode: proto.ReadingOff}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ended; !proto.IsCode(err, proto.CodeReadingOff) {
+		t.Errorf("an agent's page call that ran when reading went off: %v", err)
 	}
 }
