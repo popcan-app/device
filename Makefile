@@ -22,6 +22,7 @@ test:
 	sh build/checks_test.sh
 	sh build/layers/test.sh
 	bash scripts/bump-browser_test.sh
+	bash scripts/browser-behind_test.sh
 	bash scripts/binder-majors_test.sh
 	bash scripts/it-shard_test.sh
 	bash scripts/image-changed_test.sh
