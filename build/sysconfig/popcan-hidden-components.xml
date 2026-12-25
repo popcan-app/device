@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <config>
+    <component-override package="android.ext.services">
+        <component class="com.android.adservices.service.common.AdExtBootCompletedReceiver" enabled="false" />
+    </component-override>
     <component-override package="com.android.webview">
         <component class="org.chromium.android_webview.devui.LauncherActivity" enabled="false" />
     </component-override>

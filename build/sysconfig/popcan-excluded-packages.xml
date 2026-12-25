@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <config>
+    <install-in-user-type package="com.android.adservices.api">
+        <do-not-install-in user-type="FULL" />
+        <do-not-install-in user-type="SYSTEM" />
+        <do-not-install-in user-type="PROFILE" />
+    </install-in-user-type>
     <install-in-user-type package="com.android.ondevicepersonalization.services">
         <do-not-install-in user-type="FULL" />
         <do-not-install-in user-type="SYSTEM" />
