@@ -83,6 +83,7 @@ const (
 	FeatureReadingModes       = "readingModes"
 	FeatureFileExpect         = "fileExpect"
 	FeatureCalendarAccounts   = "calendarAccounts"
+	FeatureScreenFrames       = "screenFrames"
 )
 
 var Features = []string{
@@ -113,7 +114,7 @@ var Features = []string{
 	FeatureUIMoving,
 	FeatureAgentCalls,
 	FeatureUIBrief, FeatureFileExpect, FeatureReadingModes,
-	FeatureCalendarAccounts,
+	FeatureCalendarAccounts, FeatureScreenFrames,
 }
 
 type Image struct {

@@ -100,6 +100,7 @@ type Server struct {
 	calls      []string
 	uploads    map[string]proto.UploadEntry
 	keyframes  int
+	bitRate    int
 	dnsOff     map[string]bool
 	nextID     int
 	closed     bool
@@ -227,6 +228,12 @@ func (s *Server) Update(f func(*State)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f(&s.st)
+}
+
+func (s *Server) ScreenBitRate() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bitRate
 }
 
 func (s *Server) Keyframes() int {
@@ -604,8 +611,17 @@ func (s *Server) serveScreen(nc net.Conn) {
 		refuse(nc, proto.CodeNotFound)
 		return
 	}
+	if req.Framing != "" && req.Framing != proto.FramingLength {
+		refuse(nc, proto.CodeBadParams)
+		return
+	}
 	w, h := scale(d.Width, d.Height, req.MaxSize)
-	if reply(nc, map[string]any{"ok": true, "width": w &^ 7, "height": h &^ 7, "codec": "h264", "format": "annexb", "display": req.Display}) != nil {
+	head := map[string]any{"ok": true, "width": w &^ 7, "height": h &^ 7, "codec": "h264", "format": "annexb", "display": req.Display}
+	if req.Framing != "" {
+		head["framing"] = req.Framing
+		data = append(binary.BigEndian.AppendUint32(nil, uint32(len(data))), data...)
+	}
+	if reply(nc, head) != nil {
 		return
 	}
 	go func() { _, _ = nc.Write(data) }()
@@ -616,12 +632,19 @@ func (s *Server) serveScreen(nc net.Conn) {
 		}
 		var k struct {
 			Keyframe bool `json:"keyframe"`
+			BitRate  int  `json:"bitRate"`
 		}
-		if json.Unmarshal(l, &k) == nil && k.Keyframe {
-			s.mu.Lock()
+		if json.Unmarshal(l, &k) != nil {
+			continue
+		}
+		s.mu.Lock()
+		if k.Keyframe {
 			s.keyframes++
-			s.mu.Unlock()
 		}
+		if k.BitRate >= 100_000 && k.BitRate <= 100_000_000 {
+			s.bitRate = k.BitRate
+		}
+		s.mu.Unlock()
 	}
 }
 

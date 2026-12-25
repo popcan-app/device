@@ -1005,3 +1005,10 @@ Decided by the agent on the maintainer's approved plan; the maintainer may revis
 - **Rejected: Android's `Instances` table.** It would repeat events exactly as the phone does, but only within a window, it fills tables of the provider for each new window, and the server shows and keeps events, not occurrences.
 - **Left out: calendars inside clone profiles.** Each profile has storage of its own that can be read only while the profile runs, and idle profiles are stopped.
 - **Not verified**: the boot suite with this change; `TestCalendarsOfOtherAccounts` was written and not run.
+
+## 135. A screen stream says where a frame ends and changes its bit rate (2026-12-25)
+
+- **A length before every frame, when asked for.** In plain Annex B a frame has ended only when the next one starts, so the server waited 15 ms of silence after each. With `"framing":"length"` every buffer of the encoder comes with its length, as sound does (`length-pts`). A marker inside the stream, such as an access unit delimiter, was rejected: it still has to be searched for, byte by byte, and its own end is as unknown as the frame's.
+- **The bit rate changes while the stream runs.** `{"bitRate":n}` on the stream's connection goes to the running encoder (`PARAMETER_KEY_VIDEO_BITRATE`), so the server can fit the picture to a line without opening a new stream, which costs a new encoder, a new mirror and a keyframe at the worst moment.
+- **One feature for both**, `screenFrames`. Without `framing` the stream is what it was.
+- **Not verified**: the image was not built or booted with this. `ScreenFramesTest` ran on the host's Java; `TestScreenFrames` in `it/` was written and only compiled. How closely the software encoder follows a new rate is not measured.

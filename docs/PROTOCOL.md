@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -193,6 +193,7 @@ Features and what they bring, beyond the methods named after them:
 | `readingModes` | `mode` of `a11y.set` is `hidden`, `visible` or `off`, the error `reading_off`, and `excludePackages` holds for the owner's reads too ([Reading the screen](#reading-the-screen)) |
 | `fileExpect` | `expect` in a write on `@popcan.files` ([Shared storage](#shared-storage)) |
 | `calendarAccounts` | `calendar.accounts`, `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
+| `screenFrames` | `framing` in a request on `@popcan.screen` and `{"bitRate":n}` while it streams ([Screen streams](#screen-streams)) |
 
 ## Requests and replies
 
@@ -2010,6 +2011,7 @@ Same peer rule as `@popcan.device` (root, shell, system). The client sends one J
 | `maxFps` | 30 | 1 to 120; frames come only when the display changes (see below), and never faster than the compositor's 30 a second. A lower `maxFps` encodes and sends fewer frames; it doesn't make apps render fewer (DECISIONS 113) |
 | `iFrameInterval` | 10 | seconds between keyframes, 1 to 3600 |
 | `codec` | `h264` | the only codec |
+| `framing` | | `length` puts the length before every frame (feature `screenFrames`) |
 
 The device answers with one JSON line, `{"ok":false,"error":{code,message}}` and closes (`bad_params`, `not_found` for an unknown display, `busy` beyond 8 streams, `rejected` when the display can't be mirrored), or
 
@@ -2019,11 +2021,13 @@ The device answers with one JSON line, `{"ok":false,"error":{code,message}}` and
 
 followed by raw H.264 in Annex B byte-stream form (start codes, no length prefixes, no other framing): SPS and PPS first, then a keyframe, then frames as the encoder produces them. Width and height are multiples of 8 within the encoder's limits (the software encoder may scale a large display down further): of the sizes within 5% of the largest, the one closest to the display's aspect ratio, so the picture has no black edges (1080 × 2400 streams as 904 × 2008). The profile is Constrained Baseline.
 
+With `"framing":"length"` the answer carries `"framing":"length"` too, and the same bytes come in pieces: a big-endian uint32 length, then that many bytes of Annex B. A piece is what the encoder gives out at once: SPS and PPS together, or one whole frame. So a client knows that a frame has ended when it ends, and need not wait for the next one or for silence.
+
 Frames follow what the display draws. The encoder is not asked to repeat the last frame (Android's software encoder ignored that request anyway), so a still screen sends almost nothing (0.1 to 0.2 frames a second measured on a still web page) and the last frame stays valid; a virtual display nothing has drawn on yet sends no bytes at all after the JSON line, not even SPS and PPS, until something appears on it. A client must not treat silence as a stalled stream.
 
 When the display changes size (the main screen rotates, a display is resized), the device restarts the encoder and the stream goes on with a new SPS, PPS and keyframe of the new size; no JSON line is sent again, so clients take sizes from the SPS (WebCodecs and ffmpeg do). When the display is removed the stream ends.
 
-While streaming, the client may send JSON lines on the same connection: `{"keyframe":true}` makes the encoder emit a keyframe next (after a decoder reset or a dropped frame). The keyframe comes with the next frame the display draws. When the display draws nothing for 0.4 s, the device restarts the stream's encoder instead, and the stream goes on with SPS, PPS and a keyframe of the unchanged picture, as after a size change, usually within a second of the request; it does so at most once a second per stream, whatever the client asks. A display nothing has drawn on still sends nothing. `display.keyframe {display}` on the control socket does the same for every stream of the display. Closing the connection stops the stream and its encoder.
+While streaming, the client may send JSON lines on the same connection: `{"keyframe":true}` makes the encoder emit a keyframe next (after a decoder reset or a dropped frame). The keyframe comes with the next frame the display draws. When the display draws nothing for 0.4 s, the device restarts the stream's encoder instead, and the stream goes on with SPS, PPS and a keyframe of the unchanged picture, as after a size change, usually within a second of the request; it does so at most once a second per stream, whatever the client asks. A display nothing has drawn on still sends nothing. `{"bitRate":n}` (feature `screenFrames`) changes the bit rate from the next frames on, without a keyframe and also for later restarts of the encoder; a value outside the range of `bitRate` above is ignored, and `display.streams` shows the rate in force. `display.keyframe {display}` on the control socket does the same for every stream of the display. Closing the connection stops the stream and its encoder.
 
 The mirror is a virtual display Android has while the stream runs (named `popcan-screen`). It has no windows, so the device keeps it out of `display.list` and answers `not_found` for it to streams, input, screenshots, `display.launch` and `browser.open` (DECISIONS 82). Protected (`FLAG_SECURE`) windows show black in streams, as in screenshots. The encoder is software (Codec2's `c2.android.avc.encoder`); a 1080 × 2400 display at 60 fps used about one CPU core, so lower `maxSize` and `maxFps` for many streams. The compositor draws at most 30 frames a second, whatever `androidboot.redroid_fps` asks for (DECISIONS 108).
 

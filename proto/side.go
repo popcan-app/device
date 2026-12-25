@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -200,7 +201,10 @@ type ScreenRequest struct {
 	MaxFps         int    `json:"maxFps,omitempty"`
 	IFrameInterval int    `json:"iFrameInterval,omitempty"`
 	Codec          string `json:"codec,omitempty"`
+	Framing        string `json:"framing,omitempty"`
 }
+
+const FramingLength = "length"
 
 type ScreenHeader struct {
 	Width   int    `json:"width"`
@@ -208,6 +212,7 @@ type ScreenHeader struct {
 	Codec   string `json:"codec"`
 	Format  string `json:"format"`
 	Display int    `json:"display"`
+	Framing string `json:"framing,omitempty"`
 }
 
 type ScreenStream struct {
@@ -222,7 +227,7 @@ func OpenScreen(ctx context.Context, d Dialer, req ScreenRequest) (*ScreenStream
 	if err != nil {
 		return nil, err
 	}
-	if h.Width <= 0 || h.Height <= 0 || h.Width > 16384 || h.Height > 16384 {
+	if h.Framing != req.Framing || h.Width <= 0 || h.Height <= 0 || h.Width > 16384 || h.Height > 16384 {
 		_ = s.Close()
 		return nil, ErrProtocol
 	}
@@ -231,10 +236,29 @@ func OpenScreen(ctx context.Context, d Dialer, req ScreenRequest) (*ScreenStream
 
 func (st *ScreenStream) Read(p []byte) (int, error) { return st.s.Read(p) }
 
-func (st *ScreenStream) Keyframe() error {
+// Frame reads one buffer of the encoder from a stream asked for with FramingLength.
+func (st *ScreenStream) Frame() ([]byte, error) {
+	var head [4]byte
+	if _, err := io.ReadFull(st.s, head[:]); err != nil {
+		return nil, err
+	}
+	n := binary.BigEndian.Uint32(head[:])
+	if n == 0 || n > MaxFrameSize {
+		return nil, ErrProtocol
+	}
+	b := make([]byte, n)
+	_, err := io.ReadFull(st.s, b)
+	return b, err
+}
+
+func (st *ScreenStream) Keyframe() error { return st.ask(`{"keyframe":true}`) }
+
+func (st *ScreenStream) BitRate(bits int) error { return st.ask(fmt.Sprintf(`{"bitRate":%d}`, bits)) }
+
+func (st *ScreenStream) ask(line string) error {
 	st.wmu.Lock()
 	defer st.wmu.Unlock()
-	_, err := st.s.Conn.Write([]byte("{\"keyframe\":true}\n"))
+	_, err := st.s.Conn.Write([]byte(line + "\n"))
 	return err
 }
 

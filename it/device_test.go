@@ -223,6 +223,49 @@ func streamStarts(t *testing.T, display int) error {
 	return nil
 }
 
+func TestScreenFrames(t *testing.T) {
+	ctx := ctxFor(t, 45*time.Second)
+	st, err := dev.OpenScreen(ctx, proto.ScreenRequest{Display: 0, MaxSize: 720, MaxFps: 30, BitRate: 4_000_000, Framing: proto.FramingLength})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	next := func() []byte {
+		b, err := st.Frame()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(b, []byte{0, 0, 0, 1}) {
+			t.Fatalf("a frame of %d bytes starts inside a NAL", len(b))
+		}
+		return b
+	}
+	_ = st.Keyframe()
+	seen := map[byte]bool{}
+	for !(seen[7] && seen[8] && seen[5]) {
+		for _, typ := range nalTypes(next()) {
+			seen[typ] = true
+		}
+	}
+	if err := st.BitRate(300_000); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		l, err := dev.DisplayStreams(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range l.Streams {
+			if s.Display == 0 && s.BitRate == 300_000 {
+				_ = st.Keyframe()
+				next()
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func nalTypes(b []byte) []byte {
 	var out []byte
 	for i := 0; i+3 < len(b); i++ {

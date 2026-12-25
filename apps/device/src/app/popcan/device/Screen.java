@@ -35,19 +35,21 @@ final class Screen {
 
     private static final class Stream {
         final int display;
-        final int maxSize, bitRate, maxFps, iframe;
+        final int maxSize, maxFps, iframe;
+        final boolean lengths;
         final long since = System.currentTimeMillis();
         volatile boolean keyframe, restart, stop;
-        volatile int width, height;
+        volatile int width, height, bitRate;
         volatile long frames, bytes;
         volatile MediaCodec codec;
 
-        Stream(int display, int maxSize, int bitRate, int maxFps, int iframe) {
+        Stream(int display, int maxSize, int bitRate, int maxFps, int iframe, boolean lengths) {
             this.display = display;
             this.maxSize = maxSize;
             this.bitRate = bitRate;
             this.maxFps = maxFps;
             this.iframe = iframe;
+            this.lengths = lengths;
         }
     }
 
@@ -109,11 +111,12 @@ final class Screen {
                 throw new Server.Failure("bad_params", "the request is not a JSON object");
             }
             if (h.has("codec") && !"h264".equals(h.optString("codec"))) throw new Server.Failure("bad_params", "codec must be h264");
+            if (h.has("framing") && !"length".equals(h.optString("framing"))) throw new Server.Failure("bad_params", "framing must be length");
             int id = range(h, "display", 0, 0, Integer.MAX_VALUE);
             DisplayManager dm = app.getSystemService(DisplayManager.class);
             if (!Displays.exists(app, id)) throw new Server.Failure("not_found", "no display " + id);
-            st = new Stream(id, range(h, "maxSize", 0, 0, 4096), range(h, "bitRate", 8_000_000, 100_000, 100_000_000),
-                    range(h, "maxFps", 30, 1, 120), range(h, "iFrameInterval", 10, 1, 3600));
+            st = new Stream(id, range(h, "maxSize", 0, 0, 4096), range(h, "bitRate", 8_000_000, ScreenFrames.MIN_BIT_RATE, ScreenFrames.MAX_BIT_RATE),
+                    range(h, "maxFps", 30, 1, 120), range(h, "iFrameInterval", 10, 1, 3600), h.has("framing"));
             streams.add(st);
             Hwc.streams(streams::size);
             sock.setSoTimeout(0);
@@ -166,7 +169,9 @@ final class Screen {
             while (!s.stop) {
                 String line = DataHelper.line(in, 4096);
                 try {
-                    if (new JSONObject(line).optBoolean("keyframe", false)) s.keyframe = true;
+                    JSONObject o = new JSONObject(line);
+                    if (o.optBoolean("keyframe", false)) s.keyframe = true;
+                    s.bitRate = ScreenFrames.bitRate(o.opt("bitRate"), s.bitRate);
                 } catch (org.json.JSONException ignored) {
                 }
             }
@@ -204,10 +209,12 @@ final class Screen {
         boolean first = true;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         StillKeyframe still = new StillKeyframe();
+        ScreenFrames frames = new ScreenFrames(s.lengths);
         while (!s.stop) {
             int[] want = size(s);
             if (want == null) return;
             s.restart = false;
+            int bitRate = s.bitRate;
             MediaCodec codec = MediaCodec.createEncoderByType(MIME);
             Surface surface = null;
             VirtualDisplay vd = null;
@@ -217,7 +224,7 @@ final class Screen {
                 if (wh == null) throw new Server.Failure("rejected", "the encoder takes no size that fits display " + s.display);
                 MediaFormat f = MediaFormat.createVideoFormat(MIME, wh[0], wh[1]);
                 f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-                f.setInteger(MediaFormat.KEY_BIT_RATE, s.bitRate);
+                f.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
                 f.setInteger(MediaFormat.KEY_FRAME_RATE, Math.min(s.maxFps, 30));
                 f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, s.iframe);
                 f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, s.maxFps);
@@ -233,12 +240,13 @@ final class Screen {
                 if (vd == null) throw new Server.Failure("rejected", "display " + s.display + " can't be mirrored");
                 mirrors.add(vd.getDisplay().getDisplayId());
                 if (first) {
-                    Ops.reply(out, new JSONObject().put("ok", true).put("width", wh[0]).put("height", wh[1]).put("codec", "h264")
-                            .put("format", "annexb").put("display", s.display));
+                    JSONObject head = new JSONObject().put("ok", true).put("width", wh[0]).put("height", wh[1]).put("codec", "h264")
+                            .put("format", "annexb").put("display", s.display);
+                    if (s.lengths) head.put("framing", "length");
+                    Ops.reply(out, head);
                     first = false;
                 }
                 still.encoderStarted();
-                byte[] buf = new byte[1 << 16];
                 while (!s.stop && !s.restart) {
                     if (s.keyframe) {
                         s.keyframe = false;
@@ -247,6 +255,12 @@ final class Screen {
                         codec.setParameters(b);
                         still.asked(SystemClock.uptimeMillis());
                     }
+                    if (s.bitRate != bitRate) {
+                        bitRate = s.bitRate;
+                        Bundle b = new Bundle();
+                        b.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitRate);
+                        codec.setParameters(b);
+                    }
                     if (still.restart(SystemClock.uptimeMillis())) break;
                     int idx = codec.dequeueOutputBuffer(info, 100_000);
                     if (idx < 0) continue;
@@ -254,9 +268,7 @@ final class Screen {
                     if (bb != null && info.size > 0) {
                         bb.position(info.offset);
                         bb.limit(info.offset + info.size);
-                        if (buf.length < info.size) buf = new byte[info.size];
-                        bb.get(buf, 0, info.size);
-                        out.write(buf, 0, info.size);
+                        frames.write(out, bb);
                         s.bytes += info.size;
                         if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                             s.frames++;
