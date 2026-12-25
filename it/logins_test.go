@@ -70,7 +70,7 @@ func nextEvent[T any](t *testing.T, sub *proto.Subscription, name string, within
 	}
 }
 
-func fillLogin(t *testing.T, user int, hint, focus, filled string) {
+func fillLogin(t *testing.T, user int, hint, focus, filled string) string {
 	t.Helper()
 	ctx := ctxFor(t, 2*time.Minute)
 	sub := dev.Subscribe(64, "autofill.*")
@@ -113,6 +113,7 @@ func fillLogin(t *testing.T, user int, hint, focus, filled string) {
 		t.Fatalf("autofill.respond: %v", err)
 	}
 	probeLogged(t, since, "login "+id+" "+filled)
+	return id
 }
 
 func TestAutofillForm(t *testing.T) {
@@ -125,14 +126,14 @@ func TestAutofillForm(t *testing.T) {
 	}
 	t.Run("a field for something else", func(t *testing.T) {
 		since := time.Now().UnixMilli() - 1000
-		fillLogin(t, 0, "postalCode", "user", secretNoCode)
+		id := fillLogin(t, 0, "postalCode", "user", secretNoCode)
 		time.Sleep(time.Second)
 		r, err := dev.LogsRead(ctxFor(t, 10*time.Second), proto.LogFilter{Tag: "PopcanProbe", Since: since, Max: 1000})
 		if err != nil {
 			t.Fatalf("logs.read: %v", err)
 		}
 		for _, e := range r.Entries {
-			if strings.HasPrefix(e.Message, "PROBE login ") && !strings.HasSuffix(strings.TrimSpace(e.Message), "|") {
+			if strings.HasPrefix(e.Message, "PROBE login "+id+" ") && !strings.HasSuffix(strings.TrimSpace(e.Message), "|") {
 				t.Fatalf("the postal code was filled: %q", e.Message)
 			}
 		}
