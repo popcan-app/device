@@ -763,7 +763,8 @@ not be offered in another.
    username?, password?, otp?}` and the device fills the fields. The secret
    travels only in this exchange, at pick time. `username` goes into the
    fields whose hint or type says user name or mail address; without one,
-   into the plain text field right before the password. A field whose hint
+   into the plain text field right before the password, or in a form without
+   a password into the focused one. A field whose hint
    or type says something else (a postal code, a name, a search, a card) gets
    nothing. `otp` goes into the fields whose hint contains `otp` or
    `one-time-code`; without one, into the focused field if it isn't a text

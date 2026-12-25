@@ -87,10 +87,16 @@ public final class AutofillTargetsTest {
         several.add("city", NONE, TEXT, true);
         same(several.all(), List.of("user", "pass"), "only the plain field right before the password is the user name");
 
-        AutofillTargets<String> off = new AutofillTargets<>();
-        off.add("user", new String[] {"off", ""}, TEXT, true);
-        off.add("pass", NONE, PASSWORD, false);
-        same(off.usernames(), List.of("user"), "a hint that says nothing leaves the field unnamed");
+        for (String[] says : new String[][] {{"off", ""}, {"Off"}, {"false"}, {"nope"}, {"webauthn"}, {"section-login"}}) {
+            AutofillTargets<String> off = new AutofillTargets<>();
+            off.add("user", says, TEXT, true);
+            off.add("pass", says, PASSWORD, false);
+            same(off.usernames(), List.of("user"), "the hint " + says[0] + " says nothing about a plain field");
+            same(off.passwords, List.of("pass"), "nor about a password field");
+        }
+        AutofillTargets<String> section = new AutofillTargets<>();
+        section.add("zip", new String[] {"section-login", "postal-code"}, TEXT, true);
+        same(section.all(), List.of(), "one hint for something else is enough");
 
         AutofillTargets<String> reversed = new AutofillTargets<>();
         reversed.add("pass", NONE, PASSWORD, false);

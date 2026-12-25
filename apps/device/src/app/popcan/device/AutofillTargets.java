@@ -13,6 +13,7 @@ final class AutofillTargets<T> {
     private static final int TEXT_PASSWORD = 0x80, TEXT_VISIBLE_PASSWORD = 0x90, TEXT_WEB_PASSWORD = 0xe0, NUMBER_PASSWORD = 0x10;
 
     private static final String[] CODE = {"otp", "one-time-code"};
+    private static final Set<String> SAYS_NOTHING = Set.of("on", "off", "true", "false", "none", "nope", "webauthn");
 
     final List<T> passwords = new ArrayList<>();
     private final List<T> named = new ArrayList<>();
@@ -58,7 +59,9 @@ final class AutofillTargets<T> {
     private static boolean hasPurpose(String[] hints) {
         if (hints == null) return false;
         for (String h : hints) {
-            if (h != null && !h.isBlank() && !h.equalsIgnoreCase("on") && !h.equalsIgnoreCase("off")) return true;
+            if (h == null || h.isBlank()) continue;
+            String word = h.trim().toLowerCase(Locale.ROOT);
+            if (!SAYS_NOTHING.contains(word) && !word.startsWith("section-")) return true;
         }
         return false;
     }
