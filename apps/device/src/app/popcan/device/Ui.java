@@ -17,6 +17,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Base64;
 import android.util.SparseArray;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
@@ -52,6 +53,8 @@ final class Ui {
     private static volatile boolean web;
     private static volatile long emptyUntil;
     private static final Scrolls scrolls = new Scrolls();
+    private static int reads;
+    private static boolean disconnectAfterRead;
 
     private Ui() {}
 
@@ -137,9 +140,20 @@ final class Ui {
         u.setOnAccessibilityEventListener(e -> onEvent(e, false));
         listening();
         long until = SystemClock.uptimeMillis() + 3000;
-        while (u.getWindowsOnAllDisplays().size() == 0 && SystemClock.uptimeMillis() < until) SystemClock.sleep(50);
+        List<Integer> seen = mainWindows(u);
+        for (List<Integer> before = List.of(); (seen.isEmpty() || !seen.equals(before)) && SystemClock.uptimeMillis() < until; seen = mainWindows(u)) {
+            before = seen;
+            SystemClock.sleep(50);
+        }
         automation = u;
         return u;
+    }
+
+    private static List<Integer> mainWindows(UiAutomation u) {
+        List<Integer> ids = new ArrayList<>();
+        List<AccessibilityWindowInfo> main = u.getWindowsOnAllDisplays().get(Display.DEFAULT_DISPLAY);
+        if (main != null) for (AccessibilityWindowInfo w : main) ids.add(w.getId());
+        return ids;
     }
 
     // A page nobody watches is not laid out again after a scroll, and Chromium does not report every move, so positions
@@ -180,8 +194,13 @@ final class Ui {
         }
 
         void next(long ms) {
-            Hwc.boost();
-            SystemClock.sleep(ms);
+            endRead();
+            try {
+                Hwc.boost();
+                SystemClock.sleep(ms);
+            } finally {
+                beginRead();
+            }
             if (!web || SystemClock.uptimeMillis() - cleared < CLEAR_MS) return;
             clearCache();
             cleared = SystemClock.uptimeMillis();
@@ -222,8 +241,35 @@ final class Ui {
         });
     }
 
+    private interface Read<T> {
+        T run() throws Exception;
+    }
+
+    private static <T> T reading(Read<T> read) throws Exception {
+        beginRead();
+        try {
+            return read.run();
+        } finally {
+            endRead();
+        }
+    }
+
+    private static synchronized void beginRead() {
+        reads++;
+    }
+
+    private static synchronized void endRead() {
+        if (--reads > 0 || !disconnectAfterRead) return;
+        disconnectAfterRead = false;
+        disconnectIfIdle();
+    }
+
     private static synchronized void disconnectIfIdle() {
         if (held() || automation == null) return;
+        if (reads > 0) {
+            disconnectAfterRead = true;
+            return;
+        }
         try {
             UiAutomation.class.getMethod("disconnect").invoke(automation);
         } catch (Exception ignored) {
@@ -344,6 +390,13 @@ final class Ui {
     }
 
     static void checkWindows(int display) throws Exception {
+        reading(() -> {
+            readWindows(display);
+            return null;
+        });
+    }
+
+    private static void readWindows(int display) throws Exception {
         for (AccessibilityWindowInfo w : windows(display < 0 ? new JSONObject() : new JSONObject().put("display", display))) {
             AccessibilityNodeInfo root = w.getRoot();
             if (root != null) Agents.element(root);
@@ -356,6 +409,10 @@ final class Ui {
 
     /** Where a display shows what an app marks as sensitive. An app's window that can't be read counts as a whole. */
     static List<Rect> sensitiveAreas(int display) throws Exception {
+        return reading(() -> readSensitiveAreas(display));
+    }
+
+    private static List<Rect> readSensitiveAreas(int display) throws Exception {
         clearCache();
         List<Rect> out = new ArrayList<>();
         List<AccessibilityNodeInfo> stack = new ArrayList<>();
@@ -411,6 +468,10 @@ final class Ui {
     }
 
     static JSONObject tree(JSONObject p) throws Exception {
+        return reading(() -> readTree(p));
+    }
+
+    private static JSONObject readTree(JSONObject p) throws Exception {
         boolean before = web;
         fresh(p.optInt("display", -1));
         JSONObject r = treeOnce(p);
@@ -1072,6 +1133,10 @@ final class Ui {
     }
 
     static JSONObject find(JSONObject p) throws Exception {
+        return reading(() -> readMatches(p));
+    }
+
+    private static JSONObject readMatches(JSONObject p) throws Exception {
         if (!selector(p)) throw new Server.Failure("bad_params", "give at least one of role, name, text, desc, id, class, package, inside, has, near, above, below, leftOf, rightOf");
         int limit = Math.min(p.optInt("limit", 20), MAX_MATCHES);
         boolean before = web;
@@ -1172,6 +1237,10 @@ final class Ui {
     }
 
     static JSONObject waitFor(JSONObject p) throws Exception {
+        return reading(() -> readUntil(p));
+    }
+
+    private static JSONObject readUntil(JSONObject p) throws Exception {
         if (!selector(p)) throw new Server.Failure("bad_params", "give a selector");
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         boolean gone = p.optBoolean("gone", false);
@@ -1189,6 +1258,10 @@ final class Ui {
     }
 
     static JSONObject act(JSONObject p) throws Exception {
+        return reading(() -> actOn(p));
+    }
+
+    private static JSONObject actOn(JSONObject p) throws Exception {
         Hwc.boost();
         String action = p.optString("action", "click");
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
@@ -1349,6 +1422,10 @@ final class Ui {
     }
 
     static JSONObject capture(JSONObject p) throws Exception {
+        return reading(() -> captureElement(p));
+    }
+
+    private static JSONObject captureElement(JSONObject p) throws Exception {
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         Match m = ready(p, deadline);
         reachable(m.node);
@@ -1372,12 +1449,16 @@ final class Ui {
     }
 
     static Bitmap screenshot() throws Exception {
-        Bitmap b = ui().takeScreenshot();
+        Bitmap b = reading(() -> ui().takeScreenshot());
         if (b == null) throw new Server.Failure("not_ready", "no screenshot of display 0");
         return b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b;
     }
 
     static boolean commitOnDisplay(int display, String text) throws Exception {
+        return reading(() -> appendText(display, text));
+    }
+
+    private static boolean appendText(int display, String text) throws Exception {
         List<AccessibilityWindowInfo> ws = windows(new JSONObject().put("display", display));
         AccessibilityNodeInfo target = null;
         for (AccessibilityWindowInfo w : ws) {
@@ -1398,6 +1479,10 @@ final class Ui {
     }
 
     static boolean setFocusedText(int display, String text) throws Exception {
+        return reading(() -> replaceText(display, text));
+    }
+
+    private static boolean replaceText(int display, String text) throws Exception {
         List<AccessibilityWindowInfo> ws = windows(new JSONObject().put("display", display));
         for (AccessibilityWindowInfo w : ws) {
             AccessibilityNodeInfo root = w.getRoot();
@@ -1413,6 +1498,10 @@ final class Ui {
     }
 
     static JSONObject scrollTo(JSONObject p) throws Exception {
+        return reading(() -> scrollUntil(p));
+    }
+
+    private static JSONObject scrollUntil(JSONObject p) throws Exception {
         if (!selector(p)) throw new Server.Failure("bad_params", "give a selector");
         int max = Math.min(p.optInt("maxScrolls", 20), 100);
         JSONObject sel = new JSONObject(p.toString()).put("visibleOnly", false);

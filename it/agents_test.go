@@ -56,11 +56,11 @@ func TestAnAppIsKeptFromAgents(t *testing.T) {
 	probeLog(t, since, func(s string) bool { return s == "PROBE row "+id+" shown" }, 30*time.Second)
 	zero := 0
 	item := proto.Selector{Name: "Item 0", Exact: true, Display: &zero}
-	found, err := dev.UiFind(agent, proto.UIFind{Selector: item})
-	if err != nil || len(found.Matches) != 1 {
-		t.Fatalf("before the list: %d matches, %v", len(found.Matches), err)
+	found, err := dev.UiWait(agent, proto.UIWait{Selector: item, TimeoutMs: 10000})
+	if err != nil || found.Match == nil {
+		t.Fatalf("before the list: %v", err)
 	}
-	n := found.Matches[0]
+	n := *found.Match
 
 	keepFromAgents(t, probePkg)
 	calls := map[string]func() error{
