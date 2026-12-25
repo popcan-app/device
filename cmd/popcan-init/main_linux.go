@@ -97,9 +97,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init: app isolation:", err)
 		os.Exit(1)
 	}
-	watch := exec.Command("/proc/self/exe", "--guard")
-	watch.Stderr = os.Stderr
-	if err := watch.Start(); err != nil {
+	if err := startGuard(); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init: start guard:", err)
 		os.Exit(1)
 	}
@@ -230,27 +228,32 @@ func remount(target string, access uintptr) error {
 	return nil
 }
 
+// startGuard returns once the guard has counted the mounts on /proc: nothing
+// may start init before that.
+func startGuard() error {
+	watch := exec.Command("/proc/self/exe", "--guard")
+	watch.Stderr = os.Stderr
+	ready, err := watch.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := watch.Start(); err != nil {
+		return err
+	}
+	return awaitReady(ready)
+}
+
 // guard waits for init's own procfs mount on /proc, makes what reaches the
 // node's kernel read-only in it and binds the guarded sysctls' plain files on
 // top; the mount namespaces init creates later copy these mounts.
 func guard() error {
-	initial, err := procMounts()
-	if err != nil {
-		return err
+	mountinfo := func() (string, error) {
+		b, err := os.ReadFile("/proc/self/mountinfo")
+		return string(b), err
 	}
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		cur, err := procMounts()
-		if err != nil {
-			return err
-		}
-		if cur > initial {
-			break
-		}
-		if time.Now().After(deadline) {
-			return errors.New("init did not mount /proc within 2 minutes")
-		}
-		time.Sleep(2 * time.Millisecond)
+	ready := func() error { return signalReady(os.Stdout) }
+	if err := awaitProcMount(mountinfo, ready, clock{now: time.Now, sleep: time.Sleep}); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(decoyDir, 0o700); err != nil {
 		return err
@@ -293,20 +296,6 @@ func coverSysrq() error {
 		return fmt.Errorf("bind %s over %s: %w", decoy, sysrqTrigger, err)
 	}
 	return nil
-}
-
-func procMounts() (int, error) {
-	b, err := os.ReadFile("/proc/self/mountinfo")
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for line := range strings.SplitSeq(string(b), "\n") {
-		if f := strings.Fields(line); len(f) > 4 && f[4] == "/proc" {
-			n++
-		}
-	}
-	return n, nil
 }
 
 // confineAndroid moves Android onto the AppArmor profile named like the
