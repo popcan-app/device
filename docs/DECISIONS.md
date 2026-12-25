@@ -1012,3 +1012,11 @@ Decided by the agent on the maintainer's approved plan; the maintainer may revis
 - **The bit rate changes while the stream runs.** `{"bitRate":n}` on the stream's connection goes to the running encoder (`PARAMETER_KEY_VIDEO_BITRATE`), so the server can fit the picture to a line without opening a new stream, which costs a new encoder, a new mirror and a keyframe at the worst moment.
 - **One feature for both**, `screenFrames`. Without `framing` the stream is what it was.
 - **Not verified**: the image was not built or booted with this. `ScreenFramesTest` ran on the host's Java; `TestScreenFrames` in `it/` was written and only compiled. How closely the software encoder follows a new rate is not measured.
+
+## 136. A moved or cancelled occurrence names the one it replaces (2026-12-25, amends 134)
+
+- **`originalId` and `originalStart` in `calendar.events`.** 134 gave each such occurrence as an event of its own, and nothing said which date of the series it stands for, so the old time looked taken. Both are Android's own columns. The feature is `calendarOccurrences`; without it a client keeps the old time taken, which is the safe side.
+- **Only together, and only here.** An event whose series Android cannot name has neither. The sync of Popcan's own account (`calendar.list`, `pull`) stays as it is, because its `localVersion` is a hash of the event.
+- **`free` and `exdate` were there already** and are now described.
+- **Left out: an occurrence that was deleted but not synced yet.** Android keeps it as a deleted row, which is not listed, so its old time stays taken until the account has synced.
+- **Not verified**: the image with this change. `TestCalendarsOfOtherAccounts` covers it and was not run.

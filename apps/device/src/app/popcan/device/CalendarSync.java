@@ -37,7 +37,7 @@ final class CalendarSync {
     private static final String[] EVENT_COLS = {Events._ID, Events._SYNC_ID, Events.SYNC_DATA1, Events.DELETED, Events.CALENDAR_ID,
         Events.TITLE, Events.DESCRIPTION, Events.EVENT_LOCATION, Events.DTSTART, Events.DTEND, Events.DURATION, Events.ALL_DAY,
         Events.EVENT_TIMEZONE, Events.RRULE, Events.EXDATE, Events.AVAILABILITY, Events.STATUS, Events.SYNC_DATA2, Events.SYNC_DATA3,
-        Events.RDATE};
+        Events.RDATE, Events.ORIGINAL_ID, Events.ORIGINAL_INSTANCE_TIME};
 
     static Uri handleIntent(Context ctx, Intent in, String callerPkg, int callerUser) {
         if (in == null) return null;
@@ -510,6 +510,7 @@ final class CalendarSync {
             while (c.moveToNext()) {
                 JSONObject e = times(c);
                 opt(e, "rdate", c, 19);
+                if (!c.isNull(20) && !c.isNull(21)) e.put("originalId", c.getLong(20)).put("originalStart", c.getLong(21));
                 if (!c.isNull(5)) e.put("title", CalendarPage.cut(c.getString(5), CalendarPage.TITLE));
                 if (!c.isNull(6)) e.put("description", CalendarPage.cut(c.getString(6), CalendarPage.NOTE));
                 if (!c.isNull(7)) e.put("location", CalendarPage.cut(c.getString(7), CalendarPage.TITLE));

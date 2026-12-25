@@ -136,7 +136,7 @@ final class Server {
                 hello.getJSONArray("features").put("audioOut");
                 AppSettings.features(hello.getJSONArray("features"));
                 hello.getJSONArray("features").put("pendingChoices").put("guardedBinds");
-                hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief").put("readingModes").put("calendarAccounts");
+                hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief").put("readingModes").put("calendarAccounts").put("calendarOccurrences");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);

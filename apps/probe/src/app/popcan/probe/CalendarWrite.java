@@ -13,7 +13,7 @@ import android.util.Log;
 /** Keeps calendars of accounts of its own, as a calendar app does. "drop" removes them again. */
 final class CalendarWrite {
     private static final String LOCAL = "probe-local", REMOTE = "probe-remote", REMOTE_TYPE = "app.popcan.probe";
-    private static final long START = 1_830_333_600_000L, HOUR = 3_600_000L;
+    private static final long START = 1_830_333_600_000L, HOUR = 3_600_000L, WEEK = 168 * HOUR;
 
     static void run(Context c, String id, String marker) {
         ContentResolver cr = c.getContentResolver();
@@ -25,7 +25,9 @@ final class CalendarWrite {
                     long local = calendar(cr, LOCAL, CalendarContract.ACCOUNT_TYPE_LOCAL, 0);
                     calendar(cr, REMOTE, REMOTE_TYPE, 0);
                     event(cr, local, marker, null);
-                    event(cr, local, marker + " weekly", "FREQ=WEEKLY;COUNT=3");
+                    long weekly = event(cr, local, marker + " weekly", "FREQ=WEEKLY;COUNT=3");
+                    replace(cr, weekly, START + WEEK, Events.STATUS_CONFIRMED);
+                    replace(cr, weekly, START + 2 * WEEK, Events.STATUS_CANCELED);
                     StringBuilder big = new StringBuilder();
                     while (big.length() < 20_000) big.append("0123456789");
                     for (int i = 0; i < 120; i++) event(cr, local, marker + " " + i + " " + big, null);
@@ -57,7 +59,7 @@ final class CalendarWrite {
         return ContentUris.parseId(cr.insert(as(Calendars.CONTENT_URI, account, type), v));
     }
 
-    private static void event(ContentResolver cr, long calendar, String title, String rule) {
+    private static long event(ContentResolver cr, long calendar, String title, String rule) {
         ContentValues v = new ContentValues();
         v.put(Events.CALENDAR_ID, calendar);
         v.put(Events.TITLE, title);
@@ -69,6 +71,19 @@ final class CalendarWrite {
             v.put(Events.RRULE, rule);
             v.put(Events.DURATION, "PT1H");
         }
-        cr.insert(Events.CONTENT_URI, v);
+        return ContentUris.parseId(cr.insert(Events.CONTENT_URI, v));
+    }
+
+    /** Moves an occurrence by two hours or cancels it, as a calendar app does. */
+    private static void replace(ContentResolver cr, long series, long start, int status) {
+        ContentValues v = new ContentValues();
+        v.put(Events.ORIGINAL_INSTANCE_TIME, start);
+        v.put(Events.STATUS, status);
+        if (status != Events.STATUS_CANCELED) {
+            v.put(Events.DTSTART, start + 2 * HOUR);
+            v.put(Events.DURATION, "PT1H");
+            v.put(Events.AVAILABILITY, Events.AVAILABILITY_FREE);
+        }
+        cr.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, series), v);
     }
 }

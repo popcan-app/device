@@ -64,7 +64,7 @@ func TestCalendarsOfOtherAccounts(t *testing.T) {
 		}
 		got, more, after = append(got, page.Events...), page.More, page.Events[len(page.Events)-1].LocalID
 	}
-	if len(got) != 122 || pages != 3 {
+	if len(got) != 124 || pages != 3 {
 		t.Fatalf("%d events in %d pages", len(got), pages)
 	}
 	if e := got[0].Event; e.Title != marker || e.LocalCalendarID != local.LocalID || e.End-e.Start != time.Hour.Milliseconds() || e.Timezone != "Europe/Berlin" {
@@ -73,7 +73,18 @@ func TestCalendarsOfOtherAccounts(t *testing.T) {
 	if e := got[1].Event; e.RRule != "FREQ=WEEKLY;COUNT=3" || e.Duration == "" {
 		t.Errorf("%+v", e)
 	}
-	if e := got[2].Event; len(e.Title) != 1000 || len(e.Description) != 4000 {
+	const week = 7 * 24 * time.Hour
+	series, moved, gone := got[1], got[2].Event, got[3].Event
+	if moved.OriginalID != series.LocalID || moved.OriginalStart != series.Event.Start+week.Milliseconds() || moved.Start != moved.OriginalStart+2*time.Hour.Milliseconds() || !moved.Free {
+		t.Errorf("a moved occurrence: %+v", moved)
+	}
+	if gone.OriginalID != series.LocalID || gone.OriginalStart != series.Event.Start+2*week.Milliseconds() || gone.Status != "cancelled" {
+		t.Errorf("a cancelled occurrence: %+v", gone)
+	}
+	if series.Event.OriginalID != 0 || series.Event.Free {
+		t.Errorf("%+v", series.Event)
+	}
+	if e := got[4].Event; len(e.Title) != 1000 || len(e.Description) != 4000 {
 		t.Errorf("a title of %d and a description of %d", len(e.Title), len(e.Description))
 	}
 	if page, err := dev.CalendarEvents(ctx, proto.CalendarEventsQuery{Calendar: remote.LocalID}); err != nil || len(page.Events) != 0 || page.More {

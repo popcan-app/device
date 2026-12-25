@@ -291,6 +291,10 @@ func TestCalendarCreatorJSON(t *testing.T) {
 			`{"calendar":7,"after":500,"limit":100}`,
 		},
 		{
+			CalendarEntry{LocalID: 9, Event: CalendarEvent{Start: 5000, End: 6000, Free: true, OriginalID: 8, OriginalStart: 1000}},
+			`{"localId":9,"event":{"start":5000,"end":6000,"free":true,"originalId":8,"originalStart":1000}}`,
+		},
+		{
 			AccountCalendar{LocalID: 7, Account: "ada@example.com", AccountType: "com.example", Name: "Work"},
 			`{"localId":7,"account":"ada@example.com","accountType":"com.example","name":"Work","visible":false,"readOnly":false,"synced":false}`,
 		},

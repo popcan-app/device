@@ -270,6 +270,9 @@ type CalendarEvent struct {
 	Free            bool   `json:"free,omitempty"`
 	Status          string `json:"status,omitempty"`
 	Reminders       []int  `json:"reminders,omitempty"`
+	// OriginalID and OriginalStart name the series and the start of its occurrence that this event replaces.
+	OriginalID    int64 `json:"originalId,omitempty"`
+	OriginalStart int64 `json:"originalStart,omitempty"`
 }
 
 type SyncItem struct {
