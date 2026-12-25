@@ -48,8 +48,8 @@ done
 rm -rf "$tmp/root"
 if translator off 16-abc; then fail "no-translation.sh took a system that is not there"; fi
 
-# shellcheck disable=SC2016
 layers=$(sed -n '/^FROM prune AS layers$/,/^FROM scratch$/p' Dockerfile)
+# shellcheck disable=SC2016
 for want in 'ARG NDK_TRANSLATION' 'ARG POPCAN_VERSION=dev' 'sh /no-translation.sh /rootfs "$NDK_TRANSLATION" "$POPCAN_VERSION"'; do
   printf '%s\n' "$layers" | grep -qF "$want" || fail "the image is put together without: $want"
 done
