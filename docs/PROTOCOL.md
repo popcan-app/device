@@ -357,7 +357,7 @@ may change.
 | `profiles.list` | | `{profiles:[{user, type, name, running}]}`: lists Android user 0 and clone profiles (`profiles`) |
 | `profiles.ensure` | `{user? \| name?, fresh?=false}` | `{user, type, name, running, created}`: ensures a running clone profile (`profiles`) |
 | `profiles.remove` | `{user}` | `{user, removed}`: deletes a clone profile (`profiles`) |
-| `profiles.stop` | `{user? \| idle?=false}` | `{user?, stopped, stoppedUsers}`: stops a clone profile or all idle clones (`profiles`) |
+| `profiles.stop` | `{user? \| idle?=false}` | `{user?, stopped, stoppedUsers}`: stops a clone profile or all idle clones; the answer does not wait for Android to end its apps, and `profiles.ensure` before that calls the stop off, so nothing of the profile restarts (`profiles`) |
 | `profiles.policy` | `{maxClones?, idleTimeoutSec?}` | `{maxClones, idleTimeoutSec, activeClones, totalClones}`: configures clone limit (1..999, default 256 / `POPCAN_MAX_CLONES`) and idle background stop timeout in seconds (0 = off, default 300) (`profiles`) |
 | `profiles.install` | `{package, user}` | `{package, user}`: links an already-installed package into a clone profile (`profiles`) |
 | `display.keyframe` | `{display?=0}` | `{display, streams}`: every [screen stream](#screen-streams) of that display sends a keyframe next |

@@ -3,6 +3,7 @@
 package it
 
 import (
+	"context"
 	"net/url"
 	"slices"
 	"strconv"
@@ -13,6 +14,36 @@ import (
 	"github.com/popcan-app/device/proto"
 )
 
+// A profile started again before Android ends its apps was never stopped: Android calls the stop off.
+func stopWithApp(ctx context.Context, t *testing.T, user int) time.Duration {
+	t.Helper()
+	if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: probePkg, User: user}); err != nil {
+		t.Fatalf("apps.launch: %v", err)
+	}
+	eventually(t, 30*time.Second, "the probe of the profile runs", func() bool {
+		r, err := dev.AppsRunning(ctx, proto.AppsRunning{Package: probePkg, User: &user})
+		return err == nil && len(r.Processes) > 0
+	})
+	start := time.Now()
+	if _, err := dev.ProfilesStop(ctx, proto.ProfileStop{User: user}); err != nil {
+		t.Fatalf("profiles.stop: %v", err)
+	}
+	for {
+		r, err := dev.AppsRunning(ctx, proto.AppsRunning{Package: probePkg, User: &user})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Processes) == 0 {
+			break
+		}
+		if time.Since(start) > 2*time.Minute {
+			t.Fatalf("the probe of user %d still runs", user)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return time.Since(start)
+}
+
 func TestProfileStops(t *testing.T) {
 	phase(t, "")
 	ctx := ctxFor(t, 5*time.Minute)
@@ -21,36 +52,12 @@ func TestProfileStops(t *testing.T) {
 		t.Fatalf("profiles.install: %v", err)
 	}
 	for round := range 2 {
-		if _, err := dev.AppsLaunch(ctx, proto.AppLaunch{Package: probePkg, User: user}); err != nil {
-			t.Fatalf("apps.launch: %v", err)
-		}
-		eventually(t, 30*time.Second, "the probe of the profile runs", func() bool {
-			r, err := dev.AppsRunning(ctx, proto.AppsRunning{Package: probePkg, User: &user})
-			return err == nil && len(r.Processes) > 0
-		})
-		start := time.Now()
-		if _, err := dev.ProfilesStop(ctx, proto.ProfileStop{User: user}); err != nil {
-			t.Fatalf("profiles.stop: %v", err)
-		}
-		for {
-			r, err := dev.AppsRunning(ctx, proto.AppsRunning{Package: probePkg, User: &user})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(r.Processes) == 0 {
-				break
-			}
-			if time.Since(start) > 2*time.Minute {
-				t.Fatalf("the probe of user %d still runs", user)
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-		took := time.Since(start).Round(time.Millisecond)
+		took := stopWithApp(ctx, t, user).Round(time.Millisecond)
 		t.Logf("round %d: stopped in %v", round, took)
 		if took > 8*time.Second {
 			t.Errorf("the profile took %v to stop", took)
 		}
-		start = time.Now()
+		start := time.Now()
 		if p, err := dev.ProfilesEnsure(ctx, proto.ProfileEnsure{User: user}); err != nil || !p.Running {
 			t.Fatalf("starting the profile again: %+v %v", p, err)
 		}
