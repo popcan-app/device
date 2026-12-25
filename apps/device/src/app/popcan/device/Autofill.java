@@ -284,7 +284,7 @@ final class Autofill {
             Intent in = new Intent(app, Pick.class).setData(Uri.parse("popcan://autofill/" + user));
             in.putExtra("requestId", requestId);
             in.putExtra("entryId", e.id);
-            in.putParcelableArrayListExtra("usernameIds", new ArrayList<>(scan.targets.usernames));
+            in.putParcelableArrayListExtra("usernameIds", new ArrayList<>(scan.targets.usernames()));
             in.putParcelableArrayListExtra("passwordIds", new ArrayList<>(scan.targets.passwords));
             in.putParcelableArrayListExtra("otpIds", new ArrayList<>(scan.targets.codes()));
             PendingIntent pi = PendingIntent.getActivity(app, code++, in, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT);

@@ -761,9 +761,13 @@ not be offered in another.
 3. The user picks an entry; the device sends `autofill.get {requestId,
    entryId}`. The portal answers with `autofill.respond {requestId,
    username?, password?, otp?}` and the device fills the fields. The secret
-   travels only in this exchange, at pick time. `otp` goes into the fields
-   whose hint contains `otp` or `one-time-code`; without one, into the
-   focused field, but never into one that takes the user name or password.
+   travels only in this exchange, at pick time. `username` goes into the
+   fields whose hint or type says user name or mail address; without one,
+   into the plain text field right before the password. A field whose hint
+   or type says something else (a postal code, a name, a search, a card) gets
+   nothing. `otp` goes into the fields whose hint contains `otp` or
+   `one-time-code`; without one, into the focused field if it isn't a text
+   field and has no hint for something else.
    With as many such fields as the code has characters, each gets one.
 4. The portal may also fill on its own with `autofill.fill {display,
    entryId, user?}`, which sends its own `autofill.get`, awaits the matching

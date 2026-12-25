@@ -4,6 +4,7 @@ import java.util.List;
 
 public final class AutofillTargetsTest {
     private static final int TEXT = 1, NUMBER = 2, PASSWORD = 0x81, NUMBER_PASSWORD = 0x12;
+    private static final int EMAIL = 0x21, PERSON_NAME = 0x61, POSTAL_ADDRESS = 0x71, FILTER = 0xb1, URI = 0x11, SUBJECT = 0x31, MESSAGE = 0x51;
     private static final String[] NONE = null;
     private static int failures;
 
@@ -15,7 +16,7 @@ public final class AutofillTargetsTest {
                 t.add("pass", new String[] {"password"}, PASSWORD, false);
                 t.add("code", new String[] {hint}, type, false);
                 same(t.codes(), List.of("code"), "the code goes to the field with the hint " + hint);
-                same(t.usernames, List.of("user"), "the user name stays in its own field beside " + hint);
+                same(t.usernames(), List.of("user"), "the user name stays in its own field beside " + hint);
                 same(t.passwords, List.of("pass"), "the password stays in its own field beside " + hint);
             }
         }
@@ -45,6 +46,71 @@ public final class AutofillTargetsTest {
         nulls.add("a", new String[] {null}, 0, false);
         nulls.add("b", new String[0], 0, false);
         same(nulls.all(), List.of(), "empty hints never crash");
+
+        for (String hint : new String[] {"postalCode", "personName", "name", "postalAddress", "search", "creditCardNumber", "creditCardSecurityCode", "phone"}) {
+            for (int type : new int[] {TEXT, NUMBER, NUMBER_PASSWORD, PASSWORD}) {
+                AutofillTargets<String> t = new AutofillTargets<>();
+                t.add("user", NONE, TEXT, false);
+                t.add("other", new String[] {hint}, type, true);
+                t.add("pass", NONE, PASSWORD, false);
+                same(t.all(), List.of("user", "pass"), "a field hinted " + hint + " with type " + type + " gets nothing");
+                same(t.usernames(), List.of("user"), "the user name goes past the field hinted " + hint);
+            }
+        }
+        for (int type : new int[] {PERSON_NAME, POSTAL_ADDRESS, FILTER, URI, SUBJECT, MESSAGE}) {
+            AutofillTargets<String> t = new AutofillTargets<>();
+            t.add("user", NONE, TEXT, false);
+            t.add("other", NONE, type, true);
+            t.add("pass", NONE, PASSWORD, false);
+            same(t.all(), List.of("user", "pass"), "a text field with type " + type + " gets nothing");
+            AutofillTargets<String> alone = new AutofillTargets<>();
+            alone.add("other", NONE, type, true);
+            same(alone.all(), List.of(), "nor does it alone");
+        }
+
+        AutofillTargets<String> named = new AutofillTargets<>();
+        named.add("user", new String[] {"username"}, TEXT, true);
+        named.add("company", NONE, TEXT, false);
+        named.add("pass", NONE, PASSWORD, false);
+        same(named.usernames(), List.of("user"), "a named user name leaves the plain fields alone");
+
+        AutofillTargets<String> mail = new AutofillTargets<>();
+        mail.add("mail", NONE, EMAIL, false);
+        mail.add("city", NONE, TEXT, false);
+        mail.add("pass", NONE, PASSWORD, false);
+        same(mail.usernames(), List.of("mail"), "a field for a mail address is the user name");
+
+        AutofillTargets<String> several = new AutofillTargets<>();
+        several.add("search", NONE, TEXT, false);
+        several.add("user", NONE, TEXT, false);
+        several.add("pass", NONE, PASSWORD, false);
+        several.add("city", NONE, TEXT, true);
+        same(several.all(), List.of("user", "pass"), "only the plain field right before the password is the user name");
+
+        AutofillTargets<String> off = new AutofillTargets<>();
+        off.add("user", new String[] {"off", ""}, TEXT, true);
+        off.add("pass", NONE, PASSWORD, false);
+        same(off.usernames(), List.of("user"), "a hint that says nothing leaves the field unnamed");
+
+        AutofillTargets<String> reversed = new AutofillTargets<>();
+        reversed.add("pass", NONE, PASSWORD, false);
+        reversed.add("user", NONE, TEXT, true);
+        same(reversed.usernames(), List.of("user"), "the only plain field is the user name wherever the layout lists it");
+
+        AutofillTargets<String> step = new AutofillTargets<>();
+        step.add("user", NONE, TEXT, true);
+        same(step.all(), List.of("user"), "a first step with one plain field gets the user name");
+
+        AutofillTargets<String> contact = new AutofillTargets<>();
+        contact.add("first", NONE, TEXT, false);
+        contact.add("last", NONE, TEXT, true);
+        contact.add("city", NONE, TEXT, false);
+        same(contact.usernames(), List.of("last"), "without a password at most the focused plain field");
+
+        AutofillTargets<String> visible = new AutofillTargets<>();
+        visible.add("user", new String[] {"username"}, 0x91, true);
+        visible.add("pass", new String[] {"password"}, PASSWORD, false);
+        same(visible.usernames(), List.of("user"), "the hint counts more than the type");
 
         same(AutofillTargets.part("850453", 2, 6), "0", "a box for each digit gets its own");
         same(AutofillTargets.part("850453", 0, 1), "850453", "one field gets the whole code");

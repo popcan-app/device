@@ -22,7 +22,8 @@ const (
 	secretUser   = "carol"
 	secretPass   = "it-password"
 	secretCode   = "850453"
-	secretFilled = secretUser + "|" + secretPass + "|" + secretCode
+	secretNoCode = secretUser + "|" + secretPass + "|"
+	secretFilled = secretNoCode + secretCode
 )
 
 func needLogins(t *testing.T) {
@@ -69,7 +70,7 @@ func nextEvent[T any](t *testing.T, sub *proto.Subscription, name string, within
 	}
 }
 
-func fillLogin(t *testing.T, user int, hint, focus string) {
+func fillLogin(t *testing.T, user int, hint, focus, filled string) {
 	t.Helper()
 	ctx := ctxFor(t, 2*time.Minute)
 	sub := dev.Subscribe(64, "autofill.*")
@@ -111,7 +112,7 @@ func fillLogin(t *testing.T, user int, hint, focus string) {
 	if _, err := dev.AutofillRespond(ctx, proto.AutofillResponse{RequestID: g.RequestID, Username: secretUser, Password: secretPass, OTP: secretCode}); err != nil {
 		t.Fatalf("autofill.respond: %v", err)
 	}
-	probeLogged(t, since, "login "+id+" "+secretFilled)
+	probeLogged(t, since, "login "+id+" "+filled)
 }
 
 func TestAutofillForm(t *testing.T) {
@@ -119,9 +120,23 @@ func TestAutofillForm(t *testing.T) {
 	needLogins(t)
 	for _, hint := range []string{"2faAppOTPCode", "emailOTPCode", "smsOTPCode", "one-time-code"} {
 		for _, focus := range []string{"user", "code"} {
-			t.Run(hint+" "+focus, func(t *testing.T) { fillLogin(t, 0, hint, focus) })
+			t.Run(hint+" "+focus, func(t *testing.T) { fillLogin(t, 0, hint, focus, secretFilled) })
 		}
 	}
+	t.Run("a field for something else", func(t *testing.T) {
+		since := time.Now().UnixMilli() - 1000
+		fillLogin(t, 0, "postalCode", "user", secretNoCode)
+		time.Sleep(time.Second)
+		r, err := dev.LogsRead(ctxFor(t, 10*time.Second), proto.LogFilter{Tag: "PopcanProbe", Since: since, Max: 1000})
+		if err != nil {
+			t.Fatalf("logs.read: %v", err)
+		}
+		for _, e := range r.Entries {
+			if strings.HasPrefix(e.Message, "PROBE login ") && !strings.HasSuffix(strings.TrimSpace(e.Message), "|") {
+				t.Fatalf("the postal code was filled: %q", e.Message)
+			}
+		}
+	})
 }
 
 func loginProfile(ctx context.Context, t *testing.T, name string) int {
@@ -138,13 +153,13 @@ func TestProfileAutofill(t *testing.T) {
 	needLogins(t)
 	ctx := ctxFor(t, 10*time.Minute)
 	user := loginProfile(ctx, t, "it-autofill")
-	fillLogin(t, user, "2faAppOTPCode", "user")
-	fillLogin(t, 0, "2faAppOTPCode", "user")
+	fillLogin(t, user, "2faAppOTPCode", "user", secretFilled)
+	fillLogin(t, 0, "2faAppOTPCode", "user", secretFilled)
 	stopWithApp(ctx, t, user)
 	if _, err := dev.ProfilesEnsure(ctx, proto.ProfileEnsure{User: user}); err != nil {
 		t.Fatalf("profiles.ensure: %v", err)
 	}
-	fillLogin(t, user, "2faAppOTPCode", "user")
+	fillLogin(t, user, "2faAppOTPCode", "user", secretFilled)
 }
 
 func syncKeys(t *testing.T, keys ...proto.Passkey) {
@@ -294,7 +309,7 @@ func TestRestartProfileLogins(t *testing.T) {
 	phase(t, "restart")
 	needLogins(t)
 	user := cloneProfile(t, keptProfile, true)
-	fillLogin(t, user, "2faAppOTPCode", "user")
+	fillLogin(t, user, "2faAppOTPCode", "user", secretFilled)
 	syncKeys(t, key("YWdhaW4"))
 	signIn(t, user)
 }

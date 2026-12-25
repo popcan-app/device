@@ -9,24 +9,58 @@ import java.util.Set;
 final class AutofillTargets<T> {
     private static final int CLASS = 0x0f, VARIATION = 0xff0;
     private static final int TEXT = 1, NUMBER = 2;
+    private static final int TEXT_PLAIN = 0, TEXT_EMAIL = 0x20, TEXT_WEB_PLAIN = 0xa0, TEXT_WEB_EMAIL = 0xd0;
     private static final int TEXT_PASSWORD = 0x80, TEXT_VISIBLE_PASSWORD = 0x90, TEXT_WEB_PASSWORD = 0xe0, NUMBER_PASSWORD = 0x10;
 
     private static final String[] CODE = {"otp", "one-time-code"};
 
-    final List<T> usernames = new ArrayList<>();
     final List<T> passwords = new ArrayList<>();
+    private final List<T> named = new ArrayList<>();
+    private final List<T> unnamed = new ArrayList<>();
     private final List<T> codes = new ArrayList<>();
-    private T focused;
+    private T beforePassword, focusedUnnamed, focusedOther;
 
     void add(T id, String[] hints, int inputType, boolean hasFocus) {
-        if (hasFocus) focused = id;
+        int variation = inputType & VARIATION;
+        boolean text = (inputType & CLASS) == TEXT;
         if (hinted(hints, CODE)) {
             codes.add(id);
-        } else if (hinted(hints, "password") || isPassword(inputType)) {
-            passwords.add(id);
-        } else if (hinted(hints, "username", "email") || (inputType & CLASS) == TEXT) {
-            usernames.add(id);
+        } else if (hinted(hints, "password")) {
+            password(id);
+        } else if (hinted(hints, "username", "email")) {
+            named.add(id);
+        } else if (hasPurpose(hints)) {
+            return;
+        } else if (isPassword(inputType)) {
+            password(id);
+        } else if (text && (variation == TEXT_EMAIL || variation == TEXT_WEB_EMAIL)) {
+            named.add(id);
+        } else if (text && (variation == TEXT_PLAIN || variation == TEXT_WEB_PLAIN)) {
+            unnamed.add(id);
+            if (hasFocus) focusedUnnamed = id;
+        } else if (!text && hasFocus) {
+            focusedOther = id;
         }
+    }
+
+    private void password(T id) {
+        if (passwords.isEmpty() && !unnamed.isEmpty()) beforePassword = unnamed.get(unnamed.size() - 1);
+        passwords.add(id);
+    }
+
+    List<T> usernames() {
+        if (!named.isEmpty()) return named;
+        if (beforePassword != null) return List.of(beforePassword);
+        if (passwords.isEmpty() && focusedUnnamed != null) return List.of(focusedUnnamed);
+        return unnamed.size() == 1 ? unnamed : List.of();
+    }
+
+    private static boolean hasPurpose(String[] hints) {
+        if (hints == null) return false;
+        for (String h : hints) {
+            if (h != null && !h.isBlank() && !h.equalsIgnoreCase("on") && !h.equalsIgnoreCase("off")) return true;
+        }
+        return false;
     }
 
     private static boolean hinted(String[] hints, String... wanted) {
@@ -63,8 +97,7 @@ final class AutofillTargets<T> {
 
     List<T> codes() {
         if (!codes.isEmpty()) return codes;
-        if (focused == null || usernames.contains(focused) || passwords.contains(focused)) return List.of();
-        return List.of(focused);
+        return focusedOther == null ? List.of() : List.of(focusedOther);
     }
 
     static String part(String code, int field, int fields) {
@@ -72,10 +105,9 @@ final class AutofillTargets<T> {
     }
 
     List<T> all() {
-        Set<T> all = new LinkedHashSet<>(usernames);
+        Set<T> all = new LinkedHashSet<>(usernames());
         all.addAll(passwords);
-        all.addAll(codes);
-        if (focused != null) all.add(focused);
+        all.addAll(codes());
         return new ArrayList<>(all);
     }
 }
