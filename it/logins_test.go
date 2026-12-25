@@ -199,9 +199,17 @@ func windows(t *testing.T) string {
 	}
 	seen := []string{"windows"}
 	for _, w := range tree.Windows {
-		seen = append(seen, fmt.Sprintf("%s %q with %d nodes", w.Package, w.Title, len(w.Nodes)))
+		seen = append(seen, fmt.Sprintf("%s %q with %d nodes", w.Package, w.Title, countNodes(w.Nodes)))
 	}
 	return strings.Join(seen, ", ")
+}
+
+func countNodes(nodes []proto.Node) int {
+	n := len(nodes)
+	for _, x := range nodes {
+		n += countNodes(x.Children)
+	}
+	return n
 }
 
 func probeLogged(t *testing.T, since int64, want string) {
