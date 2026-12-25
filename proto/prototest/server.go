@@ -474,6 +474,14 @@ func (s *Server) serveUpload(nc net.Conn) {
 	_ = reply(nc, map[string]any{"ok": true, "id": h.ID, "size": h.Size, "sha256": hex.EncodeToString(sum.Sum(nil))})
 }
 
+func brief(ns []proto.Node) []proto.Node {
+	out := slices.Clone(ns)
+	for i := range out {
+		out[i].NodeID, out[i].NodeSemantics, out[i].Children = "", proto.NodeSemantics{}, brief(out[i].Children)
+	}
+	return out
+}
+
 func clean(p string) (string, bool) {
 	if p == "" || strings.Contains(p, "..") {
 		return "", false
@@ -496,6 +504,8 @@ func (s *Server) serveFiles(nc net.Conn) {
 		Path   string `json:"path"`
 		Offset int64  `json:"offset"`
 		Size   *int64 `json:"size"`
+
+		Expect *proto.FileExpect `json:"expect"`
 	}
 	if json.Unmarshal(line, &h) != nil {
 		refuse(nc, proto.CodeBadParams)
@@ -531,6 +541,17 @@ func (s *Server) serveFiles(nc net.Conn) {
 			refuse(nc, proto.CodeBadParams)
 			return
 		}
+		same := func() bool {
+			data, ok := s.st.Files[p]
+			return h.Expect == nil || ok && *h.Expect == proto.FileExpect{Size: int64(len(data))}
+		}
+		s.mu.Lock()
+		ok := same()
+		s.mu.Unlock()
+		if !ok {
+			refuse(nc, proto.CodeConflict)
+			return
+		}
 		if reply(nc, map[string]bool{"ok": true}) != nil {
 			return
 		}
@@ -539,6 +560,11 @@ func (s *Server) serveFiles(nc net.Conn) {
 			return
 		}
 		s.mu.Lock()
+		if !same() {
+			s.mu.Unlock()
+			refuse(nc, proto.CodeConflict)
+			return
+		}
 		old := s.st.Files[p]
 		data := buf.Bytes()
 		if h.Offset > 0 && h.Offset <= int64(len(old)) {
@@ -937,6 +963,9 @@ func (s *Server) builtin() {
 		ws := []proto.Window{}
 		for _, w := range s.st.Windows {
 			if p.Display == nil || *p.Display == w.Display {
+				if p.Brief {
+					w.Nodes = brief(w.Nodes)
+				}
 				ws = append(ws, w)
 			}
 		}

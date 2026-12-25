@@ -234,10 +234,14 @@ final class Storage {
         boolean append = h.has("offset");
         long offset = number(h, "offset", 0);
         File parent = f.getParentFile();
-        if (parent != null && !parent.isDirectory()) {
+        if (parent != null && !parent.isDirectory() && !h.has("expect")) {
             if (!h.optBoolean("mkdirs", true) || !parent.mkdirs()) throw new Server.Failure("not_found", "no directory " + rel(parent));
         }
         if (root().getUsableSpace() < size + Uploads.RESERVE) throw new Server.Failure("storage", "not enough free space for " + size + " bytes");
+        if (h.has("expect")) {
+            replace(f, h, size, append, in, out);
+            return;
+        }
         MessageDigest sha = MessageDigest.getInstance("SHA-256");
         try (RandomAccessFile w = new RandomAccessFile(f, "rw")) {
             if (!append) w.setLength(0);
@@ -256,5 +260,28 @@ final class Storage {
             w.getFD().sync();
             Ops.reply(out, new JSONObject().put("ok", true).put("path", rel(f)).put("size", size).put("total", w.length()).put("sha256", Uploads.hex(sha.digest())));
         }
+    }
+
+    private static void replace(File f, JSONObject h, long size, boolean append, InputStream in, OutputStream out) throws Exception {
+        JSONObject was = h.optJSONObject("expect");
+        if (was == null || !was.has("size") || !was.has("mtime")) throw new Server.Failure("bad_params", "expect must hold size and mtime");
+        if (append) throw new Server.Failure("bad_params", "expect replaces the whole file, so it takes no offset");
+        if (size > Overwrite.MAX_BYTES) throw new Server.Failure("bad_params", "with expect the size is at most " + Overwrite.MAX_BYTES + " bytes");
+        long wasSize = number(was, "size", 0), wasTime = number(was, "mtime", 0);
+        if (!Overwrite.same(f.toPath(), wasSize, wasTime)) throw changed(f);
+        Ops.reply(out, new JSONObject().put("ok", true));
+        byte[] b = new byte[(int) size];
+        for (int at = 0; at < b.length; ) {
+            int n = in.read(b, at, b.length - at);
+            if (n < 0) throw new Server.Failure("bad_params", "closed " + (b.length - at) + " bytes short");
+            at += n;
+        }
+        if (!Overwrite.replace(f.toPath(), b, wasSize, wasTime)) throw changed(f);
+        String sum = Uploads.hex(MessageDigest.getInstance("SHA-256").digest(b));
+        Ops.reply(out, new JSONObject().put("ok", true).put("path", rel(f)).put("size", size).put("total", size).put("sha256", sum));
+    }
+
+    private static Server.Failure changed(File f) {
+        return new Server.Failure("conflict", rel(f) + " isn't the file that was read any more");
     }
 }

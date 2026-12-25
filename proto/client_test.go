@@ -428,3 +428,40 @@ func TestAudio(t *testing.T) {
 		t.Fatalf("aac: %v", err)
 	}
 }
+
+type changing struct {
+	io.Reader
+	change func()
+}
+
+func (c changing) Read(p []byte) (int, error) {
+	c.change()
+	return c.Reader.Read(p)
+}
+
+func TestAnExpectedFileIsReplacedOnlyWhileItIsTheSame(t *testing.T) {
+	_, c := dial(t, prototest.Default())
+	x := ctx(t)
+	put := func(text string) {
+		t.Helper()
+		if _, err := c.WriteFile(x, proto.FileWrite{Path: "/Download/a.txt", Size: int64(len(text))}, strings.NewReader(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("first")
+	was, err := c.FilesStat(x, proto.FilePath{Path: "/Download/a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := proto.FileWrite{Path: "/Download/a.txt", Size: 4, Expect: &proto.FileExpect{Size: was.Size, Mtime: was.Mtime}}
+	if _, err := c.WriteFile(x, mine, changing{strings.NewReader("mine"), func() { put("another") }}); !proto.IsCode(err, proto.CodeConflict) {
+		t.Fatalf("changed while the bytes came: %v", err)
+	}
+	if _, err := c.WriteFile(x, mine, strings.NewReader("mine")); !proto.IsCode(err, proto.CodeConflict) {
+		t.Fatalf("changed before: %v", err)
+	}
+	put("first")
+	if _, err := c.WriteFile(x, mine, strings.NewReader("mine")); err != nil {
+		t.Fatal(err)
+	}
+}

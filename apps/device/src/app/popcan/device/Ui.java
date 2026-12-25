@@ -419,7 +419,7 @@ final class Ui {
 
     private static JSONObject treeOnce(JSONObject p) throws Exception {
         long start = SystemClock.uptimeMillis();
-        boolean compact = p.optBoolean("compact", false);
+        boolean compact = p.optBoolean("compact", false), brief = p.optBoolean("brief", false);
         JSONArray ws = new JSONArray();
         int[] budget = {MAX_NODES};
         for (AccessibilityWindowInfo w : windows(p)) {
@@ -427,7 +427,7 @@ final class Ui {
             JSONObject o = window(w);
             if (root != null) {
                 JSONArray nodes = new JSONArray();
-                Walk k = new Walk(w.getId(), w.getDisplayId());
+                Walk k = new Walk(w.getId(), w.getDisplayId(), brief);
                 node(root, "w" + w.getId() + ":", k.id(root, null, 0), k, compact, false, budget, nodes);
                 o.put("nodes", nodes);
             }
@@ -438,15 +438,22 @@ final class Ui {
 
     static final class Walk {
         final int windowId, display;
+        final boolean brief;
         final java.util.Set<String> seen = new java.util.HashSet<>();
         boolean empty;
 
         Walk(int windowId, int display) {
+            this(windowId, display, false);
+        }
+
+        Walk(int windowId, int display, boolean brief) {
             this.windowId = windowId;
             this.display = display;
+            this.brief = brief;
         }
 
         String id(AccessibilityNodeInfo n, String parent, int ordinal) {
+            if (brief) return null;
             String s = UiIds.source(windowId, sourceNodeId(n));
             if (s == null) s = UiIds.fallback(windowId, parent, UiIds.sibling(str(n.getClassName()), n.getViewIdResourceName()), ordinal);
             return UiIds.unique(s, seen);
@@ -549,7 +556,7 @@ final class Ui {
             node(cs.get(i), path + (path.endsWith(":") ? "" : ".") + at.get(i), ids.get(i), k, compact, hide, budget, kids);
         }
         if (!keep) return;
-        JSONObject o = hide ? outline(n, path, id, k.display) : describe(n, path, id, k.display);
+        JSONObject o = hide ? outline(n, path, id, k.display) : describe(n, path, id, k.display, k.brief);
         if (kids.length() > 0) o.put("children", kids);
         out.put(o);
     }
@@ -569,7 +576,7 @@ final class Ui {
 
     /** What an agent gets of an element whose content is withheld: that it is there, and where. */
     private static JSONObject outline(AccessibilityNodeInfo n, String ref, String id, int display) throws Exception {
-        JSONObject all = describe(n, ref, id, display), o = new JSONObject();
+        JSONObject all = describe(n, ref, id, display, true), o = new JSONObject();
         for (String k : new String[] {"ref", "nodeId", "role", "class", "id", "package", "display", "bounds", "clickable", "longClickable", "enabled",
                 "focused", "scrollable", "editable", "password", "visible"}) {
             if (all.has(k)) o.put(k, all.get(k));
@@ -578,6 +585,10 @@ final class Ui {
     }
 
     static JSONObject describe(AccessibilityNodeInfo n, String ref, String id, int display) throws Exception {
+        return describe(n, ref, id, display, false);
+    }
+
+    private static JSONObject describe(AccessibilityNodeInfo n, String ref, String id, int display, boolean brief) throws Exception {
         JSONObject o = new JSONObject();
         if (ref != null) o.put("ref", ref);
         if (id != null) o.put("nodeId", id);
@@ -587,8 +598,8 @@ final class Ui {
         String name = name(n);
         if (!name.isEmpty()) o.put("name", name);
         if (!empty(n.getText())) {
-            if (secret) o.put("textLength", n.getText().length());
-            else o.put("text", n.getText().toString());
+            if (secret && !brief) o.put("textLength", n.getText().length());
+            else if (!secret) o.put("text", n.getText().toString());
         }
         if (!empty(n.getContentDescription())) o.put("desc", n.getContentDescription().toString());
         if (!empty(n.getHintText())) o.put("hint", n.getHintText().toString());
@@ -608,7 +619,7 @@ final class Ui {
         if (n.isPassword()) o.put("password", true);
         if (!n.isVisibleToUser()) o.put("visible", false);
         if (n.isAccessibilityDataSensitive()) o.put("sensitive", true);
-        semantics(n, o, secret);
+        if (!brief) semantics(n, o, secret);
         return o;
     }
 

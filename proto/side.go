@@ -303,6 +303,13 @@ type FileWrite struct {
 	Size   int64  `json:"size"`
 	Offset *int64 `json:"offset,omitempty"`
 	Mkdirs *bool  `json:"mkdirs,omitempty"`
+	// Expect replaces the file only while it is still the one FilesStat described; otherwise the write is CodeConflict.
+	Expect *FileExpect `json:"expect,omitempty"`
+}
+
+type FileExpect struct {
+	Size  int64 `json:"size"`
+	Mtime int64 `json:"mtime"`
 }
 
 type FileWritten struct {

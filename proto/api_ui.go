@@ -110,6 +110,8 @@ type Window struct {
 type UITree struct {
 	Display *int `json:"display,omitempty"`
 	Compact bool `json:"compact,omitempty"`
+	// Brief leaves NodeID and NodeSemantics out of every node.
+	Brief bool `json:"brief,omitempty"`
 }
 
 type Tree struct {

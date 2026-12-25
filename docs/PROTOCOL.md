@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -189,6 +189,8 @@ Features and what they bring, beyond the methods named after them:
 | `inputSettle` | the first touch of `input.tap`, `input.swipe` and `input.touch` called with `wait` true waits up to 1 s while a removed window of the display's top app is still in the way, a gesture whose window of that app was closing (after Back or Escape, or a refused first touch) and went away under it is sent again, and a touch Android drops as untrusted ends in `rejected` with `obscured` ([Virtual displays and input](#virtual-displays-and-input)) |
 | `uiMoving` | `moving` in the answers of `ui.tree`, `ui.find`, `ui.wait` and `ui.scrollTo`: the positions are of something that was scrolling ([UI tree](#ui-tree)) |
 | `agentCalls` | `as:"agent"` in a request, the error `excluded`, and `sensitive` in `Node` ([Calls of agents](#calls-of-agents)) |
+| `uiBrief` | `brief` in `ui.tree` ([UI tree](#ui-tree)) |
+| `fileExpect` | `expect` in a write on `@popcan.files` ([Shared storage](#shared-storage)) |
 
 ## Requests and replies
 
@@ -294,7 +296,7 @@ may change.
 | `nfc.reader` | | `{id, listening}`: a reader held to the phone, for apps' host card emulation |
 | `nfc.transceive` | `{id?, data, timeoutMs?=5000}` | `{seq, data}`: sends a command APDU to the phone and returns its response |
 | `nfc.remove` | `{id?}` | takes the tag, card or reader away |
-| `ui.tree` | `{display?, compact?=false}` | `{windows:[Window], truncated, moving?}`: every window of every display (or one) with its nodes |
+| `ui.tree` | `{display?, compact?=false, brief?=false}` | `{windows:[Window], truncated, moving?}`: every window of every display (or one) with its nodes |
 | `ui.find` | `Selector & {limit?=20}` | `{matches:[Node], moving?}` |
 | `ui.act` | `(Selector \| {ref} \| {nodeId}) & {action?="click", value?, progress?, start?, end?, granularity?, extendSelection?, customId?, timeoutMs?=5000}` | `{ref, nodeId?, via:"accessibility"\|"tap"}`; `nodeId`, the actions after `showOnScreen` and their parameters: feature `uiBridge` |
 | `ui.wait` | `Selector & {gone?=false, timeoutMs?=5000}` | `{match?, moving?}` |
@@ -1346,6 +1348,10 @@ a selector, which waits until the element stands still. The field is left out
 when nothing is known to move. An element of an app named by its `nodeId` is
 used at once: only a page can be behind its tree.
 
+With `brief` (feature `uiBrief`) the nodes of `ui.tree` come without `nodeId`
+and without the node semantics of `uiBridge`, which the device then doesn't
+collect: for a client that only looks for texts, ids and places.
+
 The stream of `ui.subscribe` waits for nobody: a web view that has no page yet
 is sent empty, and looked at again every 0.3 s for 1.5 s (5 s for the first
 page). One that stays empty is left alone for 10 s.
@@ -1976,8 +1982,9 @@ File contents go over their own socket, one transfer per connection, with the pe
 
 - `{"op":"read","path":"/DCIM/a.jpg","offset"?:0,"size"?:…}`: the device answers `{"ok":true,"size":n,"total":t,"offset":o}` and sends exactly `n` bytes (the rest of the file from `offset`, or at most `size`), then closes.
 - `{"op":"write","path":"/Download/a.bin","size":n,"offset"?:o,"mkdirs"?:true}`: the device answers `{"ok":true}`, reads exactly `n` bytes, syncs and answers `{"ok":true,"path","size","total","sha256"}` (the SHA-256 of the bytes this call wrote), then closes. Without `offset` the file is created or truncated first; with `offset` (at most the file's current length) the bytes are written there and the rest is kept, so an interrupted upload resumes. Missing parent directories are created unless `mkdirs` is false. `storage` when the size plus 512 MiB would not fit.
+- The same with `"expect":{"size":n,"mtime":ms}` (feature `fileExpect`) replaces a file only while it is the one the client has read: both values are those of `files.stat` from before the read. The device compares them before it answers `{"ok":true}`, takes the bytes into memory, compares again and only then writes, so neither a slow client nor a connection that breaks leaves half a file. When the file has changed or is gone, the answer is `conflict` and nothing was written. At most 16 MiB, no `offset`, and no directory is created. An app that writes between the second comparison and the write, a moment of microseconds, is still overwritten: Android has no lock that apps respect.
 
-A refusal is `{"ok":false,"error":{code,message}}` before any byte. At most 4 transfers run at once; a connection silent for 60 s is closed.
+A refusal is `{"ok":false,"error":{code,message}}` before any byte, or after the last one when the write itself failed. At most 4 transfers run at once; a connection silent for 60 s is closed.
 
 ## Logs
 

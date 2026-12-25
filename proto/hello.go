@@ -79,6 +79,8 @@ const (
 	FeatureDexopt             = "dexopt"
 	FeatureUIMoving           = "uiMoving"
 	FeatureAgentCalls         = "agentCalls"
+	FeatureUIBrief            = "uiBrief"
+	FeatureFileExpect         = "fileExpect"
 )
 
 var Features = []string{
@@ -108,6 +110,7 @@ var Features = []string{
 	FeatureDexopt,
 	FeatureUIMoving,
 	FeatureAgentCalls,
+	FeatureUIBrief, FeatureFileExpect,
 }
 
 type Image struct {

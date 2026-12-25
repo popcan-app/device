@@ -250,7 +250,7 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/src/app/popcan/device/AutofillIdentity.java /w/app/src/app/popcan/device/AutofillFields.java \
       /w/app/src/app/popcan/device/AutofillEntries.java /w/app/src/app/popcan/device/AutofillPending.java \
       /w/app/src/app/popcan/device/UiIds.java /w/app/src/app/popcan/device/UiDiff.java \
-      /w/app/src/app/popcan/device/InputTypes.java /w/app/src/app/popcan/device/ReachPolicy.java /w/app/src/app/popcan/device/UiLease.java /w/app/src/app/popcan/device/StreamCount.java /w/app/src/app/popcan/device/StillKeyframe.java /w/app/src/app/popcan/device/FirstTouch.java /w/app/src/app/popcan/device/Lane.java /w/app/src/app/popcan/device/EmptyPage.java /w/app/src/app/popcan/device/Scrolls.java /w/app/src/app/popcan/device/PlatformApps.java /w/app/src/app/popcan/device/AgentPolicy.java \
+      /w/app/src/app/popcan/device/InputTypes.java /w/app/src/app/popcan/device/ReachPolicy.java /w/app/src/app/popcan/device/UiLease.java /w/app/src/app/popcan/device/StreamCount.java /w/app/src/app/popcan/device/StillKeyframe.java /w/app/src/app/popcan/device/FirstTouch.java /w/app/src/app/popcan/device/Lane.java /w/app/src/app/popcan/device/EmptyPage.java /w/app/src/app/popcan/device/Scrolls.java /w/app/src/app/popcan/device/PlatformApps.java /w/app/src/app/popcan/device/AgentPolicy.java /w/app/src/app/popcan/device/Overwrite.java \
       /w/app/test/app/popcan/device/SplitsTest.java /w/app/test/app/popcan/device/PointersTest.java /w/app/test/app/popcan/device/PcmTest.java \
       /w/app/test/app/popcan/device/LevelsTest.java /w/app/test/app/popcan/device/NetChoiceTest.java /w/app/test/app/popcan/device/FrameSizeTest.java \
       /w/app/test/app/popcan/device/GrantsTest.java /w/app/test/app/popcan/device/OcclusionTest.java \
@@ -264,7 +264,8 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/test/app/popcan/device/StreamCountTest.java /w/app/test/app/popcan/device/StillKeyframeTest.java \
       /w/app/test/app/popcan/device/FirstTouchTest.java /w/app/test/app/popcan/device/LaneTest.java \
       /w/app/test/app/popcan/device/EmptyPageTest.java /w/app/test/app/popcan/device/ScrollsTest.java \
-      /w/app/test/app/popcan/device/PlatformAppsTest.java /w/app/test/app/popcan/device/AgentPolicyTest.java; \
+      /w/app/test/app/popcan/device/PlatformAppsTest.java /w/app/test/app/popcan/device/AgentPolicyTest.java \
+      /w/app/test/app/popcan/device/OverwriteTest.java; \
     java -cp /w/test-classes app.popcan.device.SplitsTest; \
     java -cp /w/test-classes app.popcan.device.PointersTest; \
     java -cp /w/test-classes app.popcan.device.PcmTest; \
@@ -295,6 +296,7 @@ RUN set -eux; mkdir /w/test-classes; \
     java -cp /w/test-classes app.popcan.device.ScrollsTest; \
     java -cp /w/test-classes app.popcan.device.PlatformAppsTest; \
     java -cp /w/test-classes app.popcan.device.AgentPolicyTest; \
+    java -cp /w/test-classes app.popcan.device.OverwriteTest; \
     rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \
     [ "$(aapt2 dump packagename /out/device.apk)" = app.popcan.device ]; \

@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -81,6 +82,29 @@ func TestUI(t *testing.T) {
 	tree, err := dev.UiTree(ctx, proto.UITree{})
 	if err != nil || len(tree.Windows) == 0 {
 		t.Fatalf("ui.tree: %v", err)
+	}
+	brief, err := dev.UiTree(ctx, proto.UITree{Brief: true})
+	if err != nil || len(brief.Windows) == 0 {
+		t.Fatalf("brief ui.tree: %v", err)
+	}
+	texts := 0
+	var walk func(ns []proto.Node)
+	walk = func(ns []proto.Node) {
+		for _, n := range ns {
+			if n.Text == "popcan it" {
+				texts++
+			}
+			if n.NodeID != "" || !reflect.DeepEqual(n.NodeSemantics, proto.NodeSemantics{}) {
+				t.Fatalf("a brief node carries more: %+v", n)
+			}
+			walk(n.Children)
+		}
+	}
+	for _, w := range brief.Windows {
+		walk(w.Nodes)
+	}
+	if texts == 0 {
+		t.Fatal("the brief tree has lost the text")
 	}
 }
 
@@ -355,6 +379,20 @@ func TestFiles(t *testing.T) {
 	_ = r.Close()
 	if err != nil || !bytes.Equal(back, data) {
 		t.Fatalf("read back %d bytes: %v", len(back), err)
+	}
+	was, err := dev.FilesStat(ctx, proto.FilePath{Path: dir + "/b.bin"})
+	if err != nil {
+		t.Fatalf("files.stat: %v", err)
+	}
+	edit := proto.FileWrite{Path: dir + "/b.bin", Size: 4, Expect: &proto.FileExpect{Size: was.Size, Mtime: was.Mtime}}
+	if w, err := dev.WriteFile(ctx, edit, strings.NewReader("mine")); err != nil || w.Total != 4 {
+		t.Fatalf("write over the file that was read: %+v, %v", w, err)
+	}
+	if _, err := dev.WriteFile(ctx, edit, strings.NewReader("late")); !proto.IsCode(err, "conflict") {
+		t.Fatalf("write over a file that changed: %v", err)
+	}
+	if fi, err := dev.FilesStat(ctx, proto.FilePath{Path: dir + "/b.bin"}); err != nil || fi.Size != 4 {
+		t.Fatalf("the refused write left %+v, %v", fi, err)
 	}
 	if _, err := dev.FilesDelete(ctx, proto.FileDelete{Path: dir}); !proto.IsCode(err, "conflict") {
 		t.Fatalf("delete non-empty dir: %v", err)
