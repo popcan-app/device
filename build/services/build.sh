@@ -81,6 +81,11 @@ one 'invoke-static {v0, v1}, Lcom/android/server/storage/PopcanStorage;.stateCha
 grep -qF 'com.android.server.storage.StorageSessionController.notifyVolumeStateChangedBase:(Lcom/android/server/storage/ImmutableVolumeInfo;)V' dump.txt
 grep -qF 'Lcom/android/server/storage/StorageUserConnection;.removeSessionAndWait:(Ljava/lang/String;)V' dump.txt
 grep -A 12 "name          : 'getTouchOcclusionMode'" dump.txt | grep -q '|0000: const/4 v0, #int 2'
+for m in 'freezeBinder:(IZI)I' 'getBinderFreezeInfo:(I)I' 'isFreezerSupported:()Z'; do
+  grep -F -A 2 "|[" dump.txt | grep -F -A 2 "] com.android.server.am.Freezer.$m" | tail -2 | cut -d'|' -f2 | tr '\n' ' ' |
+    grep -q '^0000: const/4 v0, #int 0 .*0001: return v0'
+done
+if grep -E 'invoke.*Lcom/android/server/am/Freezer;\.native' dump.txt; then echo "services/build.sh: something still asks the binder driver to freeze by pid" >&2; exit 1; fi
 grep -q "com.android.server.pm.ComputerEngine.generatePackageInfoBase:(Lcom/android/server/pm/pkg/PackageStateInternal;JI)Landroid/content/pm/PackageInfo;" dump.txt
 grep -q 'com.android.server.wm.Dimmer$DimState.makeDimLayerBase:()Landroid/view/SurfaceControl;' dump.txt
 helpers="patched/classes$((n + 1)).dex"

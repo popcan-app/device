@@ -62,6 +62,7 @@ public final class Patch {
     static final String VOLUME = "Lcom/android/server/storage/ImmutableVolumeInfo;";
     static final String POPCAN_STORAGE = "Lcom/android/server/storage/PopcanStorage;";
     static final String STORAGE_CONNECTION = "Lcom/android/server/storage/StorageUserConnection;";
+    static final String FREEZER = "Lcom/android/server/am/Freezer;";
     static final int ALLOW = 2;
 
     static final Set<String> OBJECT = Set.of("<init>", "equals", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
@@ -82,7 +83,10 @@ public final class Patch {
             new Target(PMS, "systemReady", List.of(), "V", Patch::servicesReady),
             new Target(PMS, "setEnabledSettings",
                     List.of("Ljava/util/List;", "I", "Ljava/lang/String;"), "V", Patch::servicesEnabled),
-            new Target("Lcom/android/server/wm/WindowState;", "getTouchOcclusionMode", List.of(), "I", Patch::allow),
+            new Target("Lcom/android/server/wm/WindowState;", "getTouchOcclusionMode", List.of(), "I", m -> constant(m, ALLOW)),
+            new Target(FREEZER, "freezeBinder", List.of("I", "Z", "I"), "I", m -> constant(m, 0)),
+            new Target(FREEZER, "getBinderFreezeInfo", List.of("I"), "I", m -> constant(m, 0)),
+            new Target(FREEZER, "isFreezerSupported", List.of(), "Z", m -> constant(m, 0)),
             new Target("Lcom/android/server/wm/Dimmer$DimState;", "makeDimLayer", List.of(), SURFACE, Patch::trustedDim),
             new Target("Lcom/android/server/display/VirtualDisplayAdapter$VirtualDisplayDevice;", "getDisplayDeviceInfoLocked",
                     List.of(), DISPLAY_INFO, Patch::keepDisplayOn),
@@ -412,9 +416,11 @@ public final class Patch {
                 new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
     }
 
-    static List<Method> allow(Method m) {
-        return List.of(body(m, 2,
-                new ImmutableInstruction11n(Opcode.CONST_4, 0, ALLOW),
+    static List<Method> constant(Method m, int value) {
+        int registers = 2;
+        for (String p : params(m)) registers += "J".equals(p) || "D".equals(p) ? 2 : 1;
+        return List.of(body(m, registers,
+                new ImmutableInstruction11n(Opcode.CONST_4, 0, value),
                 new ImmutableInstruction11x(Opcode.RETURN, 0)));
     }
 

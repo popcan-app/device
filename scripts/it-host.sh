@@ -4,7 +4,7 @@
 # scripts/boot.sh does on an internal management network plus an uplink, starts a peer on the
 # management network (and, as a far host behind the uplink, on the uplink), runs the suite from a sidecar sharing the device's network namespace,
 # counting what every app uid sends from the first second of a boot (phase count),
-# checks that the node's sysrq and kernel settings are out of Android's reach and that a phone whose guard fails ends,
+# checks that the node's sysrq and kernel settings are out of Android's reach, that Android's freezer is off and that a phone whose guard fails ends,
 # stops the device cleanly (exit code 0 within 30 s) and starts it for the restart and again
 # phases, and removes every container, network and volume
 # it made (IT_KEEP=1 keeps them). The device's log of every boot stays in IT_WORK/logcat.txt.
@@ -96,6 +96,13 @@ guarded() {
     [ "${n:-2}" -ge 2 ] || { echo "it: init has $n seccomp filters"; exit 1; }'
 }
 
+unfrozen() {
+  # shellcheck disable=SC2016
+  docker exec "$name-device" /system/bin/sh -c '
+    [ "$(settings get global cached_apps_freezer)" = disabled ] || { echo "it: the setting of the cached apps freezer is not disabled"; exit 1; }
+    dumpsys activity | grep "^ *use_freezer=false" >/dev/null || { echo "it: the activity manager uses its freezer"; exit 1; }'
+}
+
 unguarded() {
   local state=
   IMAGE=$image NAME=$name-unguarded ADB_KEY= ADB_PORT= DOCKER_ARGS="-v /dev/null:/dev/.popcan-sysctl" bash scripts/boot.sh >/dev/null
@@ -146,6 +153,7 @@ run() {
   suite "" "${run_args[@]}" || status=$?
   if [ -n "$whole" ]; then
     guarded || status=1
+    unfrozen || status=1
     suite stop -test.run '^TestStop' || status=$?
     bounce || status=1
     suite count >/dev/null

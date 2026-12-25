@@ -79,7 +79,7 @@ final class DeviceState {
         ContentResolver cr = c.getContentResolver();
         try {
             Settings.System.putInt(cr, "multi_audio_focus_enabled", 1);
-            Settings.Global.putString(cr, "cached_apps_freezer", "enabled");
+            Settings.Global.putString(cr, "cached_apps_freezer", "disabled");
         } catch (RuntimeException e) {
             Log.w(App.TAG, "tuning settings: " + e);
         }
@@ -87,7 +87,6 @@ final class DeviceState {
             Class<?> dc = Class.forName("android.provider.DeviceConfig");
             java.lang.reflect.Method set = dc.getMethod("setProperty", String.class, String.class, String.class, boolean.class);
             set.invoke(null, "activity_manager", "max_phantom_processes", "256", false);
-            set.invoke(null, "activity_manager", "freezer_debounce_timeout", "1000", false);
             set.invoke(null, "app_hibernation", "app_hibernation_enabled", "false", false);
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w(App.TAG, "device_config: " + e);
