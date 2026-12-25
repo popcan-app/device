@@ -80,6 +80,7 @@ func TestRenderGolden(t *testing.T) {
 		{"default-dns-mode.nft", strings.Replace(defaultState, `"route": "pl"},
   "uids"`, `"route": "de", "mitm": true},
   "uids"`, 1), Caps{Redirect: true, IPv6: true}},
+		{"zones.nft", resolverState, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true, Zones: true}},
 		{"default-reject.nft", rejectState, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
 		{"default-dns.nft", `{"dns":{"port":7053},"default":{"dns":true},"uids":{"10123":{"dns":true},"10124":{}}}`, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
 		{"one-route.nft", `{"routes":[{"id":"pl","tcp":7102,"udp":7202}],"uids":{"10123":{"route":"pl"}}}`, Caps{Redirect: true, TProxy: true}},
@@ -188,7 +189,7 @@ func TestCompileDNSOnly(t *testing.T) {
 	} else if p, _ := rs.prog(progDNS); !slices.Equal(p.UIDs, []uint32{aidDNS}) || !p.Tagged {
 		t.Errorf("resolver coverage alone: %+v", p)
 	}
-	if v6 := compile(s, Caps{Redirect: true}).DNS.V6; !strings.Contains(fmt.Sprint(v6), fmt.Sprint(stmt{op: opRejectPort, n: 6})) {
+	if v6 := compile(s, Caps{Redirect: true}).DNS.V6; len(v6) != 1 || !strings.Contains(fmt.Sprint(v6[0].rules), fmt.Sprint(stmt{op: opRejectPort, n: 6})) {
 		t.Errorf("ipv6 dns without ipv6 nat is not rejected: %v", v6)
 	}
 	if !slices.Contains(listenerPorts(s), 7053) {
@@ -279,5 +280,40 @@ func TestCompileDeterministic(t *testing.T) {
 		if got := compile(again, Caps{Redirect: true, TProxy: true, IPv6: true}).Text(); got != want {
 			t.Fatal("render depends on map order")
 		}
+	}
+}
+
+func TestCompileZones(t *testing.T) {
+	s, err := decodeState([]byte(resolverState))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps := Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true, Zones: true}
+	text := compile(s, caps).Text()
+	for want, n := range map[string]int{
+		`th dport 53 xt match "bpf" @route_de ct zone set 7303`: 1,
+		`th dport 53 xt match "bpf" @dns ct zone set 7053`:      2,
+		`th sport 7303 ct zone set 7303 accept`:                 1,
+		`@route_pl ct zone set`:                                 0,
+		`th dport 53 xt match "bpf" @route_pl goto closed`:      2,
+	} {
+		if got := strings.Count(text, want); got != n {
+			t.Errorf("%q %d times, want %d in\n%s", want, got, n, text)
+		}
+	}
+	caps.DNS, s.DNS = false, nil
+	for uid, c := range s.UIDs {
+		c.DNS = false
+		s.UIDs[uid] = c
+	}
+	if text := compile(s, caps).Text(); strings.Contains(text, "ct zone") {
+		t.Errorf("zones without the owner match:\n%s", text)
+	}
+	shared, err := decodeState([]byte(`{"routes":[{"id":"a","tcp":7102,"dns":7303},{"id":"b","tcp":7103,"dns":7303}],"uids":{"10123":{"route":"a"},"10124":{"route":"b"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := compile(shared, Caps{Redirect: true, DNS: true, Zones: true}).Text(); strings.Count(text, "th sport 7303") != 1 || strings.Count(text, "dport 53 xt match \"bpf\" @route_") < 4 {
+		t.Errorf("two routes on one listener:\n%s", text)
 	}
 }

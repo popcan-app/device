@@ -511,3 +511,426 @@ func TestKernelDNS(t *testing.T) {
 		t.Fatal("dns tables left after an empty apply")
 	}
 }
+
+const nobodyFar = "198.51.100.3"
+
+func sockAddr(ip string, port int) (int, unix.Sockaddr) {
+	a := net.ParseIP(ip)
+	if a4 := a.To4(); a4 != nil {
+		return unix.AF_INET, &unix.SockaddrInet4{Port: port, Addr: [4]byte(a4)}
+	}
+	return unix.AF_INET6, &unix.SockaddrInet6{Port: port, Addr: [16]byte(a)}
+}
+
+func resolverSocket(t *testing.T, uid, fam, typ, port int) int {
+	t.Helper()
+	fd, err := unix.Socket(fam, typ, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1)
+	for _, o := range []int{unix.SO_RCVTIMEO, unix.SO_SNDTIMEO} {
+		_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, o, &unix.Timeval{Usec: 700000})
+	}
+	any := map[int]string{unix.AF_INET: "0.0.0.0", unix.AF_INET6: "::"}[fam]
+	_, local := sockAddr(any, port)
+	if err := unix.Bind(fd, local); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Fchown(fd, uid, -1); err != nil {
+		t.Fatal(err)
+	}
+	return fd
+}
+
+func ask(fd int, to unix.Sockaddr) string {
+	if err := unix.Connect(fd, to); err != nil {
+		return err.Error()
+	}
+	if _, err := unix.Write(fd, []byte("network")); err != nil {
+		return err.Error()
+	}
+	b := make([]byte, 64)
+	n, err := unix.Read(fd, b)
+	if err != nil {
+		return err.Error()
+	}
+	return string(b[:n])
+}
+
+func askFrom(t *testing.T, uid, port, typ int, ip string) string {
+	t.Helper()
+	fam, to := sockAddr(ip, 53)
+	fd := resolverSocket(t, uid, fam, typ, port)
+	defer unix.Close(fd)
+	if typ == unix.SOCK_STREAM {
+		_ = unix.SetsockoptLinger(fd, unix.SOL_SOCKET, unix.SO_LINGER, &unix.Linger{Onoff: 1})
+	}
+	return ask(fd, to)
+}
+
+func answering(t *testing.T, name string, port int) {
+	t.Helper()
+	for _, ip := range []string{"127.0.0.1", "[::1]"} {
+		addr := ip + ":" + strconv.Itoa(port)
+		pc, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { pc.Close(); l.Close() })
+		go func() {
+			b := make([]byte, 64)
+			for {
+				_, from, err := pc.ReadFrom(b)
+				if err != nil {
+					return
+				}
+				_, _ = pc.WriteTo([]byte(name), from)
+			}
+		}()
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				_, _ = c.Read(make([]byte, 64))
+				_, _ = c.Write([]byte(name))
+				_ = c.Close()
+			}
+		}()
+	}
+}
+
+func answeringTProxy(t *testing.T, name string, port int) {
+	t.Helper()
+	for _, ip := range []string{"127.0.0.1", "::1"} {
+		fam, local := sockAddr(ip, port)
+		level, transparent, recv, orig := unix.SOL_IP, unix.IP_TRANSPARENT, unix.IP_RECVORIGDSTADDR, unix.IP_ORIGDSTADDR
+		if fam == unix.AF_INET6 {
+			level, transparent, recv, orig = unix.SOL_IPV6, unix.IPV6_TRANSPARENT, unix.IPV6_RECVORIGDSTADDR, unix.IPV6_ORIGDSTADDR
+		}
+		open := func(at unix.Sockaddr) int {
+			fd, err := unix.Socket(fam, unix.SOCK_DGRAM, 0)
+			if err != nil {
+				t.Error(err)
+				return -1
+			}
+			_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1)
+			for _, o := range []int{transparent, recv} {
+				if err := unix.SetsockoptInt(fd, level, o, 1); err != nil {
+					t.Error(err)
+				}
+			}
+			if err := unix.Bind(fd, at); err != nil {
+				t.Error(err)
+			}
+			return fd
+		}
+		fd := open(local)
+		t.Cleanup(func() { unix.Close(fd) })
+		go func() {
+			b, oob := make([]byte, 64), make([]byte, 256)
+			for {
+				_, oobn, _, from, err := unix.Recvmsg(fd, b, oob, 0)
+				if err != nil {
+					return
+				}
+				msgs, _ := unix.ParseSocketControlMessage(oob[:oobn])
+				for _, m := range msgs {
+					if int(m.Header.Level) != level || int(m.Header.Type) != orig {
+						continue
+					}
+					var at unix.Sockaddr = &unix.SockaddrInet4{Port: int(binary.BigEndian.Uint16(m.Data[2:])), Addr: [4]byte(m.Data[4:])}
+					if fam == unix.AF_INET6 {
+						at = &unix.SockaddrInet6{Port: int(binary.BigEndian.Uint16(m.Data[2:])), Addr: [16]byte(m.Data[8:])}
+					}
+					back := open(at)
+					_ = unix.Sendto(back, []byte(name), 0, from)
+					unix.Close(back)
+				}
+			}
+		}()
+	}
+}
+
+func sharedPorts(t *testing.T) (*daemon, func(state string)) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := unix.Mount("bpf", dir, "bpf", 0, ""); err != nil {
+		t.Fatalf("mount bpffs: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Unmount(dir, 0) })
+	fakeTagMap(t, dir)
+	farNet(t, copyExecutable(t))
+	d := &daemon{k: linuxKernel{}, caps: probe(), path: t.TempDir() + "/state.json", logf: t.Logf}
+	t.Logf("available %+v", d.caps)
+	if !d.caps.DNS || !d.caps.TProxy || !d.caps.IPv6 {
+		t.Fatal("not everything is available")
+	}
+	t.Cleanup(func() { _ = d.k.apply(Ruleset{}) })
+	for i := 0; askFrom(t, 0, 19999, unix.SOCK_DGRAM, farAddr6) != "network"; i++ {
+		if i == 5 {
+			t.Fatal("no answer over IPv6")
+		}
+	}
+	answering(t, "dns", 7053)
+	answering(t, "de", 7303)
+	answering(t, "fr", 7305)
+	answering(t, "pl", 7102)
+	answeringTProxy(t, "pl", 7222)
+	return d, func(state string) {
+		t.Helper()
+		r := d.handle([]byte(`{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102,"udp":7222},{"id":"de","tcp":7103,"dns":7303},{"id":"fr","tcp":7105,"dns":7305}],"dns":{"port":7053},"uids":{` + state + `}}}`))
+		if !strings.Contains(string(r), `"applied":true`) {
+			t.Fatalf("apply: %s", r)
+		}
+	}
+}
+
+const sharedUIDs = `"10123":{"route":"pl"},"10124":{"route":"de"},"10125":{"route":"fr"},"10130":{"dns":true},"10026":{}`
+
+var sharedOwners = []struct {
+	uid  int
+	want string
+}{{1000, "network"}, {10026, "network"}, {10130, "dns"}, {10123, "pl"}, {10124, "de"}, {10125, "fr"}}
+
+func refused(got string) bool {
+	return got == unix.ECONNREFUSED.Error() || got == unix.EPERM.Error()
+}
+
+func TestKernelSharedPort(t *testing.T) {
+	_, apply := sharedPorts(t)
+	apply(sharedUIDs)
+	port := 20000
+	for _, typ := range []int{unix.SOCK_DGRAM, unix.SOCK_STREAM} {
+		for _, ip := range []string{farAddr, farAddr6} {
+			for _, a := range sharedOwners {
+				for _, b := range sharedOwners {
+					port++
+					for i, o := range []struct {
+						uid  int
+						want string
+					}{a, b, a} {
+						if got := askFrom(t, o.uid, port, typ, ip); got != o.want {
+							t.Errorf("type %d %s, uids %d and %d on one port, lookup %d: answered by %q, want %q", typ, ip, a.uid, b.uid, i+1, got, o.want)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestKernelSharedPortWithoutZones(t *testing.T) {
+	d, apply := sharedPorts(t)
+	d.caps.Zones = false
+	apply(sharedUIDs)
+	port := 22000
+	for _, ip := range []string{farAddr, farAddr6} {
+		for _, o := range sharedOwners[2:] {
+			port++
+			if got := askFrom(t, 1000, port, unix.SOCK_DGRAM, ip); got != "network" {
+				t.Fatalf("a system lookup: %q", got)
+			}
+			if got := askFrom(t, o.uid, port, unix.SOCK_DGRAM, ip); got != o.want && !refused(got) {
+				t.Errorf("%s: uid %d after the system: %q", ip, o.uid, got)
+			}
+			if got := askFrom(t, o.uid, port+100, unix.SOCK_DGRAM, ip); got != o.want {
+				t.Errorf("%s: uid %d on a port of its own: %q", ip, o.uid, got)
+			}
+		}
+	}
+}
+
+func TestKernelSharedPortKnocked(t *testing.T) {
+	_, apply := sharedPorts(t)
+	apply(sharedUIDs)
+	port := 23000
+	for _, ip := range []string{farAddr, farAddr6} {
+		for _, o := range sharedOwners[2:] {
+			port++
+			fam, to := sockAddr(ip, 7000)
+			fd := resolverSocket(t, 0, fam, unix.SOCK_DGRAM, port+100)
+			if err := unix.Connect(fd, to); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = unix.Write(fd, fmt.Appendf(nil, "knock %d", port))
+			if n, err := unix.Read(fd, make([]byte, 64)); err != nil || n == 0 {
+				t.Fatalf("the far end did not answer: %v", err)
+			}
+			unix.Close(fd)
+			if got := askFrom(t, o.uid, port, unix.SOCK_DGRAM, ip); got != o.want {
+				t.Errorf("%s: uid %d after a packet from the resolver: %q", ip, o.uid, got)
+			}
+		}
+	}
+}
+
+func TestKernelSharedPortUnanswered(t *testing.T) {
+	_, apply := sharedPorts(t)
+	apply(sharedUIDs)
+	port := 24000
+	for _, typ := range []int{unix.SOCK_DGRAM, unix.SOCK_STREAM} {
+		for _, o := range sharedOwners[2:] {
+			port++
+			_ = askFrom(t, 1000, port, typ, nobodyFar)
+			if got := askFrom(t, o.uid, port, typ, nobodyFar); got != o.want && !(typ == unix.SOCK_STREAM && refused(got)) {
+				t.Errorf("type %d: uid %d after a lookup nobody answered: %q", typ, o.uid, got)
+			}
+		}
+	}
+}
+
+func TestKernelRouteChangesOnOneSocket(t *testing.T) {
+	_, apply := sharedPorts(t)
+	for i, ip := range []string{farAddr, farAddr6} {
+		fam, to := sockAddr(ip, 53)
+		fd := resolverSocket(t, 10124, fam, unix.SOCK_DGRAM, 25000+i)
+		defer unix.Close(fd)
+		for _, step := range []struct{ state, want string }{
+			{`"10124":{}`, "network"}, {`"10124":{"route":"de"}`, "de"}, {`"10124":{"route":"fr"}`, "fr"}, {`"10124":{"dns":true}`, "dns"},
+			{`"10124":{"route":"pl"}`, "pl"}, {`"10124":{"route":"de"}`, "de"}, {`"10124":{}`, "network"}, {`"10124":{"route":"pl"}`, "pl"},
+		} {
+			apply(step.state + `,"10026":{}`)
+			if err := unix.Sendto(fd, []byte("network"), 0, to); err != nil {
+				t.Fatal(err)
+			}
+			b := make([]byte, 64)
+			n, _, err := unix.Recvfrom(fd, b, 0)
+			if got := string(b[:max(n, 0)]); err != nil || got != step.want {
+				t.Errorf("%s with %s: %q %v, want %q", ip, step.state, got, err, step.want)
+			}
+		}
+	}
+}
+
+func TestKernelSharedPortNoListener(t *testing.T) {
+	_, apply := sharedPorts(t)
+	apply(sharedUIDs)
+	r := strings.NewReplacer("7053", "7063", "7303", "7313", "7305", "7315", "7222", "7232", "7102", "7112")
+	port := 26000
+	for _, ip := range []string{farAddr, farAddr6} {
+		for _, typ := range []int{unix.SOCK_DGRAM, unix.SOCK_STREAM} {
+			for _, o := range sharedOwners[2:] {
+				port++
+				apply(sharedUIDs)
+				if got := askFrom(t, o.uid, port, typ, ip); got != o.want {
+					t.Errorf("%s type %d uid %d: %q", ip, typ, o.uid, got)
+				}
+				s, err := decodeState([]byte(r.Replace(`{"routes":[{"id":"pl","tcp":7102,"udp":7222},{"id":"de","tcp":7103,"dns":7303},{"id":"fr","tcp":7105,"dns":7305}],"dns":{"port":7053},"uids":{` + sharedUIDs + `}}`)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := (linuxKernel{}).apply(compile(s, probe())); err != nil {
+					t.Fatal(err)
+				}
+				if got := askFrom(t, o.uid, port, typ, ip); !refused(got) && !(o.want == "pl" && got == unix.EAGAIN.Error()) {
+					t.Errorf("%s type %d uid %d with nobody listening: %q", ip, typ, o.uid, got)
+				}
+				if got := askFrom(t, 1000, port, typ, ip); got != "network" {
+					t.Errorf("%s type %d system lookup after it: %q", ip, typ, got)
+				}
+			}
+		}
+	}
+}
+
+func TestKernelSharedPortOneListener(t *testing.T) {
+	d, _ := sharedPorts(t)
+	apply := func(params string) {
+		t.Helper()
+		if r := d.handle([]byte(`{"method":"apply","params":` + params + `}`)); !strings.Contains(string(r), `"applied":true`) {
+			t.Fatalf("apply: %s", r)
+		}
+	}
+	from := map[string]chan int{}
+	for _, ip := range []string{"127.0.0.1", "::1"} {
+		pc, err := net.ListenPacket("udp", net.JoinHostPort(ip, "7309"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pc.Close()
+		ports := make(chan int, 16)
+		from[ip] = ports
+		go func() {
+			b := make([]byte, 64)
+			for {
+				_, a, err := pc.ReadFrom(b)
+				if err != nil {
+					return
+				}
+				ports <- a.(*net.UDPAddr).Port
+				_, _ = pc.WriteTo([]byte("one"), a)
+			}
+		}()
+	}
+	const routes = `"routes":[{"id":"nl","tcp":7103,"dns":7309},{"id":"be","tcp":7105,"dns":7309}],"dns":{"port":7309,"resolver":true}`
+	port := 27000
+	for _, c := range []struct {
+		state  string
+		owners map[int]string
+	}{
+		{`{` + routes + `,"uids":{"10124":{"route":"nl"},"10125":{"route":"be"},"10130":{"dns":true},"1010124":{"route":"be"},"10026":{}}}`,
+			map[int]string{10124: "one", 10125: "one", 10130: "one", 1010124: "one", 1051: "one", 10026: "network"}},
+		{`{` + routes + `,"default":{"route":"nl"},"uids":{"10125":{"route":"be"},"10026":{}}}`,
+			map[int]string{10124: "one", 10125: "one", 1010124: "", 99001: "", 10026: "network", 1000: "network"}},
+	} {
+		apply(c.state)
+		for ip, far := range map[string]string{"127.0.0.1": farAddr, "::1": farAddr6} {
+			for a := range c.owners {
+				for b := range c.owners {
+					port++
+					for _, uid := range []int{a, b, a} {
+						want := c.owners[uid]
+						got := askFrom(t, uid, port, unix.SOCK_DGRAM, far)
+						if got != want && !(want == "" && refused(got)) {
+							t.Errorf("%s: uids %d and %d, lookup of %d: %q, want %q", far, a, b, uid, got, want)
+						}
+						if got == "one" {
+							if seen := <-from[ip]; seen != port {
+								t.Errorf("%s: uids %d and %d: the listener saw port %d, not %d", far, a, b, seen, port)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestKernelSharedPortWhileRulesChange(t *testing.T) {
+	_, apply := sharedPorts(t)
+	apply(sharedUIDs)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for reloads := range 12 {
+			s, err := decodeState([]byte(`{"routes":[{"id":"pl","tcp":7102,"udp":7222},{"id":"de","tcp":7103,"dns":7303},{"id":"fr","tcp":7105,"dns":7305}],"dns":{"port":7053},"uids":{"` + strconv.Itoa(10140+reloads%2) + `":{"route":"de"},` + sharedUIDs + `}}`))
+			if err == nil {
+				err = linuxKernel{}.apply(compile(s, probe()))
+			}
+			if err != nil {
+				t.Errorf("reload %d: %v", reloads, err)
+				return
+			}
+		}
+	}()
+	for i := 0; ; i++ {
+		select {
+		case <-done:
+			t.Logf("%d lookups", i)
+			return
+		default:
+		}
+		o := sharedOwners[(i*5+i/6)%len(sharedOwners)]
+		ip := []string{farAddr, farAddr6}[i%2]
+		if got := askFrom(t, o.uid, 29000+i%3, unix.SOCK_DGRAM, ip); got != o.want {
+			t.Errorf("lookup %d of uid %d to %s: %q, want %q", i, o.uid, ip, got, o.want)
+		}
+	}
+}

@@ -1210,3 +1210,17 @@ A container engine unpacks an image's layers strictly in their order. When a dow
 | Together | 822.5 | 822.5 |
 
 The first update to this image downloads everything once more. The build copies and compresses the same bytes as before, in more pieces; on a busy Mac dividing took 163 s and compressing 85 s, and no build with the old division was timed beside it.
+
+## 150. A redirected lookup is tracked by its listener (2026-12-26, amends 64, 69)
+
+Who asked decides where a lookup goes, but conntrack knows a UDP exchange by addresses and ports alone and keeps its translation for 30 s to 2 minutes. Two owners that use one source port for the same resolver within that time are one exchange to it.
+
+- **A zone per listener.** A redirected UDP lookup gets the conntrack zone with the number of the listener's port, set before conntrack by the socket's owner. An entry's zone then says where it leads, so there is nothing to keep in step when an app changes its route.
+- **Not a zone per route.** Two routes may share a listener. With two zones their exchanges would have the same answer addresses, conntrack would change the source port of the second, and the listener finds the owner by that port.
+- **Both directions.** The listener's answers and the ICMP errors about its port get the zone too, so a packet from the network can't stand for the first half of a lookup, and a missing listener is still told at once. A zone of the original direction alone needs fewer rules, but a lookup would then fall in with an entry the resolver's side began.
+- **TPROXY'd lookups have no zone.** Nothing translates them and their mark is set on every packet. Their answers come from the resolver's own address and could not be told from others.
+- **DNS over TCP has no zone.** Linux begins a new entry when a finished connection's port is used again. The last packets of a closing connection come from the kernel and have no owner; in a zone they would lose their translation and go to the network. A port whose connection was never answered is refused below.
+- **As a net**, port 53 of a route's owners and of steered ones that would leave the device untranslated is refused, UDP and TCP, also where the kernel has no zones.
+- **Kernels.** `CONFIG_NF_CONNTRACK_ZONES` is on in Alpine 3.22 to 3.25 and edge (`linux-lts` and `linux-virt`, x86_64 and aarch64), which the server's machine and the Mac's VM use, and in Debian 13. The helper asks the kernel at start and works without them.
+
+**Verified** on Debian 13 (Linux 6.12, amd64), with `make root-tests`' script, every test in a container of its own. **Not verified**: a phone with these rules, an Alpine kernel, arm64, and what is said here of the last packets of a TCP connection, which comes from how the kernel is written.

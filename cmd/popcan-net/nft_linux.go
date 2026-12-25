@@ -28,8 +28,10 @@ func eq(data []byte) *expr.Cmp { return &expr.Cmp{Op: expr.CmpOpEq, Register: 1,
 
 func ne(data []byte) *expr.Cmp { return &expr.Cmp{Op: expr.CmpOpNeq, Register: 1, Data: data} }
 
-func dport() *expr.Payload {
-	return &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: 2, Len: 2}
+func dport() *expr.Payload { return portAt(2) }
+
+func portAt(offset uint32) *expr.Payload {
+	return &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: offset, Len: 2}
 }
 
 func masked(mask, xor uint32) *expr.Bitwise {
@@ -62,6 +64,15 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 			out = append(out, load(expr.MetaKeyL4PROTO), eq([]byte{byte(s.n)}))
 		case opDport:
 			out = append(out, dport(), eq(binaryutil.BigEndian.PutUint16(uint16(s.n))))
+		case opSport:
+			out = append(out, portAt(0), eq(binaryutil.BigEndian.PutUint16(uint16(s.n))))
+		case opAbout4:
+			out = append(out, portAt(about4), eq(binaryutil.BigEndian.PutUint16(uint16(s.n))))
+		case opAbout6:
+			out = append(out, portAt(about6), eq(binaryutil.BigEndian.PutUint16(uint16(s.n))))
+		case opSetZone:
+			out = append(out, &expr.Immediate{Register: 1, Data: binaryutil.NativeEndian.PutUint16(uint16(s.n))},
+				&expr.Ct{Key: expr.CtKeyZONE, Register: 1, SourceRegister: true})
 		case opDportNot:
 			out = append(out, dport(), ne(binaryutil.BigEndian.PutUint16(uint16(s.n))))
 		case opIifLo:
@@ -198,15 +209,7 @@ func batch(c *nftables.Conn, t *nftables.Table, rs Ruleset, progs map[string]int
 		}
 		sets[m.name] = set
 	}
-	chains := map[string]*nftables.Chain{}
-	for _, ch := range rs.Chains {
-		nc := &nftables.Chain{Name: ch.name, Table: t}
-		if ch.hook != "" {
-			accept := nftables.ChainPolicyAccept
-			nc.Type, nc.Hooknum, nc.Priority, nc.Policy = chainTypes[ch.kind], chainHooks[ch.hook], nftables.ChainPriorityRef(nftables.ChainPriority(ch.priority)), &accept
-		}
-		chains[ch.name] = c.AddChain(nc)
-	}
+	chains := addChains(c, t, rs.Chains)
 	for _, m := range rs.Maps {
 		var els []nftables.SetElement
 		for _, e := range m.elements {
@@ -222,13 +225,30 @@ func batch(c *nftables.Conn, t *nftables.Table, rs Ruleset, progs map[string]int
 			}
 		}
 	}
-	for _, ch := range rs.Chains {
+	return addRules(c, t, rs.Chains, chains, env{sets: sets, progs: progs})
+}
+
+func addChains(c *nftables.Conn, t *nftables.Table, chains []chain) map[string]*nftables.Chain {
+	out := map[string]*nftables.Chain{}
+	for _, ch := range chains {
+		nc := &nftables.Chain{Name: ch.name, Table: t}
+		if ch.hook != "" {
+			accept := nftables.ChainPolicyAccept
+			nc.Type, nc.Hooknum, nc.Priority, nc.Policy = chainTypes[ch.kind], chainHooks[ch.hook], nftables.ChainPriorityRef(nftables.ChainPriority(ch.priority)), &accept
+		}
+		out[ch.name] = c.AddChain(nc)
+	}
+	return out
+}
+
+func addRules(c *nftables.Conn, t *nftables.Table, chains []chain, added map[string]*nftables.Chain, e env) error {
+	for _, ch := range chains {
 		for _, r := range ch.rules {
-			ex, err := exprs(r, env{sets: sets, progs: progs})
+			ex, err := exprs(r, e)
 			if err != nil {
 				return err
 			}
-			c.AddRule(&nftables.Rule{Table: t, Chain: chains[ch.name], Exprs: ex})
+			c.AddRule(&nftables.Rule{Table: t, Chain: added[ch.name], Exprs: ex})
 		}
 	}
 	return nil
@@ -239,21 +259,14 @@ func dnsTables() []*nftables.Table {
 }
 
 func dnsBatch(c *nftables.Conn, d *DNSRules, progs map[string]int) error {
-	accept := nftables.ChainPolicyAccept
 	for i, t := range dnsTables() {
 		c.AddTable(t)
-		ch := c.AddChain(&nftables.Chain{Name: "out", Table: t, Type: nftables.ChainTypeNAT, Hooknum: nftables.ChainHookOutput,
-			Priority: nftables.ChainPriorityRef(nftables.ChainPriority(dnsPrio)), Policy: &accept})
-		rules := d.V4
+		chains := d.V4
 		if i == 1 {
-			rules = d.V6
+			chains = d.V6
 		}
-		for _, r := range rules {
-			ex, err := exprs(r, env{progs: progs})
-			if err != nil {
-				return err
-			}
-			c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: ex})
+		if err := addRules(c, t, chains, addChains(c, t, chains), env{progs: progs}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -348,9 +361,13 @@ func probeRule(rs ...rule) bool {
 	accept := nftables.ChainPolicyAccept
 	nat := c.AddChain(&nftables.Chain{Name: "nat", Table: t, Type: nftables.ChainTypeNAT, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityNATDest, Policy: &accept})
 	pre := c.AddChain(&nftables.Chain{Name: "pre", Table: t, Type: nftables.ChainTypeFilter, Hooknum: nftables.ChainHookPrerouting, Priority: nftables.ChainPriorityMangle, Policy: &accept})
+	raw := c.AddChain(&nftables.Chain{Name: "raw", Table: t, Type: nftables.ChainTypeFilter, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityRef(zonePrio), Policy: &accept})
 	for _, r := range rs {
 		ch := nat
 		for _, s := range r {
+			if s.op == opSetZone {
+				ch = raw
+			}
 			if s.op == opTProxy4 || s.op == opTProxy6 {
 				ch = pre
 			}
@@ -378,6 +395,7 @@ func probe() Caps {
 		six = append(six, rule{{op: opNfproto, n: v6}, {op: opL4proto, n: udp}, {op: opTProxy6, n: 9}})
 	}
 	c.IPv6 = c.Redirect && probeRule(six...)
+	c.Zones = probeRule(answersZone(9, v4, v6)...)
 	c.DNS = c.Redirect && probeDNS() == nil
 	return c
 }
@@ -388,7 +406,7 @@ func probeDNS() error {
 		return fmt.Errorf("%s: %w", cookieTagMap, err)
 	}
 	unix.Close(tags)
-	d := &DNSRules{V4: dnsRules(9, Caps{Redirect: true}, false), V6: dnsRules(9, Caps{Redirect: true}, true)}
+	rules := dnsRules(9, Caps{Redirect: true}, false)
 	prog, err := loadUIDProgram(Prog{UIDs: []uint32{firstAppUID}, Rest: true, Isolated: true, Tagged: true})
 	if err != nil {
 		return err
@@ -404,7 +422,7 @@ func probeDNS() error {
 	c.AddTable(t)
 	accept := nftables.ChainPolicyAccept
 	ch := c.AddChain(&nftables.Chain{Name: "nat", Table: t, Type: nftables.ChainTypeNAT, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityNATDest, Policy: &accept})
-	ex, err := exprs(d.V4[len(d.V4)-1], env{progs: map[string]int{progDNS: prog}})
+	ex, err := exprs(rules[len(rules)-1], env{progs: map[string]int{progDNS: prog}})
 	if err != nil {
 		return err
 	}

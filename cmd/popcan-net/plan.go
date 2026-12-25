@@ -15,6 +15,7 @@ const (
 	dnsTable   = "popcan_dns"
 	dnsPrio    = -110
 	closedPrio = -90
+	zonePrio   = -210
 	dotPort    = 853
 	closedAll  = "closed"
 	closedMitm = "closed_mitm"
@@ -28,6 +29,7 @@ type Caps struct {
 	TProxy   bool `json:"tproxy"`
 	IPv6     bool `json:"ipv6"`
 	DNS      bool `json:"dns"`
+	Zones    bool `json:"-"`
 }
 
 type op int
@@ -61,6 +63,10 @@ const (
 	opLocal
 	opGoto
 	opOwned
+	opSport
+	opAbout4
+	opAbout6
+	opSetZone
 )
 
 const (
@@ -68,6 +74,8 @@ const (
 	v6   = 6
 	tcp  = 6
 	udp  = 17
+	icmp = 1
+	icm6 = 58
 	hNat = "nat"
 	hMgl = "route"
 	hFlt = "filter"
@@ -116,8 +124,8 @@ type Ruleset struct {
 }
 
 type DNSRules struct {
-	V4 []rule
-	V6 []rule
+	V4 []chain
+	V6 []chain
 }
 
 // Prog matches the owners in UIDs; with Rest also every app uid in neither
@@ -219,6 +227,49 @@ func dnsRules(port int, caps Caps, six bool) []rule {
 	return out
 }
 
+func dnsChains(port int, caps Caps, six bool) []chain {
+	fam := uint32(v4)
+	if six {
+		fam = v6
+	}
+	out := []chain{{name: "out", kind: hNat, hook: "output", priority: dnsPrio, rules: dnsRules(port, caps, six)}}
+	if !caps.Redirect || six && !caps.IPv6 {
+		return out
+	}
+	match := stmt{op: opBPF, s: progDNS}
+	if caps.Zones {
+		rules := append(answersZone(port, fam), rule{{op: opOifLo}, {op: opAccept}}, lookupZone(match, port))
+		out = append(out, chain{name: "zone", kind: hFlt, hook: "output", priority: zonePrio, rules: rules})
+	}
+	return append(out, chain{name: "closed", kind: hFlt, hook: "output", priority: closedPrio, rules: []rule{
+		{{op: opOifLo}, {op: opAccept}},
+		{{op: opLocal}, {op: opAccept}},
+		{{op: opL4proto, n: tcp}, {op: opDport, n: 53}, match, {op: opRejectTCP}},
+		{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opRejectPort, n: fam}},
+	}})
+}
+
+// A lookup redirected to a listener is tracked in a conntrack zone numbered as
+// the listener's port, so a source port used before by another owner brings no
+// other path along. The listener's answers, and the kernel's word that nobody
+// listens, belong to the same zone.
+func lookupZone(match stmt, port int) rule {
+	return rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opSetZone, n: uint32(port)}}
+}
+
+func answersZone(port int, fams ...uint32) []rule {
+	n := uint32(port)
+	out := []rule{{{op: opOifLo}, {op: opL4proto, n: udp}, {op: opSport, n: n}, {op: opSetZone, n: n}, {op: opAccept}}}
+	for _, fam := range fams {
+		proto, about := uint32(icmp), opAbout4
+		if fam == v6 {
+			proto, about = icm6, opAbout6
+		}
+		out = append(out, rule{{op: opOifLo}, {op: opNfproto, n: fam}, {op: opL4proto, n: proto}, {op: about, n: n}, {op: opSetZone, n: n}, {op: opAccept}})
+	}
+	return out
+}
+
 func compile(s State, caps Caps) Ruleset {
 	rs := Ruleset{IPv6: caps.IPv6}
 	steered := State{Routes: s.Routes, Mitm: s.Mitm, UIDs: map[uint32]Choice{}}
@@ -249,7 +300,7 @@ func compile(s State, caps Caps) Ruleset {
 		}
 	}
 	if len(dnsUIDs) > 0 || def.DNS {
-		rs.DNS = &DNSRules{V4: dnsRules(s.DNS.Port, caps, false), V6: dnsRules(s.DNS.Port, caps, true)}
+		rs.DNS = &DNSRules{V4: dnsChains(s.DNS.Port, caps, false), V6: dnsChains(s.DNS.Port, caps, true)}
 		rs.Progs = append(rs.Progs, Prog{Name: progDNS, UIDs: dnsUIDs, Except: noDNS, Rest: def.DNS, Unlisted: def.DNS, Tagged: resolver})
 	}
 	if len(steered.UIDs) == 0 && !rest {
@@ -272,6 +323,14 @@ func compile(s State, caps Caps) Ruleset {
 	s = steered
 	natOut := chain{name: "nat_out", kind: hNat, hook: "output", priority: -100, rules: []rule{{{op: opOifLo}, {op: opAccept}}}}
 	mangleOut := chain{name: "mangle_out", kind: hMgl, hook: "output", priority: -150, rules: []rule{{{op: opOifLo}, {op: opAccept}}}}
+	closed := chain{name: "closed_out", kind: hFlt, hook: "output", priority: closedPrio, rules: []rule{
+		{{op: opOifLo}, {op: opAccept}},
+		{{op: opMarkBit}, {op: opAccept}},
+		{{op: opLocal}, {op: opAccept}},
+	}}
+	zone := chain{name: "zone_out", kind: hFlt, hook: "output", priority: zonePrio}
+	var lookups []rule
+	zoned := map[int]bool{}
 	for _, r := range s.Routes {
 		uids := routeUIDs[r.ID]
 		if len(uids) == 0 && def.Route != r.ID || !caps.DNS {
@@ -287,6 +346,20 @@ func compile(s State, caps Caps) Ruleset {
 		natOut.rules = append(natOut.rules, rule{{op: opL4proto, n: tcp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "tcp")}})
 		if caps.udpMode(r) == udpDNS {
 			natOut.rules = append(natOut.rules, rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "dns")}})
+			if caps.Zones && caps.Redirect {
+				if !zoned[r.DNS] {
+					zoned[r.DNS] = true
+					fams := []uint32{v4}
+					if caps.IPv6 {
+						fams = append(fams, v6)
+					}
+					zone.rules = append(zone.rules, answersZone(r.DNS, fams...)...)
+				}
+				lookups = append(lookups, lookupZone(match, r.DNS))
+			}
+		}
+		for _, p := range []uint32{tcp, udp} {
+			closed.rules = append(closed.rules, rule{{op: opL4proto, n: p}, {op: opDport, n: 53}, match, {op: opGoto, s: closedAll}})
 		}
 		mangleOut.rules = append(mangleOut.rules, rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "udp")}})
 	}
@@ -351,12 +424,7 @@ func compile(s State, caps Caps) Ruleset {
 		}
 		mangleOut.rules = append(mangleOut.rules, rule{{op: opL4proto, n: udp}, {op: opApps}, {op: opGoto, s: udpOf(def.Choice)}})
 	}
-	closed := chain{name: "closed_out", kind: hFlt, hook: "output", priority: closedPrio, rules: []rule{
-		{{op: opOifLo}, {op: opAccept}},
-		{{op: opMarkBit}, {op: opAccept}},
-		{{op: opLocal}, {op: opAccept}},
-		{{op: opVmap, s: "closed_policy"}},
-	}}
+	closed.rules = append(closed.rules, rule{{op: opVmap, s: "closed_policy"}})
 	if def.Reject {
 		closed.rules = append(closed.rules, rule{{op: opApps}, {op: opGoto, s: closedAll}})
 	} else if rest {
@@ -440,6 +508,10 @@ func compile(s State, caps Caps) Ruleset {
 		}
 	}
 	rs.Maps = []vmap{tcpMap, udpMap, dnsMap, closedMap}
+	if len(lookups) > 0 {
+		zone.rules = append(append(zone.rules, rule{{op: opOifLo}, {op: opAccept}}), lookups...)
+		rs.Chains = append(rs.Chains, zone)
+	}
 	rs.Chains = append(rs.Chains, natOut, mangleOut, closed)
 	if rs.Policy {
 		in := chain{name: "in", kind: hFlt, hook: "input", priority: 0, rules: []rule{
@@ -455,6 +527,12 @@ func compile(s State, caps Caps) Ruleset {
 	return rs
 }
 
+// Where an ICMP error names the port its packet was sent to.
+const (
+	about4 = 8 + 20 + 2
+	about6 = 8 + 40 + 2
+)
+
 func (s stmt) String() string {
 	switch s.op {
 	case opNfproto:
@@ -463,12 +541,17 @@ func (s stmt) String() string {
 		}
 		return "meta nfproto ipv4"
 	case opL4proto:
-		if s.n == tcp {
-			return "meta l4proto tcp"
-		}
-		return "meta l4proto udp"
+		return "meta l4proto " + map[uint32]string{tcp: "tcp", udp: "udp", icmp: "icmp", icm6: "ipv6-icmp"}[s.n]
 	case opDport:
 		return fmt.Sprintf("th dport %d", s.n)
+	case opSport:
+		return fmt.Sprintf("th sport %d", s.n)
+	case opAbout4:
+		return fmt.Sprintf("@th,%d,16 %d", 8*about4, s.n)
+	case opAbout6:
+		return fmt.Sprintf("@th,%d,16 %d", 8*about6, s.n)
+	case opSetZone:
+		return fmt.Sprintf("ct zone set %d", s.n)
 	case opDportNot:
 		return fmt.Sprintf("th dport != %d", s.n)
 	case opIifLo:
@@ -536,6 +619,17 @@ func writeRules(b *strings.Builder, rules []rule) {
 	}
 }
 
+func writeChains(b *strings.Builder, chains []chain) {
+	for _, c := range chains {
+		fmt.Fprintf(b, "\tchain %s {\n", c.name)
+		if c.hook != "" {
+			fmt.Fprintf(b, "\t\ttype %s hook %s priority %d; policy accept;\n", c.kind, c.hook, c.priority)
+		}
+		writeRules(b, c.rules)
+		b.WriteString("\t}\n")
+	}
+}
+
 func nums(us []uint32) []string {
 	out := make([]string, len(us))
 	for i, u := range us {
@@ -568,12 +662,12 @@ func (r Ruleset) Text() string {
 	}
 	if d := r.DNS; d != nil {
 		for _, t := range []struct {
-			fam   string
-			rules []rule
+			fam    string
+			chains []chain
 		}{{"ip", d.V4}, {"ip6", d.V6}} {
-			fmt.Fprintf(&b, "table %s %s {\n\tchain out {\n\t\ttype nat hook output priority %d; policy accept;\n", t.fam, dnsTable, dnsPrio)
-			writeRules(&b, t.rules)
-			b.WriteString("\t}\n}\n")
+			fmt.Fprintf(&b, "table %s %s {\n", t.fam, dnsTable)
+			writeChains(&b, t.chains)
+			b.WriteString("}\n")
 		}
 	}
 	if !r.routed() {
@@ -594,14 +688,7 @@ func (r Ruleset) Text() string {
 		}
 		b.WriteString("\t}\n")
 	}
-	for _, c := range r.Chains {
-		fmt.Fprintf(&b, "\tchain %s {\n", c.name)
-		if c.hook != "" {
-			fmt.Fprintf(&b, "\t\ttype %s hook %s priority %d; policy accept;\n", c.kind, c.hook, c.priority)
-		}
-		writeRules(&b, c.rules)
-		b.WriteString("\t}\n")
-	}
+	writeChains(&b, r.Chains)
 	b.WriteString("}\n")
 	if r.Policy {
 		fmt.Fprintf(&b, "ip rule fwmark 0x%08x/0x%08x lookup %d pref %d\n", markBit, markBit, routeTable, rulePref)

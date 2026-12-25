@@ -112,22 +112,47 @@ func closedClient(mode, addr string) {
 				fmt.Printf("ip %v: %v %s\n", args, err, out)
 			}
 		}
-		for _, port := range []string{":7000", ":53"} {
-			pc, err := net.ListenPacket("udp", port)
-			if err != nil {
-				say(err)
-				return
-			}
+		dns, err := net.ListenPacket("udp", ":53")
+		if err != nil {
+			say(err)
+			return
+		}
+		pc, err := net.ListenPacket("udp", ":7000")
+		if err != nil {
+			say(err)
+			return
+		}
+		for _, c := range []net.PacketConn{dns, pc} {
 			go func() {
 				b := make([]byte, 64)
 				for {
-					n, from, err := pc.ReadFrom(b)
-					if err == nil {
-						_, _ = pc.WriteTo(b[:n], from)
+					n, from, err := c.ReadFrom(b)
+					if err != nil {
+						continue
 					}
+					to := *from.(*net.UDPAddr)
+					if port, ok := strings.CutPrefix(string(b[:n]), "knock "); ok {
+						to.Port, _ = strconv.Atoi(port)
+						_, _ = dns.WriteTo([]byte("knock"), &to)
+					}
+					_, _ = c.WriteTo(b[:n], from)
 				}
 			}()
 		}
+		dl, err := net.Listen("tcp", ":53")
+		if err != nil {
+			say(err)
+			return
+		}
+		go func() {
+			for {
+				c, err := dl.Accept()
+				if err != nil {
+					return
+				}
+				go func() { _, _ = io.Copy(c, c) }()
+			}
+		}()
 		l, err := net.Listen("tcp", ":7000")
 		if err != nil {
 			say(err)
