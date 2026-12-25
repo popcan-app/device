@@ -3,6 +3,10 @@ import com.android.tools.smali.dexlib2.Opcode;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.android.tools.smali.dexlib2.iface.ClassDef;
 import com.android.tools.smali.dexlib2.iface.Method;
+import com.android.tools.smali.dexlib2.iface.MethodImplementation;
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction;
+import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c;
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference;
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef;
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile;
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod;
@@ -51,6 +55,7 @@ public final class Patch {
     static final String PMS = "Lcom/android/server/pm/PackageManagerService;";
     static final String POPCAN_SERVICES = "Lcom/android/server/pm/PopcanServices;";
     static final String PARSED = "Lcom/android/internal/pm/parsing/pkg/ParsedPackage;";
+    static final String STORAGE_CONNECTION = "Lcom/android/server/storage/StorageUserConnection;";
     static final int ALLOW = 2;
 
     record Target(String type, String name, List<String> params, String ret, Function<Method, List<Method>> edit) {
@@ -88,7 +93,9 @@ public final class Patch {
             new Target(SYSTEM_SERVICE_MANAGER, "startServiceFromJar",
                     List.of("Ljava/lang/String;", "Ljava/lang/String;"), SYSTEM_SERVICE, Patch::startServiceFromJar),
             new Target(TELEPHONY_REGISTRY, "systemRunning",
-                    List.of(), "V", Patch::telephonyRunning));
+                    List.of(), "V", Patch::telephonyRunning),
+            new Target("Lcom/android/server/storage/StorageSessionController;", "onVolumeRemove",
+                    List.of("Lcom/android/server/storage/ImmutableVolumeInfo;"), STORAGE_CONNECTION, Patch::endStorageSession));
 
     static final List<StubSpec> STUBS = List.of(
             new StubSpec("Lcom/android/server/PopcanBluetoothManagerStub;",
@@ -510,6 +517,31 @@ public final class Patch {
                 new ImmutableInstruction10x(Opcode.RETURN_VOID),
                 new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 4, 1, 2, 3, 4, 0, base),
                 new ImmutableInstruction10x(Opcode.RETURN_VOID)));
+    }
+
+    static List<Method> endStorageSession(Method m) {
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/storage/PopcanStorage;", "endSession",
+                List.of(STORAGE_CONNECTION, "Ljava/lang/String;"), "V");
+        MethodImplementation was = m.getImplementation();
+        List<Instruction> code = new ArrayList<>();
+        int swapped = 0;
+        boolean after = false;
+        for (Instruction i : was.getInstructions()) {
+            if (after && i.getOpcode().name().startsWith("MOVE_RESULT")) fail("the removed storage session is used");
+            after = i.getOpcode() == Opcode.INVOKE_VIRTUAL && i instanceof Instruction35c c && c.getReference() instanceof MethodReference r
+                    && r.getDefiningClass().equals(STORAGE_CONNECTION) && r.getName().equals("removeSession");
+            if (!after) {
+                code.add(i);
+                continue;
+            }
+            Instruction35c c = (Instruction35c) i;
+            code.add(new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, c.getRegisterC(), c.getRegisterD(), 0, 0, 0, hook));
+            swapped++;
+        }
+        if (swapped != 1) fail("StorageSessionController.onVolumeRemove removes " + swapped + " sessions");
+        return List.of(new ImmutableMethod(m.getDefiningClass(), m.getName(), m.getParameters(), m.getReturnType(), m.getAccessFlags(),
+                m.getAnnotations(), m.getHiddenApiRestrictions(),
+                new ImmutableMethodImplementation(was.getRegisterCount(), code, was.getTryBlocks(), was.getDebugItems())));
     }
 
     static List<String> params(Method m) {
