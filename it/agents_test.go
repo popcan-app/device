@@ -140,9 +140,24 @@ func TestAnAppIsKeptFromAgents(t *testing.T) {
 	}
 	_, err = dev.UiFind(owner, proto.UIFind{Selector: item})
 	excluded(t, "ui.find of the owner", err)
-	excluded(t, "ime.commit of the owner without an editor", dev.ImeCommit(owner, proto.ImeText{Text: "x", Display: &zero}))
+	asked := dev.Subscribe(4, proto.EventAutofillGet)
+	defer asked.Close()
+	go func() {
+		for e := range asked.C {
+			if g, err := proto.DecodeEvent[proto.AutofillGet](e); err == nil {
+				_, _ = dev.AutofillRespond(owner, proto.AutofillResponse{RequestID: g.RequestID, Username: "popcan"})
+			}
+		}
+	}()
+	_, err = dev.AutofillFill(owner, proto.AutofillFill{EntryID: "it"})
+	excluded(t, "autofill.fill of the owner", err)
 	if _, err := dev.DisplayScreenshot(owner, proto.Screenshot{ID: 0}); err != nil {
 		t.Errorf("the owner's picture: %v", err)
+	}
+
+	keepFromAgents(t)
+	if r, err := dev.AutofillFill(owner, proto.AutofillFill{EntryID: "it"}); err != nil || !r.Filled {
+		t.Errorf("autofill.fill once the app may be read: %+v, %v", r, err)
 	}
 
 	keepFromAgents(t, probePkg, chromiumPkg)
