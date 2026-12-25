@@ -262,6 +262,7 @@ final class Web {
 
     private static String urlBar(int display) {
         try {
+            Agents.readable(display);
             JSONObject q = new JSONObject().put("id", Browser.CHROMIUM + ":id/url_bar").put("package", Browser.CHROMIUM).put("display", display).put("limit", 1);
             JSONArray m = Ui.find(q).optJSONArray("matches");
             if (m == null || m.length() == 0) return null;

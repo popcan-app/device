@@ -1603,7 +1603,7 @@ Everything in these events comes from apps and is untrusted text.
 
 | `mode` | Who reads | What an app can notice |
 |---|---|---|
-| `hidden` (default) | the reader of [UI tree](#ui-tree), connected while something uses it | that accessibility is on, while the reader is connected. Popcan is not in the list of enabled services, except while a web page is read: then `app.popcan.device/.WebAccessibility` is in it |
+| `hidden` (default) | the reader of [UI tree](#ui-tree), connected while something uses it | that accessibility is on, while the reader is connected. Popcan is not in the list of enabled services, except once a web page was read: then `app.popcan.device/.WebAccessibility` is in it until the reader lets go |
 | `visible` | Popcan's own accessibility service `app.popcan.device/.ReachService`, marked as an accessibility tool | the same all the time, and the service in the list, as with any screen reader |
 | `off` | nobody | nothing: accessibility is off unless another service is on |
 
@@ -1612,7 +1612,8 @@ is on. The device never tells an app anything else, so `hidden` means "not
 listed" and not "undetectable".
 
 With `off` every `ui.*` call is `reading_off` for the owner too, except
-`ui.global` and ending a `ui.watch` or `ui.subscribe`; subscriptions end with a
+ending a `ui.watch` or `ui.subscribe` and the actions of `ui.global` that are
+keys (`back`, `home`, `recents`, `notifications`); subscriptions end with a
 `ui.snapshot` that has `paused:{reason:"off"}`. Text and sign-ins that need
 the reader to find a field (`ime.commit` on a display without the editor,
 `autofill.fill`) are `reading_off`, and so is `web.*` for an agent. Pictures
@@ -1627,7 +1628,8 @@ off and the reader lets go, whatever the mode, and [UI bridge](#ui-bridge)
 subscriptions pause. The app sees accessibility off because it is off. Nobody
 reads it, the owner's calls included: `ui.*` calls that read are `excluded`
 while it has a visible task or window on the display they name (any, without
-one). The owner's pictures and touches work. A call that reads another display
+one), and so are `autofill.fill` and an `ime.commit` that needs the reader to
+find the field. The owner's pictures and touches work. A call that reads another display
 connects the reader for that time, which the app can notice. The list holds at
 most 500 package names.
 

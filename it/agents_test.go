@@ -140,6 +140,7 @@ func TestAnAppIsKeptFromAgents(t *testing.T) {
 	}
 	_, err = dev.UiFind(owner, proto.UIFind{Selector: item})
 	excluded(t, "ui.find of the owner", err)
+	excluded(t, "ime.commit of the owner without an editor", dev.ImeCommit(owner, proto.ImeText{Text: "x", Display: &zero}))
 	if _, err := dev.DisplayScreenshot(owner, proto.Screenshot{ID: 0}); err != nil {
 		t.Errorf("the owner's picture: %v", err)
 	}

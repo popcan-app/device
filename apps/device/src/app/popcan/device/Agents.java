@@ -155,6 +155,18 @@ final class Agents {
         else Ui.checkWindows(display);
     }
 
+    /** Asked before Popcan itself looks for a field on a display, whoever the call is for. */
+    static void readable(int display) throws Exception {
+        if (Reach.off()) throw Reach.offFailure();
+        Boolean was = reading.get();
+        reading.set(true);
+        try {
+            screen(display);
+        } finally {
+            if (was == null) reading.remove();
+        }
+    }
+
     /** Without the reader nobody can tell on which display an app's window is, so an app that may show one counts. */
     private static void processes() throws Server.Failure {
         List<ActivityManager.RunningAppProcessInfo> all = App.instance.getSystemService(ActivityManager.class).getRunningAppProcesses();

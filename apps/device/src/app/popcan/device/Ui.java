@@ -1468,7 +1468,7 @@ final class Ui {
     }
 
     static Bitmap screenshot() throws Exception {
-        if (Reach.off()) throw new Server.Failure("not_ready", "no frame yet");
+        if (Reach.off() || Reach.excludedForeground() != null) throw new Server.Failure("not_ready", "no frame yet");
         Bitmap b = reading(() -> ui().takeScreenshot());
         if (b == null) throw new Server.Failure("not_ready", "no screenshot of display 0");
         return b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b;
@@ -1479,6 +1479,7 @@ final class Ui {
     }
 
     private static boolean appendText(int display, String text) throws Exception {
+        Agents.readable(display);
         List<AccessibilityWindowInfo> ws = windows(new JSONObject().put("display", display));
         AccessibilityNodeInfo target = null;
         for (AccessibilityWindowInfo w : ws) {
@@ -1503,6 +1504,7 @@ final class Ui {
     }
 
     private static boolean replaceText(int display, String text) throws Exception {
+        Agents.readable(display);
         List<AccessibilityWindowInfo> ws = windows(new JSONObject().put("display", display));
         for (AccessibilityWindowInfo w : ws) {
             AccessibilityNodeInfo root = w.getRoot();
