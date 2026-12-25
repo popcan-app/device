@@ -181,13 +181,17 @@ func key(id string, users ...int) proto.Passkey {
 func confirmed[T any](t *testing.T, sub *proto.Subscription, name string) T {
 	t.Helper()
 	var last error
+	taps := 0
 	for range 30 {
 		_, last = dev.UiAct(ctxFor(t, 20*time.Second), proto.UIAct{Selector: proto.Selector{Text: "Continue", Exact: true, Package: selectorPkg}, Action: "click", TimeoutMs: 1000})
+		if last == nil {
+			taps++
+		}
 		if v, ok := nextEvent[T](t, sub, name, time.Second); ok {
 			return v
 		}
 	}
-	t.Fatalf("no %s after the system's sheet: %v; %s", name, last, windows(t))
+	t.Fatalf("no %s after %d taps in the system's sheet: %v; %s", name, taps, last, windows(t))
 	panic("unreachable")
 }
 
