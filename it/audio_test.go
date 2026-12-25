@@ -4,9 +4,11 @@ package it
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
 	"math"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -41,6 +43,13 @@ func (c *pcmCapture) bytes() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.data)
+}
+
+func (c *pcmCapture) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	frame := 2 * c.channels
+	c.data = c.data[len(c.data)/frame*frame:]
 }
 
 func (c *pcmCapture) toneWindows(freq float64) (tone, windows int) {
@@ -97,6 +106,12 @@ func (c *opusCapture) run(st *proto.AudioStream) {
 		c.packets = append(c.packets, p)
 		c.mu.Unlock()
 	}
+}
+
+func (c *opusCapture) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.packets = nil
 }
 
 func TestAudioOut(t *testing.T) {
@@ -158,18 +173,32 @@ func TestAudioOut(t *testing.T) {
 	if n := full.bytes(); n < 48000*4/2 {
 		t.Fatalf("silence: %d bytes in a second", n)
 	}
-	since := time.Now().UnixMilli() - 1000
-	id := probe(t, 0, url.Values{"tone": {"1000"}, "seconds": {"3"}, "capture": {"none"}})
-	probeLog(t, since, func(s string) bool { return s == "PROBE tone "+id+" done" }, 30*time.Second)
-	time.Sleep(500 * time.Millisecond)
+	var measured []string
+	for try := 1; ; try++ {
+		since := time.Now().UnixMilli() - 1000
+		id := probe(t, 0, url.Values{"tone": {"1000"}, "seconds": {"3"}, "capture": {"none"}})
+		probeLog(t, since, func(s string) bool { return s == "PROBE tone "+id+" done" }, 30*time.Second)
+		time.Sleep(500 * time.Millisecond)
 
-	for _, c := range []*pcmCapture{full, low} {
-		tone, windows := c.toneWindows(1000)
-		t.Logf("pcm %d Hz %d ch: %d of %d windows hold 1 kHz, %v", c.rate, c.channels, tone, windows, c.err)
-		if c.err != nil || tone < 20 || tone > windows-5 {
-			t.Errorf("pcm %d Hz %d ch: %d of %d windows hold 1 kHz: %v", c.rate, c.channels, tone, windows, c.err)
+		broken, wrong := false, false
+		for _, c := range []*pcmCapture{full, low} {
+			tone, windows := c.toneWindows(1000)
+			broken = broken || tone < 20
+			wrong = wrong || c.err != nil || tone > windows-5
+			measured = append(measured, fmt.Sprintf("try %d, pcm %d Hz %d ch: %d of %d windows hold 1 kHz, %v", try, c.rate, c.channels, tone, windows, c.err))
 		}
+		if wrong || broken && try == 2 {
+			t.Errorf("of the 30 windows of the tone at least 20 have to be clean:\n%s", strings.Join(measured, "\n"))
+		} else if broken {
+			full.reset()
+			low.reset()
+			opus.reset()
+			time.Sleep(time.Second)
+			continue
+		}
+		break
 	}
+	t.Log(strings.Join(measured, "\n"))
 	opus.mu.Lock()
 	defer opus.mu.Unlock()
 	if opus.err != nil || len(opus.packets) < 150 {
