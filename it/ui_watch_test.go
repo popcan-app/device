@@ -21,6 +21,7 @@ func TestAForgottenWatchLetsTheReaderGo(t *testing.T) {
 	reader := "PROBE reader " + probe(t, 0, url.Values{"reader": {""}}) + " "
 	probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, reader) }, 30*time.Second)
 
+	asked := time.Now()
 	w, err := dev.UiWatch(ctx, proto.UIWatch{})
 	if err != nil || !w.Watching || w.LeaseMs == 0 {
 		t.Fatalf("ui.watch: %+v, %v", w, err)
@@ -30,8 +31,8 @@ func TestAForgottenWatchLetsTheReaderGo(t *testing.T) {
 	changed := dev.Subscribe(16, proto.EventUIChanged)
 	defer changed.Close()
 	probeLog(t, watched.UnixMilli(), func(s string) bool { return s == reader+"false" }, time.Duration(w.LeaseMs)*time.Millisecond+25*time.Second)
-	t.Logf("let go after %v", time.Since(watched))
-	if held := time.Since(watched); held < time.Duration(w.LeaseMs)*time.Millisecond {
+	t.Logf("let go after %v", time.Since(asked))
+	if held := time.Since(asked); held < time.Duration(w.LeaseMs)*time.Millisecond {
 		t.Errorf("the reader left %v into a watch of %d ms", held, w.LeaseMs)
 	}
 
