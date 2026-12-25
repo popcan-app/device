@@ -155,3 +155,47 @@ func TestKernelUnlistedClones(t *testing.T) {
 		})
 	}
 }
+
+func TestKernelServicesThatSendForApps(t *testing.T) {
+	dir := t.TempDir()
+	if err := unix.Mount("bpf", dir, "bpf", 0, ""); err != nil {
+		t.Fatalf("mount bpffs: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Unmount(dir, 0) })
+	fakeTagMap(t, dir)
+	bin := copyExecutable(t)
+	farNet(t, bin)
+	d := &daemon{k: linuxKernel{}, caps: probe(), path: t.TempDir() + "/state.json", logf: t.Logf}
+	t.Cleanup(func() { _ = d.k.apply(Ruleset{}) })
+	const routed, direct, unknown = 10123, 10026, 10777
+	for _, tt := range []struct {
+		name, state             string
+		routed, unknown, player bool
+	}{
+		{"nothing steered", `"uids":{}`, true, true, true},
+		{"a route", `"uids":{"10123":{"route":"pl"},"10026":{}}`, false, true, false},
+		{"a default route", `"default":{"route":"pl"},"uids":{"10123":{"route":"pl"},"10026":{}}`, false, false, false},
+		{"reject", `"default":{"reject":true},"uids":{"10123":{"route":"pl"},"10026":{}}`, false, false, false},
+		{"reject without a route", `"default":{"reject":true},"uids":{"10123":{},"10026":{}}`, true, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := d.handle([]byte(`{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102,"udp":7222}],` + tt.state + `}}`))
+			if !strings.Contains(string(r), `"applied":true`) {
+				t.Fatalf("apply: %s", r)
+			}
+			for uid, want := range map[int]bool{routed: tt.routed, direct: true, unknown: tt.unknown, aidSystem: true} {
+				if got := answered(t, aidSystem, uid, farAddr+":7000"); got != want {
+					t.Errorf("a socket the system opened for uid %d: answered %t", uid, got)
+				}
+			}
+			for _, mode := range []string{"tcp", "udp"} {
+				if out := runAs(t, bin, aidMedia, mode, farAddr+":7000"); (out == "ok") != tt.player {
+					t.Errorf("%s of the media server: %s", mode, out)
+				}
+			}
+			if got := farLookup(t, aidMedia); got != tt.player {
+				t.Errorf("a lookup of the media server: answered %t", got)
+			}
+		})
+	}
+}

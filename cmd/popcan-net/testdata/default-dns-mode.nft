@@ -96,6 +96,7 @@ table inet popcan_route {
 		meta skuid vmap @closed_policy
 		meta skuid 10000-29999 goto closed
 		meta skuid 90000-99999 goto closed
+		meta skuid 1013 goto closed
 	}
 	chain r_pl_tcp {
 		meta nfproto ipv4 redirect to :7102

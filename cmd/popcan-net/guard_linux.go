@@ -386,12 +386,18 @@ func applyGuardTable(g Guard) error {
 	out := c.AddChain(&nftables.Chain{Name: "out", Table: t, Type: nftables.ChainTypeFilter, Hooknum: nftables.ChainHookOutput,
 		Priority: nftables.ChainPriorityRef(nftables.ChainPriority(guardPriority)), Policy: &accept})
 	app := c.AddChain(&nftables.Chain{Name: "app", Table: t})
+	jump := &expr.Verdict{Kind: expr.VerdictJump, Chain: "app"}
 	c.AddRule(&nftables.Rule{Table: t, Chain: out, Exprs: []expr.Any{
 		load(expr.MetaKeySKUID),
 		&expr.Byteorder{SourceRegister: 1, DestRegister: 1, Op: expr.ByteorderHton, Len: 4, Size: 4},
 		lookup(sets["apps"]),
-		&expr.Verdict{Kind: expr.VerdictJump, Chain: "app"},
+		jump,
 	}})
+	uid := func(n uint32) []expr.Any {
+		return []expr.Any{load(expr.MetaKeySKUID), eq(binaryutil.NativeEndian.PutUint32(n))}
+	}
+	c.AddRule(&nftables.Rule{Table: t, Chain: out, Exprs: append(uid(aidMedia), jump)})
+	c.AddRule(&nftables.Rule{Table: t, Chain: out, Exprs: append(uid(aidSystem), load(expr.MetaKeyL4PROTO), eq([]byte{udp}), jump)})
 	for _, r := range g.rules() {
 		c.AddRule(&nftables.Rule{Table: t, Chain: app, Exprs: guardExprs(r, sets)})
 	}

@@ -38,6 +38,7 @@ table inet popcan_route {
 		fib daddr type local accept
 		meta skuid vmap @closed_policy
 		meta skuid 90000-99999 goto closed
+		meta skuid 1013 goto closed
 	}
 	chain pre {
 		type filter hook prerouting priority -150; policy accept;

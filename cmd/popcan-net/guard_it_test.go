@@ -4,9 +4,13 @@ package main
 
 import (
 	"net"
+	"net/netip"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func listen(t *testing.T, addr string) {
@@ -52,6 +56,8 @@ func TestGuardKernel(t *testing.T) {
 	listen(t, "127.0.0.1:9000")
 	listen(t, "127.0.0.1:7777")
 	listen(t, "10.99.0.1:8080")
+	echoUDP(t, "10.99.0.1:8081")
+	echoUDP(t, "127.0.0.1:7778")
 
 	bin := copyExecutable(t)
 	refused := func(out string) bool { return strings.Contains(out, "refused") }
@@ -72,4 +78,63 @@ func TestGuardKernel(t *testing.T) {
 			}
 		}
 	}
+	for _, addr := range []string{"127.0.0.1:5555", "10.99.0.1:8080"} {
+		if out := runAs(t, bin, aidMedia, "tcp", addr); !refused(out) {
+			t.Errorf("the media server reached %s: %s", addr, out)
+		}
+	}
+	for _, tt := range []struct {
+		opener, owner int
+		want          bool
+	}{{0, 0, true}, {0, 10123, true}, {1073, 1073, true}, {10123, 10123, false}, {aidMedia, aidMedia, false}, {aidSystem, 10123, false}} {
+		if got := answered(t, tt.opener, tt.owner, "10.99.0.1:8081"); got != tt.want {
+			t.Errorf("a datagram of %+v into the guarded network: answered %t", tt, got)
+		}
+		if !answered(t, tt.opener, tt.owner, "127.0.0.1:7778") {
+			t.Errorf("a datagram of %+v to an open loopback port: no answer", tt)
+		}
+	}
+}
+
+func echoUDP(t *testing.T, addr string) {
+	c, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	go func() {
+		b := make([]byte, 64)
+		for {
+			n, from, err := c.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			_, _ = c.WriteTo(b[:n], from)
+		}
+	}()
+}
+
+func answered(t *testing.T, opener, owner int, addr string) bool {
+	t.Helper()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if _, err := unix.SetfsuidRetUid(opener); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
+	_, back := unix.SetfsuidRetUid(0)
+	if err != nil || back != nil {
+		t.Fatal(err, back)
+	}
+	defer unix.Close(fd)
+	if err := unix.Fchown(fd, owner, -1); err != nil {
+		t.Fatal(err)
+	}
+	to := netip.MustParseAddrPort(addr)
+	if err := unix.Sendto(fd, []byte("hi"), 0, &unix.SockaddrInet4{Port: int(to.Port()), Addr: to.Addr().As4()}); err != nil {
+		return false
+	}
+	_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 500000})
+	_, err = unix.Read(fd, make([]byte, 16))
+	return err == nil
 }

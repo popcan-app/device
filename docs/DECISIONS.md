@@ -1224,3 +1224,12 @@ Who asked decides where a lookup goes, but conntrack knows a UDP exchange by add
 - **Kernels.** `CONFIG_NF_CONNTRACK_ZONES` is on in Alpine 3.22 to 3.25 and edge (`linux-lts` and `linux-virt`, x86_64 and aarch64), which the server's machine and the Mac's VM use, and in Debian 13. The helper asks the kernel at start and works without them.
 
 **Verified** on Debian 13 (Linux 6.12, amd64), with `make root-tests`' script, every test in a container of its own. **Not verified**: a phone with these rules, an Alpine kernel, arm64, and what is said here of the last packets of a TCP connection, which comes from how the kernel is written.
+
+## 151. Android's services that send for an app follow the app's rules (2026-12-26, amends 64, 69, 150)
+
+The rules know an app by the uid that opened a socket. Two services open sockets of their own for apps.
+
+- **IPsec's UDP socket.** The system server opens it and hands it to the app, which is then its owner. What owners of a route send untranslated is refused for every port and protocol now, not port 53 alone, and with the default `reject` the same goes for owners the device does not know. The guard takes UDP of every socket the system server opened as an app's. It could ask for the owner, but that needs a BPF program before Android starts, and the system server has nothing to send to the container's networks over UDP.
+- **The media server** plays `rtsp://` with its own uid for every app. The guard treats it like an app. It gets no network and no lookups while an app is on a route or the default is `reject`, as isolated processes. An `rtsp://` address then plays in no app that uses Android's own player, a direct one included. Rejected: finding the app by the traffic tag the player sets, because nothing makes sure that every one of its sockets has one. Players that bring their own RTSP, and `http(s)://` in Android's player, which the app itself fetches, are not affected.
+
+**Verified** on Debian 13 with the kernel tests. **Not verified**: a phone with these rules.

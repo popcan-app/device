@@ -21,6 +21,11 @@ const (
 	lastAppUID   = 29999
 	direct       = "direct"
 	aidDNS       = 1051
+
+	// Android services that send for apps: the system server opens the UDP
+	// socket an app encapsulates IPsec in, the media server plays rtsp://.
+	aidSystem = 1000
+	aidMedia  = 1013
 )
 
 func isAppOrSandboxUID(uid uint32) bool {

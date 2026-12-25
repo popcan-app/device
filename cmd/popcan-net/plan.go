@@ -358,16 +358,14 @@ func compile(s State, caps Caps) Ruleset {
 				lookups = append(lookups, lookupZone(match, r.DNS))
 			}
 		}
-		for _, p := range []uint32{tcp, udp} {
-			closed.rules = append(closed.rules, rule{{op: opL4proto, n: p}, {op: opDport, n: 53}, match, {op: opGoto, s: closedAll}})
-		}
+		closed.rules = append(closed.rules, rule{match, {op: opGoto, s: closedAll}})
 		mangleOut.rules = append(mangleOut.rules, rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "udp")}})
 	}
 	if (routed || def.Reject) && caps.DNS {
 		prog := others
-		prog.Name, prog.Isolated = progLeak, true
+		prog.Name, prog.Isolated, prog.UIDs = progLeak, true, []uint32{aidMedia}
 		if !resolver {
-			prog.UIDs = []uint32{aidDNS}
+			prog.UIDs = append(prog.UIDs, aidDNS)
 		}
 		if def.Reject {
 			prog.Rest = true
@@ -431,9 +429,10 @@ func compile(s State, caps Caps) Ruleset {
 		closed.rules = append(closed.rules, rule{{op: opApps}, {op: opGoto, s: closedOf(def.Choice)}})
 	}
 	if routed || def.Reject {
-		closed.rules = append(closed.rules, rule{{op: opIsolated}, {op: opGoto, s: closedAll}})
+		closed.rules = append(closed.rules, rule{{op: opIsolated}, {op: opGoto, s: closedAll}}, rule{{op: opSkuid, n: aidMedia}, {op: opGoto, s: closedAll}})
 	}
 	if (routed || def.Reject || def.Mitm) && caps.DNS {
+		others.Rest = def.Reject
 		rs.Progs = append(rs.Progs, others)
 		closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
 	}

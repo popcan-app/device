@@ -411,7 +411,7 @@ func (g Guard) Text() string {
 	writeSet("nets6", "ipv6_addr", true, strs(g.Nets6))
 	writeSet("dns4", "ipv4_addr", false, strs(g.DNS4))
 	writeSet("dns6", "ipv6_addr", false, strs(g.DNS6))
-	fmt.Fprintf(&b, "\tchain out {\n\t\ttype filter hook output priority %d; policy accept;\n\t\tmeta skuid @apps jump app\n\t}\n", guardPriority)
+	fmt.Fprintf(&b, "\tchain out {\n\t\ttype filter hook output priority %d; policy accept;\n\t\tmeta skuid @apps jump app\n\t\tmeta skuid %d jump app\n\t\tmeta skuid %d meta l4proto udp jump app\n\t}\n", guardPriority, aidMedia, aidSystem)
 	b.WriteString("\tchain app {\n")
 	for _, r := range g.rules() {
 		fmt.Fprintf(&b, "\t\t%s\n", r)

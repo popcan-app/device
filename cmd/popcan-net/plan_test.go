@@ -223,7 +223,7 @@ func TestCompileResolverRoutes(t *testing.T) {
 	}
 	caps := Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}
 	rs := compile(s, caps)
-	want := map[string][]uint32{progDNS: {10130}, routeProg("pl"): {10123, 20123}, routeProg("de"): {10124}, routeProg("us"): {10125}, progLeak: {aidDNS}, progOthers: nil}
+	want := map[string][]uint32{progDNS: {10130}, routeProg("pl"): {10123, 20123}, routeProg("de"): {10124}, routeProg("us"): {10125}, progLeak: {aidMedia, aidDNS}, progOthers: nil}
 	if len(rs.Progs) != len(want) {
 		t.Fatalf("programs %+v", rs.Progs)
 	}
@@ -250,7 +250,7 @@ func TestCompileResolverRoutes(t *testing.T) {
 	}
 	s.DNS.Resolver = true
 	rs = compile(s, caps)
-	if p, _ := rs.prog(progLeak); len(p.UIDs) != 0 || p.Rest || !p.Isolated {
+	if p, _ := rs.prog(progLeak); !slices.Equal(p.UIDs, []uint32{aidMedia}) || p.Rest || !p.Isolated {
 		t.Errorf("resolver lookups rejected while the dns listener takes them: %+v", p)
 	}
 	if p, _ := rs.prog(progDNS); !p.Tagged || !slices.Equal(p.UIDs, []uint32{aidDNS, 10130}) {
@@ -295,7 +295,7 @@ func TestCompileZones(t *testing.T) {
 		`th dport 53 xt match "bpf" @dns ct zone set 7053`:      2,
 		`th sport 7303 ct zone set 7303 accept`:                 1,
 		`@route_pl ct zone set`:                                 0,
-		`th dport 53 xt match "bpf" @route_pl goto closed`:      2,
+		"\t\t" + `xt match "bpf" @route_pl goto closed`:         1,
 	} {
 		if got := strings.Count(text, want); got != n {
 			t.Errorf("%q %d times, want %d in\n%s", want, got, n, text)
