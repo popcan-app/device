@@ -1021,6 +1021,29 @@ Decided by the agent on the maintainer's approved plan; the maintainer may revis
 - **Left out: an occurrence that was deleted but not synced yet.** Android keeps it as a deleted row, which is not listed, so its old time stays taken until the account has synced.
 - **Not verified**: the image with this change. `TestCalendarsOfOtherAccounts` covers it and was not run.
 
+## 137. Kernel settings are out of the phone's reach, and what was cut from the image and what was not (2026-12-25, amends 89, 121)
+
+- **Kernel settings.** The guard makes `/proc/sys` outside `/proc/sys/net`, `/proc/irq`, `/proc/bus`, `/proc/fs`, `/proc/scsi` and `/proc/acpi` read-only in the procfs init mounts, so a setting a new kernel brings is covered too. `/proc/sys` turns read-only last, after the plain files and the real settings are in place, so no write of init's fails in between. The plain files of 121 stay on top. `kptr_restrict` and the two `mmap_rnd` settings stay real, because init aborts when it can't raise them. `init-debug.rc` is empty now, so debugfs is not mounted. tracefs stays, network programs are attached through it. This protects the node's settings from Android's services; it is not a wall against a broken-in Android.
+- **Binder on Linux 7.4.** The driver written in Rust registers as `rust_binder`. `scripts/binder-majors.sh` knows both names and the phone gets a device rule for each driver the kernel has. No boot on 7.4 yet.
+- **The browser's age.** The nightly run has a job that fails when `versions/16.yaml` pins another release of popcan-app/browser than the newest one. It compares releases of that repository, not with Chromium's own.
+
+What to cut was decided by measuring, on arm64 in a VM with 6 CPUs and 8 GiB. Three images were booted in turn, five times each on a fresh volume, because other work on the machine changed the load; the figures are medians with the lowest and highest, memory 20 s after the boot.
+
+| | before | with compiled modules | also without AdServices' package and SecureElement |
+|---|---|---|---|
+| start to `boot_completed`, s | 9.1 (8.5-10.6) | 8.9 (8.2-12.2) | 8.5 (8.4-15.7) |
+| CPU time until then, s | 15.7 (14.8-18.9) | 15.9 (14.1-22.3) | 14.9 (14.5-27.1) |
+| memory of all processes (PSS), MB | 1091 (1071-1126) | 1116 (1082-1119) | 1107 (1087-1155) |
+| `system_server` (PSS), MB | 319 (315-348) | 333 (299-342) | 335 (312-375) |
+| download, MB | 843.0 | 858.4 | 858.3 |
+
+- **Not taken: compiled code for the system server's modules.** The build deletes the base's, which fits another boot image, for 21 modules and the location provider. Android does not make up for it: `odrefresh` finds the files missing on every boot, wants to compile and gives up, because it can't label its staging directory in a container. So nothing is compiled on a first boot, and the modules run from their dex code. With the code compiled in the build and used by `system_server`, neither the boot nor memory got better beyond the spread, for 15 MB more to download and 36 MB on disk.
+- **AdServices is in no user.** Its module stays, Android doesn't boot without it. The process called `.adservices` wasn't its own, though: a receiver for older Android versions inside `android.ext.services` started it after each boot (12 MB), so that receiver is off.
+- **SecureElement is gone**, a permanent process (7 MB) for a chip the phone doesn't have. In five boots of the finished image neither process ran, but the total stayed the same, 1093 MB (1083-1096): the 7 and 12 MB drown in the spread. `TestNFC` is new: an app's card read by a reader, and a tag of type 2 and of type 4 read and written by an app.
+- **Drivers of real GPUs and the Bluetooth simulator are gone.** Popcan always draws in software, with ANGLE on SwiftShader (`vulkan.pastel`); Mesa's drivers, its EGL, `libgbm`, `libdrm` and lavapipe were never loaded, and the simulator was disabled since 89. The download went from 843.0 to 804.2 MB, the base layer on disk from 1164 to 1053 MB; on amd64 the files are 152 MB. A build with `GPU=mesa` keeps the drivers. `androidboot.redroid_gpu_mode=host` and `auto` need such a build.
+
+**Verified** (arm64, the same VM): all of `make it` on the finished image, with the restart phases and new checks that root can't write the node's settings and sees no debugfs. `TestCameraFeed` was written afterwards and ran on its own on the same image, no test had looked at the camera's picture before: an app reads the fed picture and shows it in a `SurfaceView` and a `TextureView`. Boots on an existing volume were measured only twice, under load from elsewhere, so nothing is claimed for them. Not run: amd64, whose base has every file the prune names, and `GPU=mesa`.
+
 ## 138. No published image translates ARM code (2026-12-25, amends 14)
 
 Decided by the agent on the maintainer's approved plan; the maintainer may revisit.
