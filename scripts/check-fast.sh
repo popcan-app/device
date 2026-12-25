@@ -88,8 +88,8 @@ if [ -f go.mod ] && [ "${#go_dirs[@]}" -gt 0 ]; then
 fi
 
 if [ -f package.json ] && [ "${#ts_files[@]}" -gt 0 ]; then
-  run bunx --bun oxfmt --check "${ts_files[@]}"
-  run bunx --bun oxlint "${ts_files[@]}"
+  run bunx --bun oxfmt --check --no-error-on-unmatched-pattern "${ts_files[@]}"
+  run bunx --bun oxlint --no-error-on-unmatched-pattern "${ts_files[@]}"
   dirs=()
   while IFS= read -r d; do
     dirs+=("./$d")
