@@ -1405,7 +1405,7 @@ final class Ui {
             return new JSONObject().put("via", "key");
         }
         if (display != 0) throw new Server.Failure("unsupported", action + " exists only on display 0");
-        if (!ui().performGlobalAction(GLOBAL_ACTIONS[i])) throw new Server.Failure("rejected", "Android refused " + action);
+        if (!reading(() -> ui().performGlobalAction(GLOBAL_ACTIONS[i]))) throw new Server.Failure("rejected", "Android refused " + action);
         return new JSONObject().put("via", "accessibility");
     }
 
