@@ -162,7 +162,7 @@ func (c *Client) set(i int, conn *Conn, err error) {
 	}
 	close(c.changed)
 	c.changed = make(chan struct{})
-	if conn != nil || err != nil {
+	if i == 0 && conn != nil || err != nil {
 		c.once.Do(func() { close(c.ready) })
 	}
 }
