@@ -79,6 +79,7 @@ type Profile struct {
 	Type    string `json:"type"`
 	Name    string `json:"name"`
 	Running bool   `json:"running"`
+	Storage bool   `json:"storage"`
 	Created bool   `json:"created,omitempty"`
 }
 

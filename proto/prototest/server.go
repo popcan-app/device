@@ -891,7 +891,7 @@ func (s *Server) builtin() {
 		defer s.mu.Unlock()
 		ps := slices.Clone(s.st.Profiles)
 		if len(ps) == 0 {
-			ps = []proto.Profile{{User: 0, Type: "owner", Name: "Owner", Running: true}}
+			ps = []proto.Profile{{User: 0, Type: "owner", Name: "Owner", Running: true, Storage: true}}
 		}
 		return proto.Profiles{Profiles: ps}, nil
 	}
@@ -903,7 +903,7 @@ func (s *Server) builtin() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if len(s.st.Profiles) == 0 {
-			s.st.Profiles = []proto.Profile{{User: 0, Type: "owner", Name: "Owner", Running: true}}
+			s.st.Profiles = []proto.Profile{{User: 0, Type: "owner", Name: "Owner", Running: true, Storage: true}}
 		}
 		if p.User > 0 {
 			for _, pr := range s.st.Profiles {
@@ -932,7 +932,7 @@ func (s *Server) builtin() {
 		if name == "" {
 			name = fmt.Sprintf("clone-%d", next)
 		}
-		created := proto.Profile{User: next, Type: "clone", Name: name, Running: true, Created: true}
+		created := proto.Profile{User: next, Type: "clone", Name: name, Running: true, Storage: true, Created: true}
 		s.forgetUser(next)
 		s.st.Profiles = append(s.st.Profiles, created)
 		return created, nil

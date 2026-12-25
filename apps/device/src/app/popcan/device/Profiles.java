@@ -9,6 +9,7 @@ import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.os.storage.StorageManager;
 import android.util.Log;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
@@ -35,6 +36,9 @@ final class Profiles {
     private static final long STOP_TIMEOUT_MS = 5000;
     private static final long GONE_POLL_MS = 200;
     private static final long GONE_TIMEOUT_MS = 120000;
+    private static final long STORAGE_TIMEOUT_MS = 10000;
+    private static final int VOLUME_EMULATED = 2;
+    private static final int VOLUME_MOUNTED = 2;
 
     private static Context appCtx;
     private static Handler handler;
@@ -210,7 +214,7 @@ final class Profiles {
         UserManager um = c.getSystemService(UserManager.class);
         List<JSONObject> out = new ArrayList<>();
         for (Object u : users(um)) {
-            out.add(toJson(um, u));
+            out.add(toJson(c, um, u));
         }
         out.sort(Comparator.comparingInt(a -> a.optInt("user")));
         return new JSONObject().put("profiles", new JSONArray(out));
@@ -224,8 +228,9 @@ final class Profiles {
             Object existing = findUser(um, userId);
             if (existing == null) throw new Server.Failure("not_found", "no profile user " + userId);
             startUser(um, userId);
+            awaitStorage(c, userId);
             touch(userId);
-            return toJson(um, existing).put("created", false);
+            return toJson(c, um, existing).put("created", false);
         }
         String name = null;
         if (p.has("name") && !p.isNull("name")) {
@@ -240,8 +245,9 @@ final class Profiles {
                     int id = userId(u);
                     if (id > 0 && TYPE_CLONE.equals(userType(u)) && name.equals(userName(u))) {
                         startUser(um, id);
+                        awaitStorage(c, id);
                         touch(id);
-                        return toJson(um, u).put("created", false);
+                        return toJson(c, um, u).put("created", false);
                     }
                 }
             }
@@ -271,8 +277,9 @@ final class Profiles {
         int id = userId(created);
         PermissionPolicy.forgetUser(id);
         startUser(um, id);
+        awaitStorage(c, id);
         touch(id);
-        return toJson(um, created).put("created", true);
+        return toJson(c, um, created).put("created", true);
     }
 
     static synchronized void require(Context c, int userId) throws Server.Failure {
@@ -577,7 +584,28 @@ final class Profiles {
         return v == null ? "" : String.valueOf(v);
     }
 
-    private static JSONObject toJson(UserManager um, Object u) throws Exception {
+    private static boolean hasStorage(Context c, int userId) throws Exception {
+        List<?> volumes = (List<?>) StorageManager.class.getMethod("getVolumes").invoke(c.getSystemService(StorageManager.class));
+        for (Object v : volumes) {
+            Class<?> type = v.getClass();
+            if (type.getField("type").getInt(v) == VOLUME_EMULATED && type.getField("mountUserId").getInt(v) == userId
+                    && type.getField("state").getInt(v) == VOLUME_MOUNTED) return true;
+        }
+        return false;
+    }
+
+    private static void awaitStorage(Context c, int userId) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + STORAGE_TIMEOUT_MS;
+        while (!hasStorage(c, userId)) {
+            if (SystemClock.uptimeMillis() >= deadline) {
+                Log.w("PopcanDevice", "profile " + userId + " has no shared storage");
+                return;
+            }
+            SystemClock.sleep(50);
+        }
+    }
+
+    private static JSONObject toJson(Context c, UserManager um, Object u) throws Exception {
         int id = userId(u);
         String rawType = userType(u);
         String type = id == 0 ? "owner" : (TYPE_CLONE.equals(rawType) ? "clone" : rawType);
@@ -585,6 +613,7 @@ final class Profiles {
                 .put("user", id)
                 .put("type", type)
                 .put("name", userName(u))
-                .put("running", isRunning(um, of(id)));
+                .put("running", isRunning(um, of(id)))
+                .put("storage", hasStorage(c, id));
     }
 }

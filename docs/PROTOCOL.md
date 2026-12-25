@@ -360,8 +360,8 @@ may change.
 | `apps.clearCache` | `{package, user?=0}` | `{package, user?}`: deletes its cache directories only |
 | `apps.running` | `{package?, user?}` | `{processes:[{process, pid, uid, packages, importance, user?, frozen?}]}`: every running app process, sorted by pid; `frozen:true` (feature `appFrozen`) while Android's freezer holds it |
 | `apps.freeze` | `{package, user?=0, frozen?=true}` | `{package, user?, frozen, pids}`: freezes or unfreezes an app's running processes (`appFreeze`) |
-| `profiles.list` | | `{profiles:[{user, type, name, running}]}`: lists Android user 0 and clone profiles (`profiles`) |
-| `profiles.ensure` | `{user? \| name?, fresh?=false}` | `{user, type, name, running, created}`: ensures a running clone profile (`profiles`) |
+| `profiles.list` | | `{profiles:[{user, type, name, running, storage}]}`: lists Android user 0 and clone profiles; `storage` says whether its shared storage is mounted (`profiles`) |
+| `profiles.ensure` | `{user? \| name?, fresh?=false}` | `{user, type, name, running, storage, created}`: ensures a running clone profile and waits up to 10 s for its shared storage; with `storage:false` it runs without it (`profiles`) |
 | `profiles.remove` | `{user}` | `{user, removed}`: deletes a clone profile (`profiles`); once Android has dropped the user, the phone's NFC forgets the cards of its apps |
 | `profiles.stop` | `{user? \| idle?=false}` | `{user?, stopped, stoppedUsers}`: stops a clone profile or all idle clones; the answer does not wait for Android to end its apps, and `profiles.ensure` before that calls the stop off, so nothing of the profile restarts (`profiles`) |
 | `profiles.policy` | `{maxClones?, idleTimeoutSec?}` | `{maxClones, idleTimeoutSec, activeClones, totalClones}`: configures clone limit (1..999, default 256 / `POPCAN_MAX_CLONES`) and idle background stop timeout in seconds (0 = off, default 300) (`profiles`) |
