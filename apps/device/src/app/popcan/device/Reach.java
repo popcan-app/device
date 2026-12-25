@@ -31,7 +31,7 @@ final class Reach {
     private static String excluded;
     private static boolean watched, polling;
     private static JSONObject last;
-    private static final Object updating = new Object();
+    private static final Object updating = new Object(), setting = new Object();
     private static final Runnable update = Reach::update;
     private static final Runnable poll = Reach::poll;
 
@@ -94,17 +94,19 @@ final class Reach {
     }
 
     static JSONObject set(JSONObject p) throws Exception {
-        String m;
-        Set<String> ex;
-        synchronized (Reach.class) {
-            m = p.has("mode") ? p.optString("mode", "") : mode;
-            ex = p.has("excludePackages") ? names(p, "excludePackages") : exclude;
-        }
-        if (!ReachPolicy.mode(m)) throw new Server.Failure("bad_params", "mode: hidden, visible or off");
-        prefs().edit().putString("reading", m).putStringSet("exclude", new HashSet<>(ex)).commit();
-        synchronized (Reach.class) {
-            mode = m;
-            exclude = new TreeSet<>(ex);
+        synchronized (setting) {
+            String m;
+            Set<String> ex;
+            synchronized (Reach.class) {
+                m = p.has("mode") ? p.optString("mode", "") : mode;
+                ex = p.has("excludePackages") ? names(p, "excludePackages") : exclude;
+            }
+            if (!ReachPolicy.mode(m)) throw new Server.Failure("bad_params", "mode: hidden, visible or off");
+            prefs().edit().putString("reading", m).putStringSet("exclude", new HashSet<>(ex)).commit();
+            synchronized (Reach.class) {
+                mode = m;
+                exclude = new TreeSet<>(ex);
+            }
         }
         update();
         return state();
