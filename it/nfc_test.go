@@ -20,7 +20,17 @@ func TestNFC(t *testing.T) {
 	if err != nil || !state.Available || !state.Enabled {
 		t.Fatalf("nfc.state: %+v %v", state, err)
 	}
+	// Android's NFC service lists the cards of a removed profile until a package changes, and asks which one to use.
+	for _, on := range []bool{false, true} {
+		if _, err := dev.AppsEnabledSet(ctx, proto.AppEnabled{Package: probePkg, Enabled: on}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	const aid = "F0010203040506"
+	time.Sleep(2 * time.Second)
+	if state, err = dev.NfcState(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if !slices.ContainsFunc(state.HCE, func(s proto.HCEService) bool { return slices.Contains(s.AIDs, aid) }) {
 		t.Fatalf("the probe's card service is not listed: %+v", state.HCE)
 	}
