@@ -26,7 +26,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/contacts`: the ContactsProvider rewrite that filters what each app reads (`PopcanVisibility`, DECISIONS 59)
 - `build/rro`, `build/sysconfig`, `build/permissions`: static overlays, package allowlists, privileged permissions (`build/permissions/check.py` fails the build when an allowlist and a manifest differ)
 - `build/memory`: lmkd's settings (`lmkd.prop`, appended by `lmkd.sh`) and `services.sh`, which removes the triggers of the tracing and profiling daemons; `test.sh` runs in `make check`
-- `build/prune/prune.sh`: the system apps removed before `FROM scratch`
+- `build/prune/prune.sh`: the system apps, GPU drivers and the Bluetooth simulator removed before `FROM scratch`
 - `build/no-translation.sh`: fails a build to publish that holds a translator of ARM code or asks for one (DECISIONS 138)
 - `build/layers/split.sh`: divides the finished root file system into the image's layers, stable ones first (DECISIONS 127); `test.sh` runs in `make check` on Linux
 - `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards
@@ -37,6 +37,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `scripts/image-changed.sh`: whether anything but documents changed since the published image; a push that only changes documents builds, boots and publishes nothing (DECISIONS 129)
 - `scripts/go-licenses.sh`, `scripts/check-licenses.sh`: the licence texts the build puts under `/system/etc/popcan/licenses/`; `THIRD-PARTY-GO` lists the Go modules in the image
 - `scripts/measure-reading.sh`: CPU and memory of a phone at rest, for comparing the positions of reading (DECISIONS 131)
+- `scripts/binder-majors.sh`: the device majors of the kernel's binder driver, C or Rust, for `boot.sh` and CI; `scripts/browser-behind.sh`: the nightly check that the pinned browser release is the newest
 - `scripts/boot.sh`: runs the image the way Popcan's Docker provider does; `check-fast.sh` and `fuzz.sh` come from `formula sync`
 
 ## Commands

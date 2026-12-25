@@ -531,7 +531,7 @@ RUN set -eux; \
     sh /lmkd.sh /lmkd.prop /out/vendor/build.prop /out/system/build.prop /out/odm/etc/build.prop /out/system/product/etc/build.prop
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS rc
-COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /system/etc/init/init-debug.rc /vendor/etc/init/rild.rc /vendor/etc/init/android.hardware.bluetooth@1.1-service.sim.rc /in/
+COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /system/etc/init/init-debug.rc /vendor/etc/init/rild.rc /in/
 COPY --from=redroid /system/etc/init/perfetto.rc /system/etc/init/traced_perf.rc /system/etc/init/heapprofd.rc /system/etc/init/dmesgd.rc /system/etc/init/profcollectd.rc /system/etc/init/llkd.rc /in/
 COPY build/memory/services.sh /
 RUN set -eux; \
@@ -550,8 +550,8 @@ RUN set -eux; \
     : > /out/wifi.rc; \
     grep -q '^    mount debugfs debugfs /sys/kernel/debug$' /in/init-debug.rc; \
     : > /out/init-debug.rc; \
-    for f in wificond.rc incidentd.rc rild.rc android.hardware.bluetooth@1.1-service.sim.rc; do \
-      awk '{print} /^service (wificond|incidentd|vendor\.ril-daemon|vendor\.bluetooth-1-1) / {print "    disabled"}' "/in/$f" > "/out/$f"; \
+    for f in wificond.rc incidentd.rc rild.rc; do \
+      awk '{print} /^service (wificond|incidentd|vendor\.ril-daemon) / {print "    disabled"}' "/in/$f" > "/out/$f"; \
       grep -q '^    disabled$' "/out/$f"; \
     done; \
     sh /services.sh /in /out
@@ -568,7 +568,7 @@ COPY --from=rc --chown=0:0 --chmod=644 /out/init-debug.rc /system/etc/init/init-
 COPY --from=rc --chown=0:0 --chmod=644 /out/wificond.rc /system/etc/init/wificond.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/incidentd.rc /system/etc/init/incidentd.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/perfetto.rc /out/traced_perf.rc /out/heapprofd.rc /out/dmesgd.rc /out/profcollectd.rc /out/llkd.rc /system/etc/init/
-COPY --from=rc --chown=0:0 --chmod=644 /out/redroid.common.rc /out/rild.rc /out/android.hardware.bluetooth@1.1-service.sim.rc /vendor/etc/init/
+COPY --from=rc --chown=0:0 --chmod=644 /out/redroid.common.rc /out/rild.rc /vendor/etc/init/
 COPY --from=vendor --chown=0:2000 --chmod=755 /out/vendor/bin/gpu_config.sh /vendor/bin/gpu_config.sh
 COPY --from=vendor --chown=0:0 --chmod=600 /out/vendor/build.prop /vendor/build.prop
 COPY --from=vendor --chown=0:0 --chmod=600 /out/odm/etc/build.prop /odm/etc/build.prop
@@ -670,6 +670,7 @@ FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS prune
 RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin && rm -rf /var/lib/apt/lists/*
 COPY --from=full / /rootfs/
 COPY build/prune/prune.sh /
+ARG GPU
 RUN --mount=type=bind,from=full,target=/full set -eux; \
     sh /prune.sh /rootfs; \
     (cd /full && getcap -r . 2>/dev/null | sort) > /caps.full; \

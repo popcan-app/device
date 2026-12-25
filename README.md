@@ -212,7 +212,7 @@ Not verified here: sound output from Chromium or a WebView, alongside a micropho
 
 ## Building
 
-`make fixtures` builds the installer's test packages into `bin/fixtures` (never shipped). `make image` builds one platform (`PLATFORM=linux/arm64` by default) with the pins from `versions/16.yaml` (see [Versions](#versions)); build arguments `GPU=mesa` (amd64 Vulkan drivers), `NDK_TRANSLATION=on` (amd64 runs arm64 apps; for your own machine only, since the Android SDK licence does not let anybody pass these files on, and a build with a version of its own refuses it), `BLUETOOTH=on|off|auto`, `CAMERA=on|off`, `NFC=on|off`. The Android SDK tools run as `linux/amd64`, emulated on an arm64 builder.
+`make fixtures` builds the installer's test packages into `bin/fixtures` (never shipped). `make image` builds one platform (`PLATFORM=linux/arm64` by default) with the pins from `versions/16.yaml` (see [Versions](#versions)); build arguments `GPU=mesa` (keeps the base's drivers for real GPUs, which the image leaves out otherwise, and on amd64 adds newer Vulkan ones), `NDK_TRANSLATION=on` (amd64 runs arm64 apps; for your own machine only, since the Android SDK licence does not let anybody pass these files on, and a build with a version of its own refuses it), `BLUETOOTH=on|off|auto`, `CAMERA=on|off`, `NFC=on|off`. The Android SDK tools run as `linux/amd64`, emulated on an arm64 builder.
 
 ## Integration suite
 
