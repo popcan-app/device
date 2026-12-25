@@ -32,7 +32,7 @@
     <string name="device_keyboard_name">Popcan keyboard</string>
     <string name="device_passkeys_name">Popcan passkeys</string>
     <string name="device_passkeys_passkey">Passkey</string>
-    <string name="device_permission_fake_signature_description">Lets the app make other apps see a signing certificate it names in its fake-signature meta-data. Granted only from the portal.</string>
+    <string name="device_permission_fake_signature_description">Lets the Google services built into this phone show other apps the certificate those apps expect. No other app can use it.</string>
     <string name="device_permission_fake_signature_label">report a different package signature</string>
     <string name="device_recents_clear_all">Clear all</string>
     <string name="device_recents_empty">No recent apps</string>
