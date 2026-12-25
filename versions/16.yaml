@@ -43,8 +43,3 @@ store:
   cert-sha256: 7e7446d330ca6fd985be628e1ab376bcfe76692e0c3896d0bc5d9d273463092d
   sha256: 88fc692bc4ed55e8687e2fa3cded713656d5e24083f1d845825cb7a8563da153
   source-sha256: 4730b2a708ca07de8db96e27fd3f2d6f649ea2339f5868f85a6eddc379c2c882
-
-# Vulkan drivers built from source with GPU=mesa (amd64 only).
-mesa:
-  version: 26.2.5
-  sha256: 794b3d1729075dae7ebd47c7283b7ca0cdb5dec668f7f11cc0a5d82f6138a0a5

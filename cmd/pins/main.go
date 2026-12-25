@@ -44,10 +44,6 @@ type pins struct {
 		SHA256       string `yaml:"sha256"`
 		SourceSHA256 string `yaml:"source-sha256"`
 	} `yaml:"store"`
-	Mesa struct {
-		Version string `yaml:"version"`
-		SHA256  string `yaml:"sha256"`
-	} `yaml:"mesa"`
 }
 
 var (
@@ -96,8 +92,6 @@ func (p *pins) args() ([][2]string, error) {
 		{"STORE_CERT_SHA256", p.Store.Cert},
 		{"STORE_SHA256", p.Store.SHA256},
 		{"STORE_SOURCE_SHA256", p.Store.SourceSHA256},
-		{"MESA_VERSION", p.Mesa.Version},
-		{"MESA_SHA256", p.Mesa.SHA256},
 	}
 	checks := []struct {
 		field, value string
@@ -125,8 +119,6 @@ func (p *pins) args() ([][2]string, error) {
 		{"store.cert-sha256", p.Store.Cert, sha256Re},
 		{"store.sha256", p.Store.SHA256, sha256Re},
 		{"store.source-sha256", p.Store.SourceSHA256, sha256Re},
-		{"mesa.version", p.Mesa.Version, versionRe},
-		{"mesa.sha256", p.Mesa.SHA256, sha256Re},
 	}
 	var errs []error
 	for _, c := range checks {

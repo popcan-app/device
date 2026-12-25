@@ -29,17 +29,15 @@ rm -rf system/product/app/webview/oat system/product/app/webview/lib \
   system/priv-app/ContactsProvider/oat system/priv-app/CalendarProvider/oat \
   system/framework/oat/*/services.* system/framework/*/boot* system/framework/boot*.vdex
 find system -path '*/oat/*/*.odex' -delete
-# Popcan draws with ANGLE on SwiftShader (vulkan.pastel); the drivers of real GPUs stay only in a GPU=mesa build.
-if [ "${GPU:-stock}" = stock ]; then
-  for f in vendor/lib64/hw/vulkan.pastel.so vendor/lib64/dri vendor/lib64/egl/libEGL_mesa.so vendor/lib64/hw/vulkan.radeon.so \
-    vendor/lib64/hw/gralloc.gbm.so vendor/lib64/hw/gralloc.cros.so vendor/lib64/libgbm.so.1 vendor/lib64/libglapi.so.0 \
-    vendor/lib64/libdrm.so.2 system/lib64/vulkan.lvp.so; do
-    test -e "$f" || { echo "prune: $f is missing upstream" >&2; exit 1; }
-  done
-  find vendor/lib64/hw -name 'vulkan.*.so' ! -name vulkan.pastel.so -delete
-  rm -rf vendor/lib64/dri vendor/lib64/egl/lib*_mesa.so vendor/lib64/hw/gralloc.gbm.so vendor/lib64/hw/gralloc.cros.so \
-    vendor/lib64/libgbm.so.1 vendor/lib64/libglapi.so.0 vendor/lib64/libdrm.so.2 vendor/lib64/libdrm_*.so.* system/lib64/vulkan.lvp.so
-fi
+# Popcan draws with ANGLE on SwiftShader (vulkan.pastel), so the drivers of real GPUs go.
+for f in vendor/lib64/hw/vulkan.pastel.so vendor/lib64/dri vendor/lib64/egl/libEGL_mesa.so vendor/lib64/hw/vulkan.radeon.so \
+  vendor/lib64/hw/gralloc.gbm.so vendor/lib64/hw/gralloc.cros.so vendor/lib64/libgbm.so.1 vendor/lib64/libglapi.so.0 \
+  vendor/lib64/libdrm.so.2 system/lib64/vulkan.lvp.so; do
+  test -e "$f" || { echo "prune: $f is missing upstream" >&2; exit 1; }
+done
+find vendor/lib64/hw -name 'vulkan.*.so' ! -name vulkan.pastel.so -delete
+rm -rf vendor/lib64/dri vendor/lib64/egl/lib*_mesa.so vendor/lib64/hw/gralloc.gbm.so vendor/lib64/hw/gralloc.cros.so \
+  vendor/lib64/libgbm.so.1 vendor/lib64/libglapi.so.0 vendor/lib64/libdrm.so.2 vendor/lib64/libdrm_*.so.* system/lib64/vulkan.lvp.so
 for f in vendor/bin/hw/android.hardware.bluetooth@1.1-service.sim vendor/etc/init/android.hardware.bluetooth@1.1-service.sim.rc; do
   test -f "$f" || { echo "prune: $f is missing upstream" >&2; exit 1; }
   rm "$f"

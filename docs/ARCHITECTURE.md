@@ -2,7 +2,7 @@
 
 ## Build
 
-The `Dockerfile` is a chain of stages; what the image embeds (redroid, the emulator system image, Chromium and WebView, microG, Popcan Store, Mesa) is pinned in `versions/16.yaml`, which `cmd/pins` validates and turns into build arguments (`make image`, CI's `make check` job). Build tools (NDK, SDK, AOSP sources, base images) stay pinned in the `Dockerfile`'s `ARG` defaults.
+The `Dockerfile` is a chain of stages; what the image embeds (redroid, the emulator system image, Chromium and WebView, microG, Popcan Store) is pinned in `versions/16.yaml`, which `cmd/pins` validates and turns into build arguments (`make image`, CI's `make check` job). Build tools (NDK, SDK, AOSP sources, base images) stay pinned in the `Dockerfile`'s `ARG` defaults.
 
 ```
 redroid 16.0.0_64only ─┐

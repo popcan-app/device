@@ -7,7 +7,6 @@
 # linux/arm64.
 
 ARG REDROID_IMAGE=docker.io/redroid/redroid:16.0.0_64only-latest@sha256:7b1e389bd15f37af3bcd06138f5b2ffa7cfba4332bd5ef54c53e99c2f160a15b
-ARG GPU=stock
 ARG BLUETOOTH=auto
 ARG CAMERA=on
 ARG NFC=on
@@ -71,68 +70,6 @@ RUN set -eux; \
     git clone -q --depth 1 --filter=blob:none --sparse --branch "$AOSP_TAG" https://android.googlesource.com/platform/system/core core; \
     test "$(git -C core rev-parse HEAD)" = "$CORE_COMMIT"; \
     git -C core sparse-checkout set libcutils/include/cutils
-
-FROM --platform=linux/amd64 ${DEBIAN_IMAGE} AS mesa-build
-ARG MESA_VERSION
-ARG MESA_SHA256
-ARG API=30
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip xz-utils python3 python3-mako python3-yaml python3-packaging python3-ply \
-      gcc g++ meson ninja-build pkgconf glslang-tools bison flex \
-      llvm-19-dev libclang-19-dev clang-19 libllvmspirvlib-19-dev spirv-tools libdrm-dev zlib1g-dev libexpat1-dev \
-    && rm -rf /var/lib/apt/lists/*
-WORKDIR /w
-COPY --from=sdk /w/ndk /w/ndk
-RUN set -eux; \
-    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo mesa.tar.xz "https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz"; \
-    echo "$MESA_SHA256  mesa.tar.xz" | sha256sum -c -; \
-    mkdir mesa; tar -xJf mesa.tar.xz -C mesa --strip-components=1; rm mesa.tar.xz
-RUN set -eux; \
-    meson setup native mesa --prefix=/opt/mesa-native -Dbuildtype=release \
-      -Dplatforms= -Dgallium-drivers= -Dvulkan-drivers=intel -Dopengl=false -Degl=disabled -Dgbm=disabled -Dglx=disabled \
-      -Dgles1=disabled -Dgles2=disabled -Dllvm=enabled -Dshared-llvm=enabled \
-      -Dmesa-clc=enabled -Dinstall-mesa-clc=true -Dprecomp-compiler=enabled -Dinstall-precomp-compiler=true \
-      -Dvalgrind=disabled -Dlibunwind=disabled -Dzstd=disabled; \
-    ninja -C native; \
-    meson install -C native; \
-    rm -rf native
-COPY build/android-x86_64.ini /w/
-RUN set -eux; \
-    export PATH=/opt/mesa-native/bin:$PATH; \
-    sed -i "s/@API@/$API/g" android-x86_64.ini; \
-    meson setup cross mesa --cross-file android-x86_64.ini -Dbuildtype=release -Dstrip=true -Ddefault_library=static \
-      -Dplatforms=android -Dplatform-sdk-version=$API -Dandroid-stub=true -Dandroid-libbacktrace=disabled -Dandroid-strict=false \
-      -Dgallium-drivers= -Dvulkan-drivers=amd,intel -Dopengl=false -Degl=disabled -Dgbm=disabled -Dglx=disabled -Dgles1=disabled -Dgles2=disabled \
-      -Dllvm=disabled -Dmesa-clc=system -Dprecomp-compiler=system -Dallow-fallback-for=libdrm \
-      -Dvalgrind=disabled -Dlibunwind=disabled -Dzstd=disabled -Dvideo-codecs=; \
-    ninja -C cross src/amd/vulkan/libvulkan_radeon.so src/intel/vulkan/libvulkan_intel.so; \
-    mkdir /out; \
-    cp cross/src/amd/vulkan/libvulkan_radeon.so /out/vulkan.radeon.so; \
-    cp cross/src/intel/vulkan/libvulkan_intel.so /out/vulkan.intel.so; \
-    for f in /out/*.so; do \
-      if ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$f" | grep NEEDED | grep -v -E '\[lib(c|m|dl|z|log|sync|hardware|nativewindow)\.so\]'; then exit 1; fi; \
-    done
-RUN set -eux; \
-    mkdir -p "/licenses/mesa-$MESA_VERSION"; \
-    cp -r mesa/licenses/. mesa/docs/license.rst "/licenses/mesa-$MESA_VERSION/"; \
-    test -f "/licenses/mesa-$MESA_VERSION/MIT"
-
-FROM scratch AS vulkan-mesa
-COPY --from=mesa-build /out/ /
-
-FROM scratch AS vulkan-stock
-
-FROM vulkan-${GPU} AS vulkan-amd64
-FROM scratch AS vulkan-arm64
-FROM vulkan-${TARGETARCH} AS vulkan
-
-FROM scratch AS vulkan-licenses-mesa
-COPY --from=mesa-build /licenses/ /
-
-FROM scratch AS vulkan-licenses-stock
-
-FROM vulkan-licenses-${GPU} AS vulkan-licenses-amd64
-FROM scratch AS vulkan-licenses-arm64
-FROM vulkan-licenses-${TARGETARCH} AS vulkan-licenses
 
 FROM aosp AS camera-build
 ARG TARGETARCH
@@ -509,11 +446,8 @@ COPY --from=emu /ndk_translation.prop /in/
 COPY build/boot-props.sh build/abi.sh build/memory/lmkd.sh build/memory/lmkd.prop /
 RUN set -eux; \
     mkdir -p /out/vendor/bin /out/odm/etc /out/system/product/etc /out/system/system_ext/etc; \
-    grep -q '^    setprop ro.hardware.gralloc gbm$' /in/gpu_config.sh; \
-    sed "s/^    setprop ro.hardware.gralloc gbm\$/    setprop ro.hardware.gralloc cros/" /in/gpu_config.sh > /out/vendor/bin/gpu_config.sh; \
-    grep -q "^    setprop ro.hardware.gralloc cros\$" /out/vendor/bin/gpu_config.sh; \
-    grep -q '^    setprop ro.hardware.gralloc redroid$' /out/vendor/bin/gpu_config.sh; \
-    sed -i "s/^    setprop ro.hardware.gralloc redroid\$/    setprop ro.hardware.gralloc popcan/" /out/vendor/bin/gpu_config.sh; \
+    grep -q '^    setprop ro.hardware.gralloc redroid$' /in/gpu_config.sh; \
+    sed "s/^    setprop ro.hardware.gralloc redroid\$/    setprop ro.hardware.gralloc popcan/" /in/gpu_config.sh > /out/vendor/bin/gpu_config.sh; \
     grep -q "^    setprop ro.hardware.gralloc popcan\$" /out/vendor/bin/gpu_config.sh; \
     cp /in/build.prop /out/vendor/build.prop; cp /in/odm.prop /out/odm/etc/build.prop; cp /in/system.prop /out/system/build.prop; \
     grep -qx 'ro.dalvik.vm.enable_uffd_gc=true' /in/product.prop; \
@@ -546,7 +480,6 @@ RUN set -eux; \
       if grep -E 'write /proc/sys/' "/out/$f" | grep -v '/proc/sys/net/'; then exit 1; fi; \
     done; \
     sed -i '/^    mount debugfs debugfs \/sys\/kernel\/debug mode=755$/d' /out/redroid.common.rc; \
-    printf '\non early-init && property:ro.boot.redroid_gpu_mode=host\n    mount debugfs debugfs /sys/kernel/debug mode=755\n\non early-init && property:ro.boot.redroid_gpu_mode=auto\n    mount debugfs debugfs /sys/kernel/debug mode=755\n' >> /out/redroid.common.rc; \
     : > /out/wifi.rc; \
     grep -q '^    mount debugfs debugfs /sys/kernel/debug$' /in/init-debug.rc; \
     : > /out/init-debug.rc; \
@@ -558,7 +491,6 @@ RUN set -eux; \
 
 FROM scratch AS licenses
 COPY --from=init /licenses/ /go/
-COPY --from=vulkan-licenses / /
 
 FROM redroid AS assembled
 COPY --from=emu /out/ /
@@ -596,7 +528,6 @@ COPY --from=sensors-build --chown=0:2000 --chmod=755 /out/bin/hw/ /vendor/bin/hw
 COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors-popcan.rc /vendor/etc/init/
 COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors-popcan.xml /vendor/etc/vintf/manifest/
 COPY --chown=0:0 --chmod=644 build/sensors/android.hardware.sensors.xml /vendor/etc/permissions/
-COPY --from=vulkan --chown=0:0 --chmod=644 / /vendor/lib64/hw/
 COPY --from=bluetooth --chown=0:0 --chmod=644 / /vendor/etc/permissions/
 COPY --chown=0:0 --chmod=644 build/permissions/android.hardware.telephony.gsm.xml /vendor/etc/permissions/
 COPY --from=camera --chown=0:0 / /vendor/
@@ -670,7 +601,6 @@ FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS prune
 RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin && rm -rf /var/lib/apt/lists/*
 COPY --from=full / /rootfs/
 COPY build/prune/prune.sh /
-ARG GPU
 RUN --mount=type=bind,from=full,target=/full set -eux; \
     sh /prune.sh /rootfs; \
     (cd /full && getcap -r . 2>/dev/null | sort) > /caps.full; \

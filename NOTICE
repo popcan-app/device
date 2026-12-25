@@ -12,9 +12,9 @@ LICENSES/LGPL-2.1.txt and LICENSES/LGPL-3.0.txt.
 
 A copy of this file, of LICENSE and of the texts in LICENSES/ is in the image
 under /system/etc/popcan/. The build gathers the licence texts of the Go
-modules and Mesa from their sources into
-/system/etc/popcan/licenses/ (go/, mesa-<version>/). Android's own notices are in
-/system/etc/NOTICE.xml.gz and in each APEX; Chromium's at chrome://credits.
+modules from their sources into /system/etc/popcan/licenses/go/. Android's own
+notices are in /system/etc/NOTICE.xml.gz and in each APEX; Chromium's at
+chrome://credits.
 
 In this repository:
 
@@ -74,9 +74,6 @@ In the image built from it:
 - stb_image_write by Sean Barrett (https://github.com/nothings/stb):
   public domain or MIT, at the user's choice
   (LICENSES/stb-MIT-or-Unlicense.txt).
-- Mesa (https://mesa3d.org), only with GPU=mesa: mostly MIT, some files
-  under other licences; its licences/ directory is copied to
-  /system/etc/popcan/licenses/mesa-<version>/.
 - Go modules linked into /popcan-init, /vendor/bin/popcan-net,
   /vendor/bin/popcan-data, /vendor/bin/popcan-web and
   /vendor/bin/popcan-storage, listed with their versions in THIRD-PARTY-GO: google/nftables, vishvananda/netlink and
