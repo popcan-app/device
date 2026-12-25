@@ -68,10 +68,19 @@ func watch(table *os.File) error {
 	}
 }
 
+func openTable() (*os.File, error) {
+	const path = "/proc/self/mountinfo"
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}
+
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("popcan-storage: ")
-	table, err := os.Open("/proc/self/mountinfo")
+	table, err := openTable()
 	if err != nil {
 		log.Fatal(err)
 	}
