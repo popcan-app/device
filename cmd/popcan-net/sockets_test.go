@@ -27,6 +27,8 @@ func TestMoved(t *testing.T) {
 	}{
 		{"direct to a route", `"uids":{}`, `"uids":{"10123":{"route":"pl"}}`, conn(10123, tcp, "192.0.2.9:22"), true},
 		{"direct to a route, udp", `"uids":{}`, `"uids":{"10123":{"route":"pl"}}`, conn(10123, udp, "192.0.2.9:443"), true},
+		{"a sender while an app gets a route", `"uids":{},"senders":[10023]`, `"uids":{"10123":{"route":"pl"}},"senders":[10023]`, conn(10023, tcp, "192.0.2.9:22"), true},
+		{"a sender held before", `"uids":{"10123":{"route":"pl"}},"senders":[10023]`, `"uids":{"10123":{"route":"de"}},"senders":[10023]`, conn(10023, tcp, "192.0.2.9:22"), false},
 		{"another app", `"uids":{}`, `"uids":{"10123":{"route":"pl"}}`, conn(10124, tcp, "192.0.2.9:22"), false},
 		{"root", `"uids":{}`, `"uids":{"10123":{"route":"pl"}}`, conn(0, tcp, "192.0.2.9:22"), false},
 		{"unchanged route", `"uids":{"10123":{"route":"pl"}}`, `"uids":{"10123":{"route":"pl"},"10124":{"route":"de"}}`, conn(10123, tcp, "192.0.2.9:22"), false},

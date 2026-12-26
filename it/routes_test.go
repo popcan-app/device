@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -200,6 +201,9 @@ func TestRoutePending(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending := choose(t, proto.NetAppChoice{Package: fixturePkg, Route: proto.Some("it")})
+	if !slices.ContainsFunc(pending.Held, func(h proto.NetHeld) bool { return h.Package == "com.android.providers.downloads" }) {
+		t.Errorf("the download service is not held while an app may be on a route: %+v", pending.Held)
+	}
 	if a := appOf(pending, fixturePkg); a.UID != nil || a.Route != "it" || pending.NewApps != "reject" {
 		t.Errorf("choice of an uninstalled package: %+v, newApps %q", a, pending.NewApps)
 	}

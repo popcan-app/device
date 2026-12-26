@@ -60,6 +60,8 @@ final class Network {
     private static final int MAX_MITM_PORTS = 16;
     private static final int MAX_PROXY = 256;
     private static final int MAX_APPS = 4096;
+    // System apps that fetch addresses other apps give them, with sockets of their own.
+    private static final Set<String> SENDERS = Set.of("com.android.providers.downloads", "com.android.systemui");
     private static final Pattern ROUTE_ID = Pattern.compile("[a-z0-9-]{1,32}");
 
     private static final class Uid {
@@ -471,6 +473,9 @@ final class Network {
             u.put(String.valueOf(uid + SDK_SANDBOX_OFFSET), ch);
         }
         JSONObject s = new JSONObject().put("routes", routes).put("uids", u);
+        JSONArray senders = new JSONArray();
+        for (Map.Entry<Integer, Uid> e : uids.entrySet()) if (sender(e.getValue()) != null) senders.put(e.getKey());
+        if (senders.length() > 0) s.put("senders", senders);
         if (all) s.put("default", def);
         if (mitm != null) s.put("mitm", mitm);
         if (dnsPort != 0) s.put("dns", new JSONObject().put("port", dnsPort).put("resolver", dnsAll));
@@ -630,6 +635,22 @@ final class Network {
         return a != null ? a : new JSONObject().put("redirect", false).put("tproxy", false).put("ipv6", false).put("dns", false);
     }
 
+    private static JSONArray held() throws JSONException {
+        JSONArray l = new JSONArray(), of = helper.optJSONArray("held");
+        for (int i = 0; of != null && i < of.length(); i++) {
+            int uid = of.getInt(i);
+            Uid u = uids.get(uid);
+            String p = u == null ? null : sender(u);
+            if (p != null) l.put(new JSONObject().put("package", p).put("uid", uid).put("user", u.user));
+        }
+        return l;
+    }
+
+    private static String sender(Uid u) {
+        for (String p : u.packages) if (SENDERS.contains(p)) return p;
+        return null;
+    }
+
     private static boolean hasRoute(String id) {
         for (int i = 0; i < routes.length(); i++) if (routes.optJSONObject(i).optString("id").equals(id)) return true;
         return false;
@@ -678,7 +699,7 @@ final class Network {
         return new JSONObject().put("available", available()).put("helper", h).put("routes", routes)
                 .put("mitm", mitm == null ? JSONObject.NULL : mitm)
                 .put("default", new JSONObject().put("route", defRoute).put("mitm", defMitm)).put("dns", dnsJson())
-                .put("newApps", pendingStricter() ? "reject" : "default")
+                .put("newApps", pendingStricter() ? "reject" : "default").put("held", held())
                 .put("apps", list).put("windows", windowList()).put("degraded", degraded).put("privateDns", dns == null ? JSONObject.NULL : dns);
     }
 

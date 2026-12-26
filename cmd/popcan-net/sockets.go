@@ -20,9 +20,13 @@ func (s sock) receives() bool { return s.listen || s.proto == udp && s.remote.Po
 // moved matches connections that would keep the path they were opened on
 // although the state now puts their app on another route or on the MITM.
 func moved(old, now State) func(sock) bool {
+	before, after := old.held(), now.held()
 	return func(s sock) bool {
 		if !isAppOrSandboxUID(s.uid) || !s.connected() || s.remote.Addr().IsLoopback() {
 			return false
+		}
+		if slices.Contains(after, s.uid) {
+			return !slices.Contains(before, s.uid)
 		}
 		was, held := old.choice(s.uid)
 		is, _ := now.choice(s.uid)

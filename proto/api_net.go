@@ -76,7 +76,16 @@ type NetState struct {
 	Apps       []NetApp     `json:"apps"`
 	Windows    []MitmWindow `json:"windows,omitempty"`
 	Degraded   []string     `json:"degraded"`
+	Held       []NetHeld    `json:"held,omitempty"`
 	PrivateDNS *string      `json:"privateDns"`
+}
+
+// NetHeld is a package that sends for other apps and gets no network while an
+// app is on a route and it has none itself.
+type NetHeld struct {
+	Package string `json:"package"`
+	UID     int    `json:"uid"`
+	User    int    `json:"user"`
 }
 
 type NetRoutesSet struct {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -303,10 +304,14 @@ func compile(s State, caps Caps) Ruleset {
 		rs.DNS = &DNSRules{V4: dnsChains(s.DNS.Port, caps, false), V6: dnsChains(s.DNS.Port, caps, true)}
 		rs.Progs = append(rs.Progs, Prog{Name: progDNS, UIDs: dnsUIDs, Except: noDNS, Rest: def.DNS, Unlisted: def.DNS, Tagged: resolver})
 	}
+	held := s.held()
+	for _, uid := range held {
+		steered.UIDs[uid] = Choice{Route: direct}
+	}
 	if len(steered.UIDs) == 0 && !rest {
 		return rs
 	}
-	routed := len(routeUIDs) > 0 || def.Route != direct
+	routed := s.routed()
 	others := Prog{Name: progOthers, Others: routed || def.Reject}
 	if s.Default != nil {
 		others.Unlisted, others.Except = true, s.sortedUIDs()
@@ -363,7 +368,7 @@ func compile(s State, caps Caps) Ruleset {
 	}
 	if (routed || def.Reject) && caps.DNS {
 		prog := others
-		prog.Name, prog.Isolated, prog.UIDs = progLeak, true, []uint32{aidMedia}
+		prog.Name, prog.Isolated, prog.UIDs = progLeak, true, append([]uint32{aidMedia}, held...)
 		if !resolver {
 			prog.UIDs = append(prog.UIDs, aidDNS)
 		}
@@ -501,7 +506,11 @@ func compile(s State, caps Caps) Ruleset {
 		c := s.UIDs[uid]
 		tcpMap.elements = append(tcpMap.elements, element{uid, tcpOf(c)})
 		udpMap.elements = append(udpMap.elements, element{uid, udpOf(c)})
-		closedMap.elements = append(closedMap.elements, element{uid, closedOf(c)})
+		refuse := closedOf(c)
+		if slices.Contains(held, uid) {
+			refuse = closedAll
+		}
+		closedMap.elements = append(closedMap.elements, element{uid, refuse})
 		if d := dnsOf(c); d != "" || rest {
 			dnsMap.elements = append(dnsMap.elements, element{uid, d})
 		}

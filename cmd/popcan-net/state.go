@@ -72,6 +72,7 @@ type State struct {
 	DNS     *DNS              `json:"dns,omitempty"`
 	Default *Default          `json:"default,omitempty"`
 	UIDs    map[uint32]Choice `json:"uids"`
+	Senders []uint32          `json:"senders,omitempty"`
 }
 
 var errState = errors.New("invalid state")
@@ -90,6 +91,7 @@ func decodeState(b []byte) (State, error) {
 		DNS     *DNS              `json:"dns"`
 		Default *Default          `json:"default"`
 		UIDs    map[string]Choice `json:"uids"`
+		Senders []uint32          `json:"senders"`
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
@@ -99,7 +101,10 @@ func decodeState(b []byte) (State, error) {
 	if len(raw.UIDs) > maxUIDs {
 		return State{}, badState("more than %d uids", maxUIDs)
 	}
-	s := State{Routes: raw.Routes, Mitm: raw.Mitm, DNS: raw.DNS, Default: raw.Default, UIDs: make(map[uint32]Choice, len(raw.UIDs))}
+	if len(raw.Senders) > maxUIDs {
+		return State{}, badState("more than %d senders", maxUIDs)
+	}
+	s := State{Routes: raw.Routes, Mitm: raw.Mitm, DNS: raw.DNS, Default: raw.Default, Senders: raw.Senders, UIDs: make(map[uint32]Choice, len(raw.UIDs))}
 	for k, c := range raw.UIDs {
 		u, err := strconv.ParseUint(k, 10, 32)
 		if err != nil || strconv.FormatUint(u, 10) != k {
@@ -223,7 +228,41 @@ func (s *State) normalize() error {
 		}
 		s.UIDs[u] = c
 	}
+	for _, u := range s.Senders {
+		if !isAppOrSandboxUID(u) {
+			return badState("sender %d is not an app uid", u)
+		}
+	}
+	slices.Sort(s.Senders)
+	s.Senders = slices.Compact(s.Senders)
 	return nil
+}
+
+func (s State) routed() bool {
+	if s.Default != nil && s.Default.Route != direct {
+		return true
+	}
+	for _, c := range s.UIDs {
+		if c.Route != direct {
+			return true
+		}
+	}
+	return false
+}
+
+// held are the senders without a route of their own while some app has one:
+// nobody can tell which app they send for.
+func (s State) held() []uint32 {
+	if !s.routed() && (s.Default == nil || !s.Default.Reject) {
+		return nil
+	}
+	var out []uint32
+	for _, u := range s.Senders {
+		if c, _ := s.choice(u); c.Route == direct {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 func (s State) choice(uid uint32) (c Choice, rejected bool) {

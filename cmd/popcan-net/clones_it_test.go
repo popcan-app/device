@@ -199,3 +199,152 @@ func TestKernelServicesThatSendForApps(t *testing.T) {
 		})
 	}
 }
+
+func TestKernelSendersForApps(t *testing.T) {
+	dir := t.TempDir()
+	if err := unix.Mount("bpf", dir, "bpf", 0, ""); err != nil {
+		t.Fatalf("mount bpffs: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Unmount(dir, 0) })
+	fakeTagMap(t, dir)
+	bin := copyExecutable(t)
+	farNet(t, bin)
+	d := &daemon{k: linuxKernel{}, caps: probe(), path: t.TempDir() + "/state.json", logf: t.Logf}
+	t.Cleanup(func() { _ = d.k.apply(Ruleset{}) })
+	udpPL, tcpPL, steered := tproxyOne(t, 7222), acceptOne(t, 7102), udpOne(t, 7053)
+	acceptOne(t, 7300)
+	const sender, other, far = 10023, 10026, farAddr + ":7000"
+	for _, tt := range []struct {
+		name, state string
+		tcp, udp    bool
+		lookup      bool
+		onRoute     bool
+	}{
+		{"nothing steered", `"uids":{}`, true, true, true, false},
+		{"only dns", `"dns":{"port":7053},"default":{"dns":true},"uids":{"10023":{"dns":true},"10026":{}}`, true, true, false, false},
+		{"an app on a route", `"uids":{"10123":{"route":"pl"}}`, false, false, false, false},
+		{"an app of a clone on a route", `"uids":{"1010123":{"route":"pl"}}`, false, false, false, false},
+		{"with a dns listener and mitm", `"mitm":{"tcp":7300,"ports":[7000]},"dns":{"port":7053},"default":{"dns":true},"uids":{"10023":{"mitm":true,"dns":true},"10026":{},"10123":{"route":"pl"}}`, false, false, false, false},
+		{"reject", `"default":{"reject":true},"uids":{"10023":{},"10026":{}}`, false, false, false, false},
+		{"on a route itself", `"uids":{"10023":{"route":"pl"},"10123":{"route":"pl"}}`, true, true, false, true},
+		{"on the default route", `"default":{"route":"pl"},"uids":{"10026":{}}`, true, true, false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := d.handle([]byte(`{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102,"udp":7222}],"senders":[10023],` + tt.state + `}}`))
+			if !strings.Contains(string(r), `"applied":true`) {
+				t.Fatalf("apply: %s", r)
+			}
+			held := !tt.tcp
+			if strings.Contains(string(r), `"held":[10023]`) != held {
+				t.Errorf("status: %s", r)
+			}
+			if out := runAs(t, bin, sender, "tcp", far); (out == "ok") != tt.tcp {
+				t.Errorf("tcp of the sender: %s", out)
+			}
+			if tt.onRoute {
+				expect(t, tcpPL, far)
+				runAs(t, bin, sender, "udp", far)
+				expect(t, udpPL, far)
+			} else if out := runAs(t, bin, sender, "udp", far); (out == "ok") != tt.udp {
+				t.Errorf("udp of the sender: %s", out)
+			}
+			if got := farLookup(t, sender); got != tt.lookup {
+				t.Errorf("a lookup of the sender: answered %t", got)
+			}
+			if tt.onRoute {
+				expect(t, udpPL, farAddr+":53")
+			}
+			if tt.name == "only dns" {
+				expect(t, steered, "")
+			}
+			if held {
+				expectNone(t, steered, "a sender that is held")
+			}
+			for _, mode := range []string{"tcp", "udp"} {
+				if out := runAs(t, bin, other, mode, far); out != "ok" {
+					t.Errorf("%s of a direct app: %s", mode, out)
+				}
+			}
+			if !farLookup(t, other) {
+				t.Error("no answer to a lookup of a direct app")
+			}
+		})
+	}
+}
+
+func TestKernelSendersWhileRulesChange(t *testing.T) {
+	dir := t.TempDir()
+	if err := unix.Mount("bpf", dir, "bpf", 0, ""); err != nil {
+		t.Fatalf("mount bpffs: %v", err)
+	}
+	t.Cleanup(func() { _ = unix.Unmount(dir, 0) })
+	tags := fakeTagMap(t, dir)
+	bin := copyExecutable(t)
+	farNet(t, bin)
+	const sender, cloneSender, far, far6 = 10023, 1010023, farAddr + ":7000", "[" + farAddr6 + "]:7000"
+	path := t.TempDir() + "/state.json"
+	d := &daemon{k: linuxKernel{}, caps: probe(), path: path, logf: t.Logf}
+	t.Cleanup(func() { _ = d.k.apply(Ruleset{}) })
+	apply := func(state string) {
+		t.Helper()
+		r := d.handle([]byte(`{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102,"udp":7222}],"senders":[10023,1010023],` + state + `}}`))
+		if !strings.Contains(string(r), `"applied":true`) {
+			t.Fatalf("apply: %s", r)
+		}
+	}
+	reach := func(want bool) {
+		t.Helper()
+		for _, uid := range []uint32{sender, cloneSender} {
+			for _, c := range [][2]string{{"tcp", far}, {"tcp", far6}, {"udp", far}, {"udp", far6}, {"ping", farAddr}, {"ping", farAddr6}} {
+				if out := runAs(t, bin, uid, c[0], c[1]); (out == "ok") != want {
+					t.Errorf("uid %d %s %s: %s, want an answer %t", uid, c[0], c[1], out, want)
+				}
+			}
+		}
+	}
+	taggedAsDirect := func(owner int) bool {
+		t.Helper()
+		fd := resolverSocket(t, owner, unix.AF_INET, unix.SOCK_DGRAM, 0)
+		defer unix.Close(fd)
+		tagAs(t, tags, fd, 10026)
+		_, to := sockAddr(farAddr, 53)
+		return ask(fd, to) == "network"
+	}
+	for _, state := range []string{`"uids":{"10123":{"route":"pl"}}`, `"uids":{"1010123":{"route":"pl"}}`, `"default":{"reject":true},"uids":{"10023":{},"1010023":{},"10026":{}}`} {
+		apply(`"uids":{}`)
+		reach(true)
+		held := []*running{startAs(t, bin, sender, "hold", far, 0), startAs(t, bin, cloneSender, "hold", far6, 0)}
+		app := startAs(t, bin, 10026, "hold", far, 0)
+		for _, c := range append(held, app) {
+			c.line(t, "connected")
+		}
+		apply(state)
+		for _, c := range held {
+			if got := c.rest(t); got != "cut" {
+				t.Errorf("%s: a running download is %s", state, got)
+			}
+		}
+		if got := app.rest(t); got != "alive" {
+			t.Errorf("%s: the connection of a direct app is %s", state, got)
+		}
+		reach(false)
+		if taggedAsDirect(sender) {
+			t.Errorf("%s: a sender's socket tagged with a direct app got an answer", state)
+		}
+		if farLookup(t, sender) || farLookup(t, cloneSender) {
+			t.Errorf("%s: a lookup made for a sender got an answer", state)
+		}
+		if !farLookup(t, 10026) {
+			t.Errorf("%s: a lookup made for a direct app got no answer", state)
+		}
+
+		if err := d.k.apply(Ruleset{}); err != nil {
+			t.Fatal(err)
+		}
+		d = &daemon{k: linuxKernel{}, caps: probe(), path: path, logf: t.Logf}
+		d.load()
+		reach(false)
+	}
+	apply(`"uids":{}`)
+	reach(true)
+}

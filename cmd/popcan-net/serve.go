@@ -61,6 +61,7 @@ type status struct {
 	Routes    []string `json:"routes"`
 	UIDs      int      `json:"uids"`
 	Resolver  bool     `json:"resolver"`
+	Held      []uint32 `json:"held,omitempty"`
 }
 
 func (d *daemon) load() {
@@ -113,7 +114,7 @@ func (d *daemon) save(s State) error {
 }
 
 func (d *daemon) status() status {
-	st := status{Available: d.caps, Applied: d.err == nil, Routes: []string{}, UIDs: len(d.state.UIDs), Resolver: d.state.DNS != nil && d.state.DNS.Resolver}
+	st := status{Available: d.caps, Applied: d.err == nil, Routes: []string{}, UIDs: len(d.state.UIDs), Resolver: d.state.DNS != nil && d.state.DNS.Resolver, Held: d.state.held()}
 	if d.err != nil {
 		st.Error = d.err.Error()
 	}

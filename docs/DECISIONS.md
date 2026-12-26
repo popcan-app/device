@@ -1233,3 +1233,38 @@ The rules know an app by the uid that opened a socket. Two services open sockets
 - **The media server** plays `rtsp://` with its own uid for every app. The guard treats it like an app. It gets no network and no lookups while an app is on a route or the default is `reject`, as isolated processes. An `rtsp://` address then plays in no app that uses Android's own player, a direct one included. Rejected: finding the app by the traffic tag the player sets, because nothing makes sure that every one of its sockets has one. Players that bring their own RTSP, and `http(s)://` in Android's player, which the app itself fetches, are not affected.
 
 **Verified** on Debian 13 with the kernel tests. **Not verified**: a phone with these rules.
+
+## 152. System apps that fetch for other apps wait while an app is on a route (2026-12-26, amends 64, 151)
+
+`DownloadManager` hands a download to the downloads provider, which has a uid of its own (shared uid `android.media`) and so a route of its own, not that of the app that asked.
+
+- **What Android tells.** The provider sets the asking app as the uid of its thread's traffic (`TrafficStats.setThreadStatsUid`), so netd's tag map names that app for each of its sockets, before the first packet. The owner of the socket stays the provider, for the kernel and for a listener that asks who owns a connection.
+- **Why a download does not follow its app.** A rule could read the tag, but two things stay unknown. The provider looks up the name of the server itself, and netd is told the provider's uid and no other. And a route's listener decides by the socket's owner: a server that puts blocked apps and apps on several VPNs on one route would decide for the provider. Changing the owner needs root at every socket, which means a changed provider, a service that takes its sockets and lookups made for the app.
+- **So the strictest rule holds.** While any app is on a route or the default is `reject`, the provider gets no network and no lookups, and `net.state` lists it in `held`. The cost: downloads of direct apps wait too. The provider's own route ends that, and then every download takes it. When the listener treats apps on one route differently, it has to give the provider the strictest of their rules; the device cannot tell them apart.
+- **SystemUI too.** It plays the sound of a notification, whose address the app chooses, and needs no network for anything else.
+- **Left for later:** a provider that asks before a download starts, so that those of direct apps go on. Android's own check (`DownloadThread.checkConnectivity`) runs before each lookup, and the tag would be the rule behind it.
+
+Others that send, or could, in the image's Android 16:
+
+| Who | What applies |
+|---|---|
+| Media server, `rtsp://` | DECISIONS 151 |
+| Android's player with `http(s)://` | the app fetches in its own process |
+| IPsec's UDP socket | the app owns it, DECISIONS 151 |
+| WebView | requests come from the app's own process and uid; its page processes are isolated and have no network of their own |
+| SDK sandbox | follows its app's choice |
+| Jobs, account sync | Android only starts the app's own code, under its own uid |
+| Media providers | no permission for the network |
+| Print | the spooler and the print services are not in the image |
+| Backup | the image's transport is local, without permission for the network |
+| MMS service | no permission for the network, and telephony is not in the image |
+| Connectivity check, sign-in page of a network | fixed addresses of Android, no app chooses them; the page is an app with its own choice |
+| App Links (`com.android.statementservice`) | its own choice, not held: it asks the hosts an app lists in its manifest for one fixed path, and without it links stop opening in their apps. Give it a route when that must not go direct |
+| microG | its own choice: it registers apps for push messages and talks to Google for them |
+| AdServices, OnDevicePersonalization | in no user of the image |
+
+**The division in the media server.** `ARTPConnection` divides what it received by whole seconds in three places, and a stream that ends or reports within its first second makes that zero. On x86_64 the process ends with SIGFPE; arm64 yields 0. The build changes 13 bytes at each place, so that the divisor is at least 1 (`build/mediaplayer/patch.py`), and fails when a new base has another library. Building the library from source was rejected: it needs most of Android's tree.
+
+**`rtsp://` stays off while an app is on a route.** With nothing on a route and no `reject` it plays, with the guard for private networks. For direct apps beside a routed one the tag could name the app of a stream, but the media server looks up names under its own uid, as the provider does, so only addresses without a name could be let through.
+
+**Verified** on Debian 13 (amd64) with the kernel tests; the changed instructions run in a test, and in the library of the pinned base nothing else differs. The tags, the order of the check and the permissions were read in the base's own packages. **Not verified**: a phone with these rules, a download that waits and goes on, SystemUI fetching a sound.
