@@ -119,6 +119,7 @@ final class Input {
             g.run();
         });
         Lane lane = lanes.computeIfAbsent(display, d -> new Lane());
+        if (!Displays.exists(App.instance, display)) forget(display);
         long patience = FirstTouch.patience(lane.busy(), delay);
         try {
             Future<Void> f = lane.submit(first, () -> {
