@@ -2,6 +2,7 @@ package app.popcan.device;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -74,6 +75,11 @@ final class BrowserWindows {
             if (!started) since.replaceAll((id, t) -> at);
             for (Map.Entry<Integer, Long> e : since.entrySet()) if (at - e.getValue() >= STAYS_MS) return e.getKey();
             return null;
+        }
+
+        /** On a slow machine the process may take longer than anybody waits. */
+        Integer newest() {
+            return since.isEmpty() ? null : Collections.max(since.keySet());
         }
 
         boolean refused() {

@@ -145,7 +145,7 @@ final class Browser {
                 if (task == null) {
                     task = BrowserWindows.newest(all(c), display, false);
                     if (task == null) throw new Server.Failure("too_many_windows", "Chromium takes no more windows and none of them may be closed");
-                    if (closable(c).contains(task)) {
+                    if (mayClose(c, task)) {
                         windows.put(display, task);
                         watch(c);
                     }
@@ -154,7 +154,7 @@ final class Browser {
         }
         if (!created) {
             if (owners) disown(c, task);
-            if (closable(c).contains(task)) i.setIdentifier(OURS);
+            if (mayClose(c, task)) i.setIdentifier(OURS);
             ActivityOptions o = ActivityOptions.makeBasic();
             ActivityOptions.class.getMethod("setLaunchTaskId", int.class).invoke(o, task);
             c.startActivity(i, o.toBundle());
@@ -183,9 +183,11 @@ final class Browser {
             BrowserWindows.Arrival arrival = new BrowserWindows.Arrival(chromiumTasks(c, display));
             c.startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle());
             long until = SystemClock.uptimeMillis() + OPEN_MS;
-            while (!arrival.refused() && SystemClock.uptimeMillis() < until) {
+            for (boolean late = false; !late && !arrival.refused(); ) {
                 SystemClock.sleep(100);
+                late = SystemClock.uptimeMillis() >= until;
                 Integer task = arrival.stays(chromiumTasks(c, display), started(c), SystemClock.uptimeMillis());
+                if (task == null && late) task = arrival.newest();
                 if (task == null) continue;
                 if (ours) own(c, task);
                 windows.put(display, task);
@@ -245,6 +247,11 @@ final class Browser {
     // Task ids start again with Android, so the window has to carry the mark too.
     private static boolean ours(Set<Integer> ours, TaskInfo t) {
         return ours.contains(t.taskId) && OURS.equals(t.baseIntent.getIdentifier());
+    }
+
+    private static boolean mayClose(Context c, int task) {
+        for (BrowserWindows.Window w : all(c)) if (w.id == task) return w.closable;
+        return false;
     }
 
     private static synchronized Set<Integer> closable(Context c) {

@@ -72,6 +72,7 @@ public final class BrowserWindowsTest {
         check("just seen", a.stays(ids(1, 2), true, 100), null);
         check("ended at once", a.stays(ids(1), true, 200), null);
         check("refused", a.refused(), true);
+        check("nothing is there", a.newest(), null);
         check("does not come back", a.stays(ids(1), true, 5000), null);
 
         BrowserWindows.Arrival b = new BrowserWindows.Arrival(ids());
@@ -82,6 +83,7 @@ public final class BrowserWindowsTest {
         BrowserWindows.Arrival c = new BrowserWindows.Arrival(ids());
         check("the process is not there", c.stays(ids(4), false, 0), null);
         check("still not", c.stays(ids(4), false, 3000), null);
+        check("but it is there", c.newest(), 4);
         check("has just started", c.stays(ids(4), true, 3100), null);
         check("stays after the start", c.stays(ids(4), true, 3000 + BrowserWindows.STAYS_MS), 4);
     }
