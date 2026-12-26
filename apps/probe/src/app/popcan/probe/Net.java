@@ -31,6 +31,7 @@ final class Net {
     private static final String TAG = "PopcanProbe";
     private static final int TIMEOUT = 3000;
     private static final int DOWNLOAD_TIMEOUT = 20000;
+    private static final int PATIENT_TIMEOUT = 180000;
 
     private Net() {}
 
@@ -39,17 +40,18 @@ final class Net {
             for (String t : targets.split(",")) {
                 t = t.trim();
                 if (t.isEmpty()) continue;
-                Log.i(TAG, "PROBE net " + id + " " + t + " " + (t.startsWith("download:") ? download(c, t.substring(9)) : check(t)));
+                Log.i(TAG, "PROBE net " + id + " " + t + " " + (t.startsWith("download:") ? download(c, t.substring(9), DOWNLOAD_TIMEOUT)
+                        : t.startsWith("patient:") ? download(c, t.substring(8), PATIENT_TIMEOUT) : check(t)));
             }
             Log.i(TAG, "PROBE net " + id + " done");
         }).start();
     }
 
-    private static String download(Context c, String url) {
+    private static String download(Context c, String url, int timeout) {
         DownloadManager m = c.getSystemService(DownloadManager.class);
         long id = m.enqueue(new DownloadManager.Request(Uri.parse(url)));
         try {
-            long end = SystemClock.elapsedRealtime() + DOWNLOAD_TIMEOUT;
+            long end = SystemClock.elapsedRealtime() + timeout;
             while (SystemClock.elapsedRealtime() < end) {
                 try (Cursor q = m.query(new DownloadManager.Query().setFilterById(id))) {
                     if (!q.moveToFirst()) return "error:gone";

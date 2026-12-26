@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,6 +133,63 @@ func TestDownloads(t *testing.T) {
 		t.Fatalf("profiles.remove: %v", err)
 	}
 	eventually(t, 90*time.Second, "the choices of a removed profile go with it", func() bool {
+		st, err := dev.NetState(ctx)
+		return err == nil && st.NewApps == "default" && !slices.ContainsFunc(st.Apps, func(a proto.NetApp) bool { return a.User == user })
+	})
+}
+
+func TestRefusedDownloadWaits(t *testing.T) {
+	phase(t, "")
+	resetNet(t)
+	farRoute(t)
+	up := sniff(t)
+	l, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(routeTCP))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	var refused atomic.Int32
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.(*net.TCPConn).SetLinger(0)
+			_ = c.Close()
+			refused.Add(1)
+		}
+	}()
+	setRoutes(t, proto.Route{ID: "a", TCP: routeTCP, UDP: routeUDP})
+	choose(t, proto.NetAppChoice{Package: probePkg, Route: proto.Some("a")})
+	startNet(t, "patient:http://"+farPeer+":"+strconv.Itoa(farPort)+"/file")
+	eventually(t, 20*time.Second, "a refused download", func() bool { return refused.Load() > 0 })
+	for try := range 6 {
+		time.Sleep(2 * time.Second)
+		before := refused.Load()
+		if _, err := dev.NetDownloadsRetry(ctxFor(t, time.Minute), proto.NetDownloadsRetry{UIDs: []int{probeUID}}); err != nil {
+			t.Fatalf("net.downloads.retry: %v", err)
+		}
+		eventually(t, 10*time.Second, "try "+strconv.Itoa(try+2)+" of a refused download", func() bool { return refused.Load() > before })
+	}
+	was := up.toFar(unix.IPPROTO_TCP)
+	time.Sleep(2 * time.Second)
+	choose(t, proto.NetAppChoice{Package: probePkg, Route: proto.Some("direct")})
+	eventually(t, 12*time.Second, "the refused download starts once its app is direct", func() bool { return up.toFar(unix.IPPROTO_TCP) > was })
+}
+
+func TestProfileRemovedOutsidePopcan(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 4*time.Minute)
+	resetNet(t)
+	setRoutes(t, proto.Route{ID: "a", TCP: routeTCP, UDP: routeUDP})
+	user := cloneProfile(t, "it-removed", false)
+	if _, err := dev.ProfilesInstall(ctx, proto.ProfileInstall{Package: probePkg, User: user}); err != nil {
+		t.Fatalf("profiles.install: %v", err)
+	}
+	choose(t, proto.NetAppChoice{Package: probePkg, User: user, Route: proto.Some("a")})
+	byHand(t, "remove-user", user)
+	eventually(t, 90*time.Second, "the choices of a profile removed by Android go with it", func() bool {
 		st, err := dev.NetState(ctx)
 		return err == nil && st.NewApps == "default" && !slices.ContainsFunc(st.Apps, func(a proto.NetApp) bool { return a.User == user })
 	})

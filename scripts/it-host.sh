@@ -4,6 +4,7 @@
 # scripts/boot.sh does on an internal management network plus an uplink, starts a peer on the
 # management network (and, as a far host behind the uplink, on the uplink), runs the suite from a sidecar sharing the device's network namespace,
 # counting what every app uid sends from the first second of a boot (phase count),
+# does in the phone what a test asks for through the fifo /hand/ask and only the phone's root can (remove a user, kill an app, bring a task to the front),
 # checks that the node's sysrq and kernel settings are out of Android's reach, that Android's freezer is off and that a phone whose guard fails ends,
 # stops the device cleanly (exit code 0 within the 30 s Popcan gives it, after which Docker kills it with 137) and starts it for the restart and again
 # phases, and removes every container, network and volume
@@ -43,6 +44,7 @@ prepare() {
 }
 
 recorder=
+hand=
 record() {
   while docker inspect "$name-device" >/dev/null 2>&1; do
     docker exec "$name-device" /system/bin/logcat -b all -v threadtime -v uid -v UTC 2>/dev/null || true
@@ -51,7 +53,26 @@ record() {
   recorder=$!
 }
 
+serve_hand() {
+  rm -rf "$work/hand" && mkdir -p "$work/hand"
+  mkfifo "$work/hand/ask"
+  chmod 755 "$work/hand"
+  chmod 666 "$work/hand/ask"
+  while read -r what arg; do
+    # shellcheck disable=SC2016
+    case $what:$arg in
+      remove-user:[1-9]*) set -- pm remove-user "$arg" ;;
+      kill:org.chromium.chrome) set -- sh -c 'kill -9 $(pidof org.chromium.chrome)' ;;
+      show:[1-9]*) set -- am start --task "$arg" -f 0x10000000 -n org.chromium.chrome/org.chromium.chrome.browser.ChromeTabbedActivity ;;
+      *) echo "it: no hand for $what $arg"; continue ;;
+    esac
+    echo "it: hand: $what $arg: $(docker exec "$name-device" "/system/bin/$1" "${@:2}" </dev/null 2>&1 || true)"
+  done <> "$work/hand/ask" &
+  hand=$!
+}
+
 cleanup() {
+  [ -z "$hand" ] || kill "$hand" 2>/dev/null || true
   [ -z "$recorder" ] || kill "$recorder" 2>/dev/null || true
   [ -z "${IT_KEEP:-}" ] || return 0
   docker rm -f "$name-sidecar" "$name-device" "$name-peer" "$name-unguarded" >/dev/null 2>&1 || true
@@ -65,7 +86,7 @@ suite() {
   docker run --rm --name "$name-sidecar" --network "container:$name-device" \
     --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
     -e IT_ASSETS=/assets -e IT_PEER="$peer" -e IT_FAR="$far" -e IT_PHASE="$1" -e IT_BOOT_TIMEOUT="${IT_BOOT_TIMEOUT:-}" \
-    -v "$work/assets:/assets:ro" "$name-sidecar" -test.v -test.timeout 40m "${@:2}"
+    -v "$work/assets:/assets:ro" -v "$work/hand:/hand" "$name-sidecar" -test.v -test.timeout 40m "${@:2}"
 }
 
 bounce() {
@@ -138,6 +159,7 @@ run() {
   IMAGE=$image NAME=$name-device MGMT_NETWORK=$name-mgmt UPLINK_NETWORK=$name-uplink ADB_KEY= ADB_PORT= \
     bash scripts/boot.sh >/dev/null
   record
+  serve_hand
   suite count >/dev/null
   run_args=()
   whole=1

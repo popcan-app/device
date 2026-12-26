@@ -105,6 +105,19 @@ func phase(t *testing.T, want string) {
 	}
 }
 
+// byHand asks scripts/it-host.sh for what only root in the phone can do.
+func byHand(t *testing.T, what string, arg any) {
+	t.Helper()
+	f, err := os.OpenFile("/hand/ask", os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := fmt.Fprintf(f, "%s %v\n", what, arg); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func ctxFor(t *testing.T, d time.Duration) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), d)

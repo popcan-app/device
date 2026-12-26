@@ -175,7 +175,7 @@ func TestNetRoute(t *testing.T) {
 	if err != nil {
 		t.Fatalf("net.routes.set: %v", err)
 	}
-	if !st.Available.Redirect || !st.Available.TProxy || len(st.Degraded) > 0 {
+	if !st.Available.Redirect || !st.Available.TProxy || !st.Available.Led || !st.Available.Timeout || len(st.Degraded) > 0 {
 		t.Fatalf("kernel support %+v degraded %v", st.Available, st.Degraded)
 	}
 	st, err = dev.NetAppsSet(ctx, proto.NetAppsSet{Apps: []proto.NetAppChoice{{Package: probePkg, Route: proto.Some("it")}}})

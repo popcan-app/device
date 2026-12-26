@@ -538,6 +538,10 @@ func TestLogs(t *testing.T) {
 			t.Fatalf("logs.read by package returned uid %d", e.UID)
 		}
 	}
+	r, err = dev.LogsRead(ctx, proto.LogFilter{Tag: "popcan-net", Max: 1000})
+	if err != nil || !slices.ContainsFunc(r.Entries, func(e proto.LogEntry) bool { return e.UID == 0 && strings.HasPrefix(e.Message, "available: ") }) {
+		t.Errorf("no start line of popcan-net in the log: %+v, %v", r.Entries, err)
+	}
 }
 
 func TestScreenshotAfterIdle(t *testing.T) {
