@@ -5,6 +5,8 @@ package it
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -151,6 +153,19 @@ func TestAutofillForm(t *testing.T) {
 func TestAutofillPlainPage(t *testing.T) {
 	phase(t, "")
 	needLogins(t)
+	page := `<meta name=viewport content=width=device-width><form><p><input type=text oninput=say()><p><input type=password oninput=say()></form>` +
+		`<p id=o>got nothing</p><script>function say(){var f=document.forms[0];o.textContent='got '+f[0].value+' '+f[1].value.length}</script>`
+	l, err := net.Listen("tcp", "127.0.0.1:"+webPort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(page))
+	})}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	site := "http://127.0.0.1:" + webPort + "/"
 	for name, c := range map[string]struct {
 		field  int
 		secret proto.AutofillResponse
@@ -165,14 +180,12 @@ func TestAutofillPlainPage(t *testing.T) {
 			ctx := ctxFor(t, 2*time.Minute)
 			sub := dev.Subscribe(64, "autofill.*")
 			defer sub.Close()
-			page := `<meta name=viewport content=width=device-width><form><p><input type=text oninput=say()><p><input type=password oninput=say()></form>` +
-				`<p id=o>got nothing</p><script>function say(){var f=document.forms[0];o.textContent='got '+f[0].value+' '+f[1].value.length}</script>`
-			launchIn(t, 0, url.Values{"web": {"data:text/html," + url.PathEscape(page)}})
+			launchIn(t, 0, url.Values{"web": {site}})
 			if _, err := dev.UiWait(ctx, proto.UIWait{Selector: proto.Selector{Text: "got nothing"}, TimeoutMs: 20000}); err != nil {
 				t.Fatalf("the page: %v", err)
 			}
 			editable := true
-			if _, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{Editable: &editable, Index: &c.field}, Action: "click"}); err != nil {
+			if _, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{Class: "android.widget.EditText", Editable: &editable, Index: &c.field}, Action: "click"}); err != nil {
 				t.Fatalf("touching the field: %v", err)
 			}
 			q, ok := nextEvent[proto.AutofillQuery](t, sub, proto.EventAutofillQuery, 20*time.Second)
