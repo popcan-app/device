@@ -284,7 +284,7 @@ final class Autofill {
 
     private static List<AutofillFields.Field> reported(Scan scan) {
         List<AutofillFields.Field> out = new ArrayList<>();
-        for (Seen f : scan.fields) if (f.site.equals(scan.targets.site())) out.add(new AutofillFields.Field(scan.targets.hint(f.id, f.hints), f.type, f.value));
+        for (Seen f : scan.fields) if (f.site.equals(scan.targets.site())) out.add(new AutofillFields.Field(scan.targets.hint(f.id), f.type, f.value));
         return out;
     }
 

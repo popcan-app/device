@@ -140,9 +140,8 @@ public final class AutofillFormsTest {
         AutofillTargets<Integer> t = new AutofillTargets<>();
         t.add(0, web("text", "", "", "", "off"));
         t.add(1, web("password", "", "", ""));
-        same(t.hint(0, new String[] {"off"}), "username", "the server hears what a field was taken for");
-        same(t.hint(1, null), "password", "also without any hint");
-        same(t.hint(1, new String[] {"current-password"}), "current-password", "a hint stays as it is");
+        same(t.hint(0), "username", "the server hears what a field was taken for");
+        same(t.hint(1), "password", "also without any hint");
 
         same(AutofillTargets.values(first, second, no, "ada", "pw", ""), Map.of(0, "ada", 1, "pw"), "both fields get their value");
         same(AutofillTargets.values(first, second, no, "ada", "", "123456"), Map.of(0, "ada"), "a code goes to no other field");

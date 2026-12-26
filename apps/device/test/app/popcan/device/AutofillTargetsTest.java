@@ -98,6 +98,15 @@ public final class AutofillTargetsTest {
         add(section, "zip", new String[] {"section-login", "postal-code"}, TEXT, true);
         same(section.all(), List.of(), "one hint for something else is enough");
 
+        AutofillTargets<String> hinted = new AutofillTargets<>();
+        add(hinted, "user", new String[] {"section-login", "username"}, TEXT, true);
+        add(hinted, "code", new String[] {null, "username", "emailOTPCode"}, TEXT, false);
+        same(hinted.hint("user"), "username", "the server hears what a field was taken for");
+        same(hinted.hint("code"), "one-time-code", "also of a code");
+        same(hinted.hint("pass"), "", "a field that is not shown asks for nothing");
+        add(hinted, "new", new String[] {"new-password"}, PASSWORD, false);
+        same(hinted.hint("new"), "", "nor does one for a new password");
+
         AutofillTargets<String> reversed = new AutofillTargets<>();
         add(reversed, "pass", NONE, PASSWORD, false);
         add(reversed, "user", NONE, TEXT, true);
@@ -122,9 +131,6 @@ public final class AutofillTargetsTest {
         same(AutofillTargets.part("850453", 0, 1), "850453", "one field gets the whole code");
         same(AutofillTargets.part("850453", 1, 2), "850453", "fields that are no boxes for the digits get the whole code");
 
-        same(AutofillTargets.hint(new String[] {null, "username", "emailOTPCode"}), "emailOTPCode", "the server hears of a code hint in any place");
-        same(AutofillTargets.hint(new String[] {null, "username"}), "username", "the first hint is the one sent");
-        same(AutofillTargets.hint(NONE), "", "no hint is an empty one");
         if (failures > 0) System.exit(1);
     }
 

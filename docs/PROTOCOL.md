@@ -754,9 +754,9 @@ not be offered in another.
 1. A field focuses. The device sends `autofill.query` with the app's
    `package` and `signers` (the SHA-256 of its signing certificates,
    base64url) or, for a page in the pinned Chromium, its `webDomain`, and the
-   `fields` it found (`hint` is the field's first autofill hint, or the one
-   that names a one-time code; for a field without one what the device took it
-   for, `username`, `password` or `one-time-code`; `type` the field's input type, `value` any text already there). `package`, `webDomain` and
+   `fields` it found (`hint` is what the device will put there, `username`,
+   `password` or `one-time-code`, and absent for a field it leaves alone, such
+   as one that isn't shown; `type` the field's input type, `value` any text already there). `package`, `webDomain` and
    the field text are untrusted display text; `webDomain` is kept only for
    the trusted Chromium and dropped for every other caller. When
    the screen names more than one site it is the touched field's, and the

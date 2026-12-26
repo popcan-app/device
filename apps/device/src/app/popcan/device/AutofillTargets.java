@@ -356,22 +356,10 @@ final class AutofillTargets<T> {
         return false;
     }
 
-    static String hint(String[] hints) {
-        String first = "";
-        if (hints == null) return first;
-        for (String h : hints) {
-            if (h == null) continue;
-            if (hinted(new String[] {h}, CODE)) return h;
-            if (first.isEmpty()) first = h;
-        }
-        return first;
-    }
-
-    String hint(T id, String[] hints) {
-        if (hasPurpose(hints)) return hint(hints);
+    String hint(T id) {
         if (usernames().contains(id)) return USERNAME;
         if (passwords().contains(id)) return PASSWORD;
-        return codes().contains(id) ? ONE_TIME : hint(hints);
+        return codes().contains(id) ? ONE_TIME : "";
     }
 
     List<T> usernames() {
