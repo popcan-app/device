@@ -148,7 +148,7 @@ final class Displays {
         if (user != 0) Profiles.require(c, user);
         if (p.has("uri")) return Intents.view(c, id, user, p);
         String pkg = Limits.id(p, "package");
-        if (pkg.equals(Browser.CHROMIUM) && !p.has("activity") && user == 0) {
+        if (pkg.equals(Browser.CHROMIUM) && user == 0 && (!p.has("activity") || p.optBoolean("newTask") && Agents.asking())) {
             String url = p.has("url") ? Limits.text(p, "url") : "about:blank";
             JSONObject r = Browser.open(c, id, new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)), null, p.optBoolean("newTask"));
             return r.put("component", Browser.WINDOW.flattenToShortString());

@@ -1214,7 +1214,8 @@ one more at once. A new window therefore counts only once it has stayed for
 0.7 s, and before it opens the windows used longest ago make room. An agent's
 window opens only while two places (one of 5) stay free, and when the owner
 takes one of these in Chromium itself, agents' windows give way about a second
-later. Only
+later. `display.launch` with `activity` and `newTask` is for an agent a window
+like any other, so that it counts. Only
 these are ever closed for that: opened with `newWindow`, opened for an agent
 (`as:"agent"`) or by a link on a Popcan display, not in front and not the
 one the display's next link goes to. Everything else is the owner's: windows
