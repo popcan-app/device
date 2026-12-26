@@ -320,7 +320,7 @@ final class Browser {
         if (watching) return;
         watching = true;
         Thread t = new Thread(() -> {
-            int seen = 0;
+            Set<Integer> seen = Set.of();
             for (;;) {
                 SystemClock.sleep(WATCH_MS);
                 synchronized (Browser.class) {
@@ -334,8 +334,8 @@ final class Browser {
                     if (live.contains(e.getValue()) || !windows.remove(e.getKey(), e.getValue())) continue;
                     closed(e.getKey(), e.getValue(), "gone");
                 }
-                if (live.size() > seen) keepSpare(c);
-                seen = live.size();
+                if (!live.equals(seen)) keepSpare(c);
+                seen = live;
             }
         }, "popcan-browser-watch");
         t.setDaemon(true);
