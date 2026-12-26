@@ -24,9 +24,10 @@ for f in $(grep -rlE 'package="(com.android.launcher3|com.android.inputmethod.la
   if [ "$(grep -c '<privapp-permissions ' "$f")" = 1 ]; then rm "$f"; fi
 done
 test -d system/priv-app/ContactsProvider/oat || { echo "prune: ContactsProvider has no oat upstream" >&2; exit 1; }
+test -d system/priv-app/DownloadProvider/oat || { echo "prune: DownloadProvider has no oat upstream" >&2; exit 1; }
 test -d system/priv-app/CalendarProvider/oat || { echo "prune: CalendarProvider has no oat upstream" >&2; exit 1; }
 rm -rf system/product/app/webview/oat system/product/app/webview/lib \
-  system/priv-app/ContactsProvider/oat system/priv-app/CalendarProvider/oat \
+  system/priv-app/ContactsProvider/oat system/priv-app/CalendarProvider/oat system/priv-app/DownloadProvider/oat \
   system/framework/oat/*/services.* system/framework/*/boot* system/framework/boot*.vdex
 find system -path '*/oat/*/*.odex' -delete
 # Popcan draws with ANGLE on SwiftShader (vulkan.pastel), so the drivers of real GPUs go.

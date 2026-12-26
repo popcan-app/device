@@ -1,7 +1,12 @@
 package app.popcan.probe;
 
+import android.app.DownloadManager;
+import android.content.Context;
+import android.database.Cursor;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -25,18 +30,45 @@ import java.nio.charset.StandardCharsets;
 final class Net {
     private static final String TAG = "PopcanProbe";
     private static final int TIMEOUT = 3000;
+    private static final int DOWNLOAD_TIMEOUT = 20000;
 
     private Net() {}
 
-    static void run(String id, String targets) {
+    static void run(Context c, String id, String targets) {
         new Thread(() -> {
             for (String t : targets.split(",")) {
                 t = t.trim();
                 if (t.isEmpty()) continue;
-                Log.i(TAG, "PROBE net " + id + " " + t + " " + check(t));
+                Log.i(TAG, "PROBE net " + id + " " + t + " " + (t.startsWith("download:") ? download(c, t.substring(9)) : check(t)));
             }
             Log.i(TAG, "PROBE net " + id + " done");
         }).start();
+    }
+
+    private static String download(Context c, String url) {
+        DownloadManager m = c.getSystemService(DownloadManager.class);
+        long id = m.enqueue(new DownloadManager.Request(Uri.parse(url)));
+        try {
+            long end = SystemClock.elapsedRealtime() + DOWNLOAD_TIMEOUT;
+            while (SystemClock.elapsedRealtime() < end) {
+                try (Cursor q = m.query(new DownloadManager.Query().setFilterById(id))) {
+                    if (!q.moveToFirst()) return "error:gone";
+                    int status = q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                    if (status == DownloadManager.STATUS_FAILED) return "failed:" + q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                        try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(m.openDownloadedFile(id))) {
+                            return "ok:" + read(in);
+                        }
+                    }
+                }
+                SystemClock.sleep(200);
+            }
+            return "waiting";
+        } catch (Exception e) {
+            return "error:" + e.getClass().getSimpleName();
+        } finally {
+            m.remove(id);
+        }
     }
 
     static String check(String target) {

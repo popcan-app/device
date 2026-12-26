@@ -250,19 +250,13 @@ func (s State) routed() bool {
 	return false
 }
 
-// held are the senders without a route of their own while some app has one:
+// held are the senders while some app has a route, whatever their own choice:
 // nobody can tell which app they send for.
 func (s State) held() []uint32 {
 	if !s.routed() && (s.Default == nil || !s.Default.Reject) {
 		return nil
 	}
-	var out []uint32
-	for _, u := range s.Senders {
-		if c, _ := s.choice(u); c.Route == direct {
-			out = append(out, u)
-		}
-	}
-	return out
+	return slices.Clone(s.Senders)
 }
 
 func (s State) choice(uid uint32) (c Choice, rejected bool) {

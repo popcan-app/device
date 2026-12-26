@@ -283,6 +283,28 @@ RUN set -eux; \
       "$SHARED_PK8_SHA256" "$SHARED_CERT_SHA256" "$DEXLIB2_SHA256" "$GUAVA_SHA256" | sha256sum -c -; \
     SHARED_CERT_DIGEST="$SHARED_CERT_DIGEST" sh /w/contacts/build.sh
 
+FROM sdk AS downloads-build
+ARG AOSP_BUILD_TAG=android-16.0.0_r1
+ARG MEDIA_PK8_SHA256=ab578e1fcc9297cc33202dd1806bd33575c405a5daba34d096da7d7fe30752fc
+ARG MEDIA_CERT_SHA256=84c279d163d2ff27b63d1b63bb648bc413216f4a97bf716023d1fe480020dddc
+ARG MEDIA_CERT_DIGEST=465983f7791f2abeb43ea2cbdc7f21a8260b72bc08a55c839fc1a43bc741a81e
+ARG DEXLIB2_VERSION=3.0.9
+ARG DEXLIB2_SHA256=8b547506f62f91d74b70f4beb4989b99e1ff61fc50b2525e9796ca35f0a351dc
+ARG GUAVA_VERSION=31.1-android
+ARG GUAVA_SHA256=32ac2ed709d96d278b5d2e3e5cea178fa4939939c525fb647532f013308db309
+COPY --from=redroid /system/priv-app/DownloadProvider/DownloadProvider.apk /in/
+COPY build/downloads/ /w/downloads/
+RUN set -eux; \
+    mkdir -p /key /w/downloads/lib; \
+    for f in media.pk8 media.x509.pem; do \
+      curl --retry 5 --retry-delay 5 --retry-all-errors -fsSL "https://android.googlesource.com/platform/build/+/refs/tags/$AOSP_BUILD_TAG/target/product/security/$f?format=TEXT" | base64 -d > "/key/$f"; \
+    done; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo /w/downloads/lib/smali-dexlib2.jar "https://dl.google.com/dl/android/maven2/com/android/tools/smali/smali-dexlib2/$DEXLIB2_VERSION/smali-dexlib2-$DEXLIB2_VERSION.jar"; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo /w/downloads/lib/guava.jar "https://repo1.maven.org/maven2/com/google/guava/guava/$GUAVA_VERSION/guava-$GUAVA_VERSION.jar"; \
+    printf '%s  /key/media.pk8\n%s  /key/media.x509.pem\n%s  /w/downloads/lib/smali-dexlib2.jar\n%s  /w/downloads/lib/guava.jar\n' \
+      "$MEDIA_PK8_SHA256" "$MEDIA_CERT_SHA256" "$DEXLIB2_SHA256" "$GUAVA_SHA256" | sha256sum -c -; \
+    MEDIA_CERT_DIGEST="$MEDIA_CERT_DIGEST" sh /w/downloads/build.sh
+
 FROM sdk AS chromium
 ARG TARGETARCH
 ARG CHROMIUM_RELEASE
@@ -522,6 +544,7 @@ COPY --from=microg --chown=0:0 --chmod=644 /out/FakeStore.apk /system/priv-app/F
 COPY --from=store --chown=0:0 --chmod=644 /out/PopcanStore.apk /system/priv-app/PopcanStore/PopcanStore.apk
 COPY --from=services-build --chown=0:0 --chmod=644 /out/services.jar /system/framework/services.jar
 COPY --from=contacts-build --chown=0:0 --chmod=644 /out/ContactsProvider.apk /system/priv-app/ContactsProvider/ContactsProvider.apk
+COPY --from=downloads-build --chown=0:0 --chmod=644 /out/DownloadProvider.apk /system/priv-app/DownloadProvider/DownloadProvider.apk
 COPY --from=privapp --chown=0:0 --chmod=644 /out/ /system/etc/permissions/
 COPY --chown=0:0 --chmod=644 build/permissions/default-permissions-popcan.xml /system/etc/default-permissions/
 COPY --chown=0:0 --chmod=644 build/sysconfig/popcan-device.xml build/sysconfig/popcan-hidden-components.xml /system/etc/sysconfig/

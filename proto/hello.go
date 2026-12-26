@@ -75,6 +75,7 @@ const (
 	FeatureAppUsers            = "appUsers"
 	FeatureAppFrozen           = "appFrozen"
 	FeatureNetHeld             = "netHeld"
+	FeatureDownloadsByApp      = "downloadsByApp"
 	FeatureA11yMode            = "a11yMode"
 	FeatureUIBridge            = "uiBridge"
 	FeatureDexopt              = "dexopt"
@@ -111,7 +112,7 @@ var Features = []string{
 	FeatureAppFreeze,
 	FeatureServices, FeatureGoogleAccounts, FeatureStore,
 	FeaturePackageUsers,
-	FeatureStorePage, FeatureAppUsers, FeatureAppFrozen, FeatureNetHeld,
+	FeatureStorePage, FeatureAppUsers, FeatureAppFrozen, FeatureNetHeld, FeatureDownloadsByApp,
 	FeatureAutofill,
 	FeatureA11yMode, FeatureUIBridge,
 	FeatureDexopt,

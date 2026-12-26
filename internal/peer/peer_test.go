@@ -35,6 +35,14 @@ func TestAllowed(t *testing.T) {
 	}
 }
 
+func TestPackageOf(t *testing.T) {
+	for id, want := range map[uint32]string{10071: "app.popcan.device", 10150: "com.example.evil", 10151: "", 2000: ""} {
+		if got, ok := PackageOf([]byte(list), id); got != want || ok != (want != "") {
+			t.Errorf("PackageOf(%d) = %q, %t, want %q", id, got, ok, want)
+		}
+	}
+}
+
 func FuzzPackageUID(f *testing.F) {
 	f.Add(list)
 	f.Add("app.popcan.device 99999999999 0\n")

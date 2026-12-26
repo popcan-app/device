@@ -22,8 +22,8 @@ In this repository:
   redroid's Codec2 switch (https://github.com/remote-android/redroid-c2),
   Apache-2.0; changed for Popcan (Codec2 always on, other buffer pools).
 - Declarations of Android interfaces follow the Android Open Source Project,
-  Apache-2.0: the stubs in apps/device/stubs, build/contacts/stubs and
-  build/services/stubs, the gralloc structures in build/gralloc/gralloc.c,
+  Apache-2.0: the stubs in apps/device/stubs, build/contacts/stubs,
+  build/downloads/stubs and build/services/stubs, the gralloc structures in build/gralloc/gralloc.c,
   the headers in build/camera/include and the WebView provider list in
   build/rro/webview-res.
 - The NFC controller simulator in build/nfc is modelled on AOSP's casimir
@@ -38,8 +38,8 @@ In the image built from it:
   with components under BSD, MIT, GPL-2.0 (kernel headers only) and other
   licences listed in /system/etc/NOTICE.xml.gz. Files the build patches
   (init scripts, build.prop, services.jar, ContactsProvider,
-  libmediaplayerservice.so) stay under
-  their upstream licence.
+  DownloadProvider, libmediaplayerservice.so) stay under their upstream
+  licence.
 - AOSP sources compiled here (hardware/interfaces AIDL definitions,
   system/media camera_metadata, frameworks/native and system/core headers):
   Apache-2.0.

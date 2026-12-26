@@ -1268,3 +1268,28 @@ Others that send, or could, in the image's Android 16:
 **`rtsp://` stays off while an app is on a route.** With nothing on a route and no `reject` it plays, with the guard for private networks. For direct apps beside a routed one the tag could name the app of a stream, but the media server looks up names under its own uid, as the provider does, so only addresses without a name could be let through.
 
 **Verified** on Debian 13 (amd64) with the kernel tests; the changed instructions run in a test, and in the library of the pinned base nothing else differs. The tags, the order of the check and the permissions were read in the base's own packages. **Not verified**: a phone with these rules, a download that waits and goes on, SystemUI fetching a sound.
+
+## 153. A download takes the way of the app that asked for it (2026-12-26, amends 64, 69, 151, 152)
+
+DECISIONS 152 stops every download while any app is on a route. Now each one goes as its app does: direct, through the app's route, decrypted, or not at all.
+
+- **The socket belongs to the app.** The provider makes its connections in one place, `DownloadThread.executeDownload`. The build changes that one call (`build/downloads`), and the class added beside it asks popcan-net for a TCP socket and for the lookup, both made with the uid of the app. Everything that decides by owner then decides for the app without knowing about downloads: the rules, the route's listener, `net.owner`, the DNS steering, the closing of connections after a change, Android's own rules for the app. No connection is kept for another download, which could be another app's.
+- **Who asked** comes from `TrafficStats.getThreadStatsUid()`. The provider sets it from the row of the download, where it wrote the caller's binder uid when the app asked; an app cannot name another one. popcan-net answers only the provider, for installed apps of the provider's own Android user.
+- **The provider itself sends nothing** while an app is on a route or the default is `reject`, whatever its own choice: a download that got no socket of its app fails and waits, it never leaves in another way.
+- **SystemUI stays held** in the same cases, also with a route of its own. In the base's SystemUI only the sound of a notification comes from the network, so holding it costs nothing else.
+
+Rejected:
+
+| Option | Why not |
+|---|---|
+| Decide by the traffic tag of the provider's sockets | an app can tag its own sockets as it likes, so a tag proves nothing by itself; the lookup carries the provider's uid; a listener asks for the owner and would see the provider |
+| The provider asks before each download, then uses its own sockets | the answer is old as soon as a rule changes, and routes still see the provider |
+| Direct downloads go on, routed ones wait | an app on a route could not download at all |
+
+**Apps in the background.** Android refuses the network to the uid of an app that is in the background, and a download has to go on there. While the provider holds a socket of an app, popcan-net keeps that app on the temporary power allowlist (90 s, renewed every 60 s). The cost: for that time the app may also use the network and start work itself, as an app in the foreground may.
+
+**Choices of a removed profile.** A stored choice of a clone profile's app counts as one that waits for its package, which keeps `newApps` at `reject`. Once Android has dropped the profile nobody can install into it, so its choices no longer count and are removed, at that moment and at each start. Not earlier: apps of a profile that is still stopping keep their choice.
+
+**RTP-Info in the media server.** `MyHandler::parsePlayResponse` ends the process when an entry of the header has no url of a known track or no `seq` or `rtptime`. The build turns these four aborts into the jump to the next entry, on x86_64 and arm64 (`build/mediaplayer/patch.py`), with the expected bytes checked as in DECISIONS 152.
+
+**Verified**: the rules, sockets, lookups and refusals on Debian 13 (amd64) with the kernel tests; that one instruction of the provider changes and its certificate stays; the changed places of both libraries in their disassembly. **Not verified**: a phone. `it/downloads_test.go` has the cases for one. A long download of an app in the background and a stream with such a header have no test on a phone.

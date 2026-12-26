@@ -33,6 +33,20 @@ func PackageUID(list []byte, pkg string) (uint32, bool) {
 	return 0, false
 }
 
+// PackageOf is the first package of the list with the app id.
+func PackageOf(list []byte, appID uint32) (string, bool) {
+	if len(list) > maxPackagesList || appID < firstAppUID || appID > lastAppUID {
+		return "", false
+	}
+	want := []byte(strconv.FormatUint(uint64(appID), 10))
+	for line := range bytes.SplitSeq(list, []byte("\n")) {
+		if f := bytes.Fields(line); len(f) > 1 && bytes.Equal(f[1], want) {
+			return string(f[0]), true
+		}
+	}
+	return "", false
+}
+
 func Allowed(uid uint32, list []byte) bool {
 	if uid == 0 {
 		return true

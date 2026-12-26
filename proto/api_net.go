@@ -81,7 +81,7 @@ type NetState struct {
 }
 
 // NetHeld is a package that sends for other apps and gets no network while an
-// app is on a route and it has none itself.
+// app is on a route, whatever its own choice.
 type NetHeld struct {
 	Package string `json:"package"`
 	UID     int    `json:"uid"`

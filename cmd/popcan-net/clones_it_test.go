@@ -218,16 +218,16 @@ func TestKernelSendersForApps(t *testing.T) {
 		name, state string
 		tcp, udp    bool
 		lookup      bool
-		onRoute     bool
 	}{
-		{"nothing steered", `"uids":{}`, true, true, true, false},
-		{"only dns", `"dns":{"port":7053},"default":{"dns":true},"uids":{"10023":{"dns":true},"10026":{}}`, true, true, false, false},
-		{"an app on a route", `"uids":{"10123":{"route":"pl"}}`, false, false, false, false},
-		{"an app of a clone on a route", `"uids":{"1010123":{"route":"pl"}}`, false, false, false, false},
-		{"with a dns listener and mitm", `"mitm":{"tcp":7300,"ports":[7000]},"dns":{"port":7053},"default":{"dns":true},"uids":{"10023":{"mitm":true,"dns":true},"10026":{},"10123":{"route":"pl"}}`, false, false, false, false},
-		{"reject", `"default":{"reject":true},"uids":{"10023":{},"10026":{}}`, false, false, false, false},
-		{"on a route itself", `"uids":{"10023":{"route":"pl"},"10123":{"route":"pl"}}`, true, true, false, true},
-		{"on the default route", `"default":{"route":"pl"},"uids":{"10026":{}}`, true, true, false, true},
+		{"nothing steered", `"uids":{}`, true, true, true},
+		{"only dns", `"dns":{"port":7053},"default":{"dns":true},"uids":{"10023":{"dns":true},"10026":{}}`, true, true, false},
+		{"an app on a route", `"uids":{"10123":{"route":"pl"}}`, false, false, false},
+		{"an app of a clone on a route", `"uids":{"1010123":{"route":"pl"}}`, false, false, false},
+		{"with a dns listener and mitm", `"mitm":{"tcp":7300,"ports":[7000]},"dns":{"port":7053},"default":{"dns":true},"uids":{"10023":{"mitm":true,"dns":true},"10026":{},"10123":{"route":"pl"}}`, false, false, false},
+		{"reject", `"default":{"reject":true},"uids":{"10023":{},"10026":{}}`, false, false, false},
+		{"on a route itself", `"uids":{"10023":{"route":"pl"},"10123":{"route":"pl"}}`, false, false, false},
+		{"on the default route", `"default":{"route":"pl"},"uids":{"10026":{}}`, false, false, false},
+		{"on the default route by its own choice", `"default":{"route":"pl"},"uids":{"10023":{"route":"pl"},"10026":{}}`, false, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := d.handle([]byte(`{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102,"udp":7222}],"senders":[10023],` + tt.state + `}}`))
@@ -241,24 +241,19 @@ func TestKernelSendersForApps(t *testing.T) {
 			if out := runAs(t, bin, sender, "tcp", far); (out == "ok") != tt.tcp {
 				t.Errorf("tcp of the sender: %s", out)
 			}
-			if tt.onRoute {
-				expect(t, tcpPL, far)
-				runAs(t, bin, sender, "udp", far)
-				expect(t, udpPL, far)
-			} else if out := runAs(t, bin, sender, "udp", far); (out == "ok") != tt.udp {
+			if out := runAs(t, bin, sender, "udp", far); (out == "ok") != tt.udp {
 				t.Errorf("udp of the sender: %s", out)
 			}
 			if got := farLookup(t, sender); got != tt.lookup {
 				t.Errorf("a lookup of the sender: answered %t", got)
-			}
-			if tt.onRoute {
-				expect(t, udpPL, farAddr+":53")
 			}
 			if tt.name == "only dns" {
 				expect(t, steered, "")
 			}
 			if held {
 				expectNone(t, steered, "a sender that is held")
+				expectNone(t, udpPL, "a sender that is held")
+				expectNone(t, tcpPL, "a sender that is held")
 			}
 			for _, mode := range []string{"tcp", "udp"} {
 				if out := runAs(t, bin, other, mode, far); out != "ok" {

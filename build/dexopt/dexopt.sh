@@ -146,6 +146,7 @@ compile /system/framework/services.jar "framework/oat/$isa/services" 'PCL[/syste
 services=$!
 compile /system/priv-app/PopcanDevice/PopcanDevice.apk "priv-app/PopcanDevice/oat/$isa/PopcanDevice" 'PCL[]' speed
 compile /system/priv-app/ContactsProvider/ContactsProvider.apk "priv-app/ContactsProvider/oat/$isa/ContactsProvider" 'PCL[]' verify
+compile /system/priv-app/DownloadProvider/DownloadProvider.apk "priv-app/DownloadProvider/oat/$isa/DownloadProvider" 'PCL[]' verify
 compile /system/priv-app/CalendarProvider/CalendarProvider.apk "priv-app/CalendarProvider/oat/$isa/CalendarProvider" 'PCL[]' verify
 compile /system/product/app/webview/webview.apk "product/app/webview/oat/$isa/webview" 'PCL[]' verify
 compile /system/product/app/Chromium/Chromium.apk "product/app/Chromium/oat/$isa/Chromium" 'PCL[]' verify

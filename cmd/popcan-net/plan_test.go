@@ -83,6 +83,7 @@ func TestRenderGolden(t *testing.T) {
 		{"zones.nft", resolverState, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true, Zones: true}},
 		{"default-reject.nft", rejectState, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
 		{"default-dns.nft", `{"dns":{"port":7053},"default":{"dns":true},"uids":{"10123":{"dns":true},"10124":{}}}`, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
+		{"senders-routed.nft", `{"routes":[{"id":"pl","tcp":7102,"udp":7202,"dns":7302},{"id":"de","tcp":7103,"dns":7303}],"default":{"route":"pl"},"uids":{"10023":{"route":"de"},"10024":{"route":"pl"}},"senders":[10023,10024]}`, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
 		{"senders.nft", `{"routes":[{"id":"pl","tcp":7102,"udp":7202}],"mitm":{"tcp":8181},"dns":{"port":7053},"default":{"dns":true},"uids":{"10023":{"mitm":true,"dns":true},"10123":{"route":"pl"}},"senders":[10023]}`, Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}},
 		{"one-route.nft", `{"routes":[{"id":"pl","tcp":7102,"udp":7202}],"uids":{"10123":{"route":"pl"}}}`, Caps{Redirect: true, TProxy: true}},
 	}

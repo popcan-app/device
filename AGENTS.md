@@ -24,7 +24,8 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/gralloc`: `gralloc.popcan.so`, the guest-mode gralloc module that adds YUV 4:2:0 and BLOB buffers on top of the base's `gralloc.redroid` (DECISIONS 63)
 - `build/camera`, `build/kernel-compat`, `build/caps`, `build/netd`, `build/servicemanager`: patches inherited from the redroid-derived base the repository started from
 - `build/contacts`: the ContactsProvider rewrite that filters what each app reads (`PopcanVisibility`, DECISIONS 59)
-- `build/mediaplayer`: the guard of a division in Android's media server, x86_64 only (DECISIONS 152)
+- `build/downloads`: the DownloadProvider patch that opens each download with sockets and lookups of the app that asked (`PopcanDownloads`, DECISIONS 153)
+- `build/mediaplayer`: guards against what the server of a stream can end Android's media server with (DECISIONS 152, 153)
 - `build/rro`, `build/sysconfig`, `build/permissions`: static overlays, package allowlists, privileged permissions (`build/permissions/check.py` fails the build when an allowlist and a manifest differ)
 - `build/memory`: lmkd's settings (`lmkd.prop`, appended by `lmkd.sh`) and `services.sh`, which removes the triggers of the tracing and profiling daemons; `test.sh` runs in `make check`
 - `build/prune/prune.sh`: the system apps, GPU drivers and the Bluetooth simulator removed before `FROM scratch`

@@ -60,8 +60,9 @@ final class Network {
     private static final int MAX_MITM_PORTS = 16;
     private static final int MAX_PROXY = 256;
     private static final int MAX_APPS = 4096;
-    // System apps that fetch addresses other apps give them, with sockets of their own.
-    private static final Set<String> SENDERS = Set.of("com.android.providers.downloads", "com.android.systemui");
+    // System apps that fetch addresses other apps give them. The downloads provider does so with sockets of those apps, so none of its own leaves.
+    private static final String DOWNLOADS = "com.android.providers.downloads";
+    private static final Set<String> SENDERS = Set.of(DOWNLOADS, "com.android.systemui");
     private static final Pattern ROUTE_ID = Pattern.compile("[a-z0-9-]{1,32}");
 
     private static final class Uid {
@@ -675,7 +676,7 @@ final class Network {
             int uid = of.getInt(i);
             Uid u = uids.get(uid);
             String p = u == null ? null : sender(u);
-            if (p != null) l.put(new JSONObject().put("package", p).put("uid", uid).put("user", u.user));
+            if (p != null && !p.equals(DOWNLOADS)) l.put(new JSONObject().put("package", p).put("uid", uid).put("user", u.user));
         }
         return l;
     }

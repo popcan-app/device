@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
 
     private void handle() {
         String net = getIntent().getStringExtra("net");
-        if (net != null) Net.run(getIntent().getStringExtra("id") == null ? "-" : getIntent().getStringExtra("id"), net);
+        if (net != null) Net.run(this, getIntent().getStringExtra("id") == null ? "-" : getIntent().getStringExtra("id"), net);
         if (getIntent().getBooleanExtra("opened", false)) log("opened from notification");
         String auth = getIntent().getStringExtra("auth");
         if (auth != null) authenticate();

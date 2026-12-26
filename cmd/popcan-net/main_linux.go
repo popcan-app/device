@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -53,8 +54,11 @@ func (linuxKernel) flushDNS(netIDs []int) error {
 func (linuxKernel) dnsReady() bool { return probeDNS() == nil }
 
 func main() {
+	runtime.LockOSThread()
 	statePath := flag.String("state", "/data/vendor/popcan-net/state.json", "desired state, kept across boots")
 	socket := flag.String("socket", "popcan.net", "abstract socket name")
+	fetch := flag.String("fetch", "popcan.fetch", "abstract socket name for the downloads provider")
+	resolver := flag.String("resolver", "/dev/socket/dnsproxyd", "netd's resolver socket")
 	packages := flag.String("packages", peer.PackagesList, "package list naming the system app's uid")
 	interval := flag.Duration("interval", 2*time.Second, "how often rules netd flushed are restored")
 	guardOnly := flag.Bool("guard", false, "record the container's network, apply the app guard and exit (popcan-init, before Android)")
@@ -99,6 +103,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	asks, err := net.ListenUnix("unix", &net.UnixAddr{Name: "@" + *fetch, Net: "unix"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	f := &fetcher{packages: *packages, resolver: *resolver, awake: keepAwake, logf: log.Printf}
+	go func() { log.Fatal(f.listen(asks)) }()
 	go func() {
 		for range time.Tick(*interval) {
 			d.reconcile()

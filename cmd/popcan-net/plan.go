@@ -285,6 +285,7 @@ func compile(s State, caps Caps) Ruleset {
 		dnsUIDs = append(dnsUIDs, aidDNS)
 	}
 	routeUIDs := map[string][]uint32{}
+	held := s.held()
 	var noDNS []uint32
 	for _, uid := range s.sortedUIDs() {
 		c := s.UIDs[uid]
@@ -293,7 +294,7 @@ func compile(s State, caps Caps) Ruleset {
 		} else if def.DNS {
 			noDNS = append(noDNS, uid)
 		}
-		if c.Route != direct {
+		if c.Route != direct && !slices.Contains(held, uid) {
 			routeUIDs[c.Route] = append(routeUIDs[c.Route], uid)
 		}
 		if c.Route != direct || c.Mitm || rest {
@@ -304,7 +305,6 @@ func compile(s State, caps Caps) Ruleset {
 		rs.DNS = &DNSRules{V4: dnsChains(s.DNS.Port, caps, false), V6: dnsChains(s.DNS.Port, caps, true)}
 		rs.Progs = append(rs.Progs, Prog{Name: progDNS, UIDs: dnsUIDs, Except: noDNS, Rest: def.DNS, Unlisted: def.DNS, Tagged: resolver})
 	}
-	held := s.held()
 	for _, uid := range held {
 		steered.UIDs[uid] = Choice{Route: direct}
 	}
@@ -319,11 +319,11 @@ func compile(s State, caps Caps) Ruleset {
 	listedOff := func(route string) []uint32 {
 		var out []uint32
 		for _, uid := range s.sortedUIDs() {
-			if s.UIDs[uid].Route != route {
+			if s.UIDs[uid].Route != route && !slices.Contains(held, uid) {
 				out = append(out, uid)
 			}
 		}
-		return out
+		return append(out, held...)
 	}
 	s = steered
 	natOut := chain{name: "nat_out", kind: hNat, hook: "output", priority: -100, rules: []rule{{{op: opOifLo}, {op: opAccept}}}}
