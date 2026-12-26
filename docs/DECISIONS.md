@@ -950,7 +950,7 @@ Decided by the agent; the maintainer may revisit.
 - **`brief` in `ui.tree`.** Every read collected the node semantics of the bridge and a `nodeId` for each element. Popcan's server throws both away in every tree it reads: only the stream of `ui.subscribe` needs them. They stay the default, as a parameter must not change what a client that doesn't send it gets.
 - **`ui.changed` stays as it is.** Popcan waits for it now instead of reading the screen again and again. It is no promise: a web page that nobody watches is not drawn, so it doesn't change either until the next read wakes the display. A client that waits for a page therefore still reads now and then.
 
-## 129. A push builds while it is checked, and the boot suite runs in three parts (2026-12-25, amends 98)
+## 129. A push builds while it is checked, and the boot suite runs in three parts (2026-12-25, amends 98, amended by 163)
 
 A push took 27 to 32 minutes until its image was published, one job after another: the checks 1, both builds 10 to 15, the boot suite 15, the release 1. The target is 15.
 
@@ -1415,3 +1415,7 @@ Android fails a download for good after five tries without progress, about 8 min
 | The lines in `net.state` | the system app answers it, and every `net.changed`, from what it knows; each line would be an event, or the lines would be old |
 
 **Verified**: the limits with a host test. `TestLogs` reads the start line on the phone. **Not verified**: a phone.
+
+## 163. The boot suite runs in four parts (2026-12-26, amends 129)
+
+`rest` had grown to 13 minutes, over the 8 of TEST-12, while `pages` and `touch` took under 6. A part `browser` takes the tests of Chromium, downloads, agents and network routes. `pages` and `touch` take the tests of the UI tree, of typing, displays, the camera, sound and keyframes. By the times of the last run each part needs about 6 to 7 minutes, 2 to 3 of them for the start of the phone and, in `rest`, the restarts.
