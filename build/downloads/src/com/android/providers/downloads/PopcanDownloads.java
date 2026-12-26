@@ -6,11 +6,14 @@ import android.net.Network;
 import android.net.TrafficStats;
 import android.system.ErrnoException;
 import android.system.Os;
+import android.system.OsConstants;
+import android.util.Log;
 import com.android.okhttp.internalandroidapi.HttpURLConnectionFactory;
 import java.io.ByteArrayOutputStream;
 import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.URL;
@@ -30,6 +33,10 @@ public final class PopcanDownloads {
     private static final String HELPER = "popcan.fetch";
     private static final int TIMEOUT_MS = 45000;
     private static final int MAX_REPLY = 16384;
+    /** Android gives a download up at five failures and adds one after each try. */
+    private static final int PATIENT = 3;
+    private static final int TCP_INFO = 11;
+    private static final int TCP_CLOSE = 7;
 
     private PopcanDownloads() {}
 
@@ -70,19 +77,37 @@ public final class PopcanDownloads {
             line.write(b);
         }
         JSONObject reply = new JSONObject(new String(line.toByteArray(), StandardCharsets.UTF_8));
-        if (!reply.optBoolean("ok")) throw new IOException(reply.optString("error"));
+        if (!reply.optBoolean("ok")) {
+            if (reply.optBoolean("steered")) keepTrying();
+            throw new IOException(reply.optString("error"));
+        }
         return reply;
+    }
+
+    private static void keepTrying() {
+        try {
+            Thread download = Thread.currentThread();
+            Field delta = download.getClass().getDeclaredField("mInfoDelta");
+            delta.setAccessible(true);
+            Object info = delta.get(download);
+            Field failed = info.getClass().getDeclaredField("mNumFailed");
+            failed.setAccessible(true);
+            failed.setInt(info, Math.min(failed.getInt(info), PATIENT));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.w("PopcanDownloads", "a refused download counts as failed", e);
+        }
     }
 
     private static final class AppSocket extends Socket {
         private final LocalSocket helper = new LocalSocket();
+        private boolean steered;
 
         AppSocket(Network network, int uid) throws IOException {
             FileDescriptor[] got = null;
             boolean done = false;
             try {
                 getReuseAddress();
-                ask(helper, new JSONObject().put("uid", uid));
+                steered = ask(helper, new JSONObject().put("uid", uid)).optBoolean("steered");
                 got = helper.getAncillaryFileDescriptors();
                 if (got == null || got.length != 1) throw new IOException("no socket from popcan-net");
                 FileDescriptor own = (FileDescriptor) Socket.class.getMethod("getFileDescriptor$").invoke(this);
@@ -104,8 +129,21 @@ public final class PopcanDownloads {
             }
         }
 
+        /** Whether the other end cut the connection or never took it: what the app's route refuses ends so. */
+        private boolean refused() {
+            try {
+                Object fd = Socket.class.getMethod("getFileDescriptor$").invoke(this);
+                int info = (Integer) Os.class.getMethod("getsockoptInt", FileDescriptor.class, int.class, int.class)
+                        .invoke(null, fd, OsConstants.IPPROTO_TCP, TCP_INFO);
+                return (info & 0xff) == TCP_CLOSE;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return false;
+            }
+        }
+
         @Override
         public synchronized void close() throws IOException {
+            if (steered && !isClosed() && refused()) keepTrying();
             try {
                 super.close();
             } finally {

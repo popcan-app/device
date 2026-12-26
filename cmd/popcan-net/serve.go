@@ -36,6 +36,13 @@ type daemon struct {
 	clients map[chan struct{}]bool
 }
 
+// steered tells whether a listener or a rule of Popcan may refuse what uid sends.
+func (d *daemon) steered(uid uint32) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.state.steers(uid)
+}
+
 type request struct {
 	ID     json.RawMessage `json:"id,omitempty"`
 	Method string          `json:"method"`

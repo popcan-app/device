@@ -129,7 +129,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	f := &fetcher{packages: *packages, resolver: *resolver, awake: keepAwake, logf: log.Printf}
+	f := &fetcher{packages: *packages, resolver: *resolver, awake: keepAwake, steered: d.steered, logf: log.Printf}
 	go func() { log.Fatal(f.listen(asks)) }()
 	go func() {
 		for range time.Tick(*interval) {

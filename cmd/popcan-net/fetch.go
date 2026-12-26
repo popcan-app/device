@@ -44,6 +44,7 @@ type answer struct {
 	OK        bool     `json:"ok"`
 	Error     string   `json:"error,omitempty"`
 	Addresses []string `json:"addresses,omitempty"`
+	Steered   bool     `json:"steered,omitempty"`
 }
 
 // isSystemUID tells Android's own services, which stay direct in every user.

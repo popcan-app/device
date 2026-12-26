@@ -75,6 +75,20 @@ type State struct {
 	Senders []uint32          `json:"senders,omitempty"`
 }
 
+func (s *State) steers(uid uint32) bool {
+	if !isAppOrSandboxUID(uid) {
+		return false
+	}
+	c, listed := s.UIDs[uid]
+	if !listed && s.Default != nil {
+		if s.Default.Reject {
+			return true
+		}
+		c = s.Default.Choice
+	}
+	return c.Mitm || c.Route != "" && c.Route != direct
+}
+
 var errState = errors.New("invalid state")
 
 func badState(format string, a ...any) error {

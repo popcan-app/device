@@ -33,6 +33,7 @@ type fetcher struct {
 	packages string
 	resolver string
 	awake    func(pkg string, user uint32) error
+	steered  func(uid uint32) bool
 	logf     func(format string, a ...any)
 }
 
@@ -160,7 +161,7 @@ func (f *fetcher) serve(c *net.UnixConn) {
 	wake()
 	if a.Host != "" {
 		addrs, err := f.lookup(a)
-		ans := answer{OK: err == nil, Addresses: addrs}
+		ans := answer{OK: err == nil, Addresses: addrs, Steered: f.steered(a.UID)}
 		if err != nil {
 			ans.Error = err.Error()
 		}
@@ -172,7 +173,7 @@ func (f *fetcher) serve(c *net.UnixConn) {
 		_ = f.reply(c, answer{Error: err.Error()}, -1)
 		return
 	}
-	err = f.reply(c, answer{OK: true}, fd)
+	err = f.reply(c, answer{OK: true, Steered: f.steered(a.UID)}, fd)
 	unix.Close(fd)
 	if err != nil {
 		return

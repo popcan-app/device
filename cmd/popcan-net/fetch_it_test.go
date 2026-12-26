@@ -120,7 +120,7 @@ func TestKernelDownloads(t *testing.T) {
 		}
 	}()
 	var woken atomic.Int32
-	f := &fetcher{packages: list, resolver: resolver, logf: t.Logf, awake: func(pkg string, user uint32) error {
+	f := &fetcher{packages: list, resolver: resolver, steered: d.steered, logf: t.Logf, awake: func(pkg string, user uint32) error {
 		woken.Add(1)
 		if !strings.HasPrefix(pkg, "com.example.") {
 			t.Errorf("%s kept awake for user %d", pkg, user)
@@ -139,6 +139,7 @@ func TestKernelDownloads(t *testing.T) {
 			t.Fatalf("apply: %s", r)
 		}
 	}
+	otherRouted := false
 	download := func(uid uint32) (int, error) {
 		t.Helper()
 		b, _ := json.Marshal(fetchAsk{UID: uid})
@@ -146,6 +147,9 @@ func TestKernelDownloads(t *testing.T) {
 		t.Cleanup(func() { c.Close() })
 		if !a.OK || fd < 0 {
 			t.Fatalf("no socket for uid %d: %+v", uid, a)
+		}
+		if want := uid%perUserRange == routed || uid == other && otherRouted; a.Steered != want {
+			t.Errorf("uid %d is steered: %t, want %t", uid, a.Steered, want)
 		}
 		t.Cleanup(func() { unix.Close(fd) })
 		var st unix.Stat_t
@@ -196,6 +200,7 @@ func TestKernelDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	apply(`"uids":{"10123":{"route":"pl"},"10026":{"route":"down"}}`)
+	otherRouted = true
 	if _, err := read(fd, make([]byte, 16)); !errors.Is(err, unix.ECONNABORTED) && !errors.Is(err, unix.ECONNRESET) {
 		t.Errorf("a running download of an app that got a route: %v", err)
 	}
@@ -207,6 +212,7 @@ func TestKernelDownloads(t *testing.T) {
 		t.Error("a download of an app nobody listed left")
 	}
 	apply(`"default":{"route":"pl"},"uids":{"10023":{"route":"pl"},"10026":{}}`)
+	otherRouted = false
 	if _, err := download(other); err != nil {
 		t.Errorf("a download of a direct app beside a default route: %v", err)
 	}

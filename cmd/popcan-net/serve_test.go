@@ -52,6 +52,31 @@ func (k *fakeKernel) flushDNS(ids []int) error {
 	return nil
 }
 
+func TestSteers(t *testing.T) {
+	listed := map[uint32]Choice{10001: {Route: "pl"}, 10002: {Route: direct}, 10003: {Route: direct, Mitm: true}, 10004: {Route: direct, DNS: true}}
+	for _, tt := range []struct {
+		uid  uint32
+		def  *Default
+		want bool
+	}{
+		{10001, nil, true},
+		{10002, nil, false},
+		{10003, nil, true},
+		{10004, nil, false},
+		{10005, nil, false},
+		{10005, &Default{Choice: Choice{Route: direct}}, false},
+		{10005, &Default{Choice: Choice{Route: "pl"}}, true},
+		{10005, &Default{Reject: true}, true},
+		{10002, &Default{Reject: true}, false},
+		{1000, &Default{Reject: true}, false},
+	} {
+		s := State{UIDs: listed, Default: tt.def}
+		if got := s.steers(tt.uid); got != tt.want {
+			t.Errorf("uid %d with default %+v: %t", tt.uid, tt.def, got)
+		}
+	}
+}
+
 func TestDNSAvailableLater(t *testing.T) {
 	d, k := newDaemon(t)
 	if r := call(t, d, `{"method":"apply","params":{"dns":{"port":7053},"uids":{"10123":{"dns":true}}}}`); !r.OK {
