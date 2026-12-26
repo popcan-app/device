@@ -27,7 +27,7 @@ var Methods = []string{
 	"ui.tree", "ui.find", "ui.act", "ui.wait", "ui.scrollTo", "ui.watch", "ui.capture", "ui.views", "ui.subscribe", "ui.global",
 	"a11y.state", "a11y.set",
 	"input.tap", "input.swipe", "input.touch", "input.key",
-	"net.state", "net.routes.set", "net.default.set", "net.apps.set", "net.apps.clear", "net.reset", "net.owner", "net.uids", "net.mitm.window", "net.dns.set",
+	"net.state", "net.routes.set", "net.default.set", "net.apps.set", "net.apps.clear", "net.reset", "net.owner", "net.uids", "net.downloads.retry", "net.mitm.window", "net.dns.set",
 	"net.isolation.state", "net.isolation.set",
 	"ca.list", "ca.add", "ca.remove",
 	"packages.install", "packages.info", "packages.list", "packages.uninstall", "packages.uploads", "packages.discard",

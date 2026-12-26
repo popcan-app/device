@@ -1351,3 +1351,11 @@ Chromium takes 20 windows, or 5 on a machine with less than 6500 MB of RAM (`Mul
 | Answer with an error only | every client would need the same tidying |
 
 **Verified**: the choice of windows and the waiting with host tests, Chromium's rule in its source (160.0.8195.60). **Not verified**: a phone.
+
+## 157. A download starts again when its app may reach the network (2026-12-26, amends 153)
+
+A refused try of a download makes Android wait longer before the next, up to minutes. The wait lives in the provider's jobs, and an update of the row from outside keeps it. The jobs can be started by `shell`, so popcan-web does that for the apps named, and the system app asks for it when an app goes from a route to `direct`. It leaves the jobs of other apps and those that wait for a network alone. A change behind a route's listener is known only to the client, which calls `net.downloads.retry`.
+
+Rejected: patching the provider further (a second place in its code to guard at every update), and reading its database (its permission is held only by packages with its own signature).
+
+**Verified**: the reading of the job list and the commands with host tests, both commands in the code of the base's `services.jar`. **Not verified**: a phone.

@@ -19,6 +19,7 @@ Abstract `@popcan.web`, one JSON object per line, the same framing as `@popcan.d
 | `dom`, `forms`, `navigate`, `cookies`, `cookies.clear`, `storage`, `storage.clear` | as the `web.*` method of the same name | |
 
 | `dexopt.start`, `dexopt.state`, `dexopt.cancel` | | `{running, startedAt?, endedAt?, result?}`, as `packages.dexopt.*` |
+| `downloads.retry` | `{uids:[uid]}` | `{started}`, as `net.downloads.retry` |
 
 The system app adds the display of each page; the helper knows nothing about displays or policy.
 
@@ -33,6 +34,10 @@ The system app adds the display of each page; the helper knows nothing about dis
 ## App compilation
 
 ART takes the package manager's compilation commands only from root and `shell`, so the one helper that is `shell` also runs them for `packages.dexopt`: `/system/bin/cmd package bg-dexopt-job`, with no argument from the caller. One job runs at a time and a second start joins it; its end is what the command prints (`done`, `cancelled`, anything else `failed`). Killing the command would not stop ART, so a cancel runs `bg-dexopt-job --cancel` and, because a cancel sent before ART registered the job is ignored, repeats it once a second until the job ends, at most 5 times. A cancel ends with the deadline of its request, and a job still running after 2 hours is cancelled and ends as `failed`. The state is in memory only: a restarted helper knows no job, so a cancel is sent once even then, and a start waits for the one ART still runs before it runs its own.
+
+## Waiting downloads
+
+Android's job scheduler takes orders only from root and `shell` too. `downloads.retry` finds the jobs of the downloads provider that wait for a time, and whose app is one of `uids`, in `dumpsys jobscheduler com.android.providers.downloads`, and starts each with `cmd jobscheduler run`, which skips the wait but not the need for a network. Only numbers go into the commands.
 
 ## Limits
 

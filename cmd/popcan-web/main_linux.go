@@ -47,7 +47,7 @@ func main() {
 	log.SetFlags(0)
 	log.SetPrefix("popcan-web: ")
 
-	o := &ops{dexopt: androidDexopt(), dt: &devtools{dial: verifiedDial(*packages), sockets: func() ([]string, error) {
+	o := &ops{dexopt: androidDexopt(), downloads: androidDownloads(), dt: &devtools{dial: verifiedDial(*packages), sockets: func() ([]string, error) {
 		b, err := readProcNetUnix()
 		if err != nil {
 			return nil, err

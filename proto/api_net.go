@@ -218,6 +218,18 @@ func (a API) NetOwner(ctx context.Context, p NetOwnerRequest) (NetOwner, error) 
 	return call[NetOwner](ctx, a, "net.owner", p)
 }
 
+type NetDownloadsRetry struct {
+	UIDs []int `json:"uids"`
+}
+
+type NetDownloadsRetried struct {
+	Started int `json:"started"`
+}
+
+func (a API) NetDownloadsRetry(ctx context.Context, p NetDownloadsRetry) (NetDownloadsRetried, error) {
+	return call[NetDownloadsRetried](ctx, a, "net.downloads.retry", p)
+}
+
 func (a API) NetUids(ctx context.Context) (AppUIDs, error) {
 	return call[AppUIDs](ctx, a, "net.uids", nil)
 }

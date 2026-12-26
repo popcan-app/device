@@ -135,7 +135,7 @@ final class Server {
                 hello.getJSONArray("features").put("dnsSteering").put("contactsVisibility").put("contactsGuard");
                 hello.getJSONArray("features").put("audioOut");
                 AppSettings.features(hello.getJSONArray("features"));
-                hello.getJSONArray("features").put("pendingChoices").put("guardedBinds").put("netHeld").put("downloadsByApp");
+                hello.getJSONArray("features").put("pendingChoices").put("guardedBinds").put("netHeld").put("downloadsByApp").put("downloadsRetry");
                 hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief").put("readingModes").put("calendarAccounts").put("calendarOccurrences").put("profileLogins").put("notificationUsers");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
@@ -421,6 +421,8 @@ final class Server {
                 return p -> Network.reset();
             case "net.owner":
                 return Network::owner;
+            case "net.downloads.retry":
+                return Network::retryDownloads;
             case "net.uids":
                 return p -> Network.uidList();
             case "passkeys.sync":

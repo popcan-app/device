@@ -111,7 +111,14 @@ func TestDownloads(t *testing.T) {
 		t.Errorf("%d segments of a download left while the route has no listener", n)
 	}
 
+	waiting := startNet(t, far)
+	time.Sleep(6 * time.Second)
+	freed := time.Now()
+	was = up.toFar(unix.IPPROTO_TCP)
 	choose(t, proto.NetAppChoice{Package: probePkg, Route: proto.Some("direct")})
+	eventually(t, 12*time.Second, "the waiting download starts once its app is direct", func() bool { return up.toFar(unix.IPPROTO_TCP) > was })
+	t.Logf("the waiting download started after %s", time.Since(freed))
+	waiting(40 * time.Second)
 	user := cloneProfile(t, "it-downloads", true)
 	if _, err := dev.ProfilesInstall(ctx, proto.ProfileInstall{Package: probePkg, User: user}); err != nil {
 		t.Fatalf("profiles.install: %v", err)

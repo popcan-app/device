@@ -103,6 +103,7 @@ final class Network {
     private static Map<Integer, Uid> uids = new TreeMap<>();
     private static final Map<String, Set<String>> joining = new TreeMap<>();
     private static JSONObject helper = new JSONObject();
+    private static Set<Integer> steered = new HashSet<>();
     private static final Map<Integer, Long> windows = new TreeMap<>();
     private static final long MAX_WINDOW_MS = 30 * 60 * 1000;
     private static final Runnable expire = Network::expire;
@@ -564,6 +565,12 @@ final class Network {
             if (f.code.equals("timeout")) work.post(Network::helperChanged);
             throw f;
         }
+        Set<Integer> freed = steered;
+        steered = new HashSet<>();
+        for (int uid : uids.keySet()) if (!choice(uid)[0].equals(DIRECT)) steered.add(uid);
+        freed.removeAll(steered);
+        freed.retainAll(uids.keySet());
+        if (!freed.isEmpty()) retrySoon(freed);
         List<Integer> nets = new ArrayList<>();
         ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
         for (android.net.Network n : cm.getAllNetworks()) {
@@ -582,6 +589,32 @@ final class Network {
         } catch (JSONException e) {
             Log.w(App.TAG, "net state: " + e);
         }
+    }
+
+    private static void retrySoon(Set<Integer> of) {
+        new Thread(() -> {
+            try {
+                retry(of);
+            } catch (Exception e) {
+                Log.w(App.TAG, "downloads: " + e);
+            }
+        }, "popcan-downloads").start();
+    }
+
+    private static JSONObject retry(Set<Integer> of) throws Exception {
+        return Web.forward("downloads.retry", new JSONObject().put("uids", new JSONArray(of)).put("timeoutMs", 30000));
+    }
+
+    static JSONObject retryDownloads(JSONObject p) throws Exception {
+        JSONArray l = Limits.list(p, "uids");
+        Set<Integer> of = new HashSet<>();
+        for (int i = 0; i < l.length(); i++) {
+            int uid = l.optInt(i, -1);
+            if (!isAppUid(uid)) throw new Server.Failure("bad_params", "uid " + uid + " is not an app uid");
+            of.add(uid);
+        }
+        if (of.isEmpty()) throw new Server.Failure("bad_params", "name uids");
+        return retry(of);
     }
 
     private static void helperChanged() {

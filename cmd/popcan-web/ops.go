@@ -43,6 +43,7 @@ type params struct {
 	Name      string   `json:"name"`
 	Types     []string `json:"types"`
 	ValueMax  int      `json:"valueMax"`
+	UIDs      []int    `json:"uids"`
 }
 
 func (p *params) page() (string, error) {
@@ -87,8 +88,9 @@ func truncateUTF8(s string, n int) (string, bool) {
 }
 
 type ops struct {
-	dt     *devtools
-	dexopt *dexopt
+	dt        *devtools
+	dexopt    *dexopt
+	downloads *downloads
 }
 
 func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any, error) {
@@ -129,6 +131,8 @@ func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any
 		return o.dexopt.current(), nil
 	case "dexopt.cancel":
 		return o.dexopt.cancel(ctx)
+	case "downloads.retry":
+		return o.downloads.retry(ctx, p.UIDs)
 	}
 	return nil, &failure{"unknown_method", "unknown method"}
 }
