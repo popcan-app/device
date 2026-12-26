@@ -32,7 +32,8 @@ type Caps struct {
 	IPv6     bool `json:"ipv6"`
 	DNS      bool `json:"dns"`
 	Zones    bool `json:"-"`
-	Led      bool `json:"-"`
+	Led      bool `json:"led"`
+	Timeout  bool `json:"timeout"`
 }
 
 type op int

@@ -176,7 +176,7 @@ func Default() State {
 			}}}}},
 		Apps:     []proto.App{{Package: "app.example", Activity: "app.example.Main", Label: "Example"}},
 		Packages: []proto.InstalledPackage{{Package: "app.example", VersionCode: 1, VersionName: "1.0", Splits: []string{}, Enabled: true}},
-		Net: proto.NetState{Available: proto.NetAvailable{Redirect: true, TProxy: true, IPv6: true, DNS: true}, Helper: proto.NetHelper{Connected: true, Applied: true},
+		Net: proto.NetState{Available: proto.NetAvailable{Redirect: true, TProxy: true, IPv6: true, DNS: true, Led: true, Timeout: true}, Helper: proto.NetHelper{Connected: true, Applied: true},
 			Routes: []proto.Route{}, Default: proto.NetChoice{Route: "direct"}, NewApps: "default", Apps: []proto.NetApp{}, Degraded: []string{}},
 		Pages: []WebPage{{WebPage: proto.WebPage{Page: "chrome_devtools_remote/T1", Kind: "chromium", Browser: "chrome_devtools_remote",
 			Title: "Example", URL: "https://example.com/", Display: proto.Int(0)},

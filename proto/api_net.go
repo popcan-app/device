@@ -21,6 +21,8 @@ type NetAvailable struct {
 	TProxy   bool `json:"tproxy"`
 	IPv6     bool `json:"ipv6"`
 	DNS      bool `json:"dns,omitempty"`
+	Led      bool `json:"led,omitempty"`
+	Timeout  bool `json:"timeout,omitempty"`
 }
 
 type NetHelper struct {

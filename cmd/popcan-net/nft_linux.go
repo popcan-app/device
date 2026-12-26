@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 
 	"github.com/google/nftables"
@@ -420,6 +421,10 @@ func probe() Caps {
 	c.Zones = probeRule(answersZone(9, v4, v6)...)
 	c.Led = probeRule(ledTo(9, stmt{op: opRejectTCP}))
 	c.DNS = c.Redirect && probeDNS() == nil
+	if f, err := os.OpenFile(cutTimeout, os.O_WRONLY, 0); err == nil {
+		f.Close()
+		c.Timeout = true
+	}
 	return c
 }
 
