@@ -20,7 +20,7 @@ import org.json.JSONObject;
 
 final class Reach {
     private static final int IMPORTANCE_FOREGROUND = 100;
-    private static final long SETTLE_MS = 100, POLL_MS = 1000;
+    private static final long SETTLE_MS = 100, POLL_MS = 1000, STAYED_MS = 1000;
 
     private static Context context;
     private static Handler handler;
@@ -29,11 +29,13 @@ final class Reach {
     private static List<String> foreground = Collections.emptyList();
     private static ReachPolicy.Decision decision = ReachPolicy.decide(ReachPolicy.HIDDEN, exclude, foreground);
     private static String excluded;
+    private static ReachService leaving;
     private static boolean watched, polling;
     private static JSONObject last;
     private static final Object updating = new Object(), setting = new Object();
     private static final Runnable update = Reach::update;
     private static final Runnable poll = Reach::poll;
+    private static final Runnable stayed = Reach::stayed;
 
     private Reach() {}
 
@@ -62,7 +64,25 @@ final class Reach {
 
     static synchronized ReachService bridge() {
         ReachService s = ReachService.instance;
-        return decision.bridge ? s : null;
+        return decision.bridge && s != leaving ? s : null;
+    }
+
+    // Android may still end a service that was taken off the list and put back at once, and until it does the service
+    // answers that there are no windows (DECISIONS 165).
+    static synchronized void listed(boolean on) {
+        if (!on) {
+            leaving = ReachService.instance;
+            handler.removeCallbacks(stayed);
+        } else if (leaving != null && !handler.hasCallbacks(stayed)) {
+            handler.postDelayed(stayed, STAYED_MS);
+        }
+    }
+
+    private static void stayed() {
+        synchronized (Reach.class) {
+            leaving = null;
+        }
+        serviceChanged();
     }
 
     static synchronized boolean off() {

@@ -275,7 +275,10 @@ final class Ui {
 
     static synchronized void service(boolean on) {
         leaveListAfterRead = !on && reads > 0 && !Reach.off();
-        if (!leaveListAfterRead) enable(Reach.component(), on);
+        if (leaveListAfterRead) return;
+        if (on) enable(Reach.component(), true);
+        Reach.listed(on);
+        if (!on) enable(Reach.component(), false);
     }
 
     private static synchronized void endRead() {

@@ -1434,4 +1434,14 @@ A page is read only while Popcan's web service is listed (`WebAccessibility`). C
 | Wait until the full tree has come | its time is Chromium's own, and an element that never gets an action would always wait it out |
 | Keep the web service listed | apps see it, which 114 and 131 avoid |
 
-**Verified**: the cause in the log of the failed run and in the source of Chromium 160.0.8195.60. The suite on the phone runs in CI.
+**Verified**: the cause in the log of the failed run and in the source of Chromium 160.0.8195.60, and the test on a phone. **Not verified**: the tap itself on a phone, since in that run the full tree came first each time.
+
+## 165. A reading service that is leaving is not asked (2026-12-26, amends 114, 131)
+
+`TestTheOwnerReadsBesideAKeptApp` lost 1 of 40 reads: `ui.find` found nothing on a display that showed the element. The list of kept apps had been changed twice within a few milliseconds, which takes the reading service off Android's list and puts it back. Android still ended the old service, but until it did, `Reach.bridge` handed it out again, and a service without a connection answers that there are no windows.
+
+A service taken off the list is now not asked again. Reads go through `UiAutomation`, as while hidden, until Android starts a new service. When Android sees both changes at once it keeps the old one, so that one counts again if it is still there after a second.
+
+Asking again whenever there are no windows was rejected: the service can also go in the middle of a read, between the windows and their content.
+
+**Verified**: the order of events in the log of the failed run. **Not verified**: a phone.
