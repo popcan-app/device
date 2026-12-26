@@ -38,16 +38,26 @@ final class BrowserWindows {
         return memoryKb > 0 && memoryKb < LOW_MEMORY_KB ? LIMIT_LOW_MEMORY : LIMIT;
     }
 
+    /** What stays free of agents' windows, so that the owner can open one in Chromium itself. */
+    static int spare(int limit) {
+        return limit <= LIMIT_LOW_MEMORY ? 1 : 2;
+    }
+
     /** The windows to close so that one more fits, or null when too few of them may be closed. */
     static List<Integer> room(Collection<Window> all, Collection<Integer> routed, int limit) {
+        int excess = Math.max(0, all.size() + 1 - limit);
+        List<Integer> out = idle(all, routed, excess);
+        return out.size() < excess ? null : out;
+    }
+
+    /** At most so many of the windows that may be closed, the one used longest ago first. */
+    static List<Integer> idle(Collection<Window> all, Collection<Integer> routed, int most) {
         List<Integer> out = new ArrayList<>();
-        int excess = all.size() + 1 - limit;
-        if (excess <= 0) return out;
+        if (most <= 0) return out;
         List<Window> idle = new ArrayList<>();
         for (Window w : all) if (w.closable && !w.visible && !routed.contains(w.id)) idle.add(w);
-        if (idle.size() < excess) return null;
         idle.sort(Comparator.<Window>comparingLong(w -> w.used).thenComparingInt(w -> w.id));
-        for (Window w : idle.subList(0, excess)) out.add(w.id);
+        for (Window w : idle.subList(0, Math.min(most, idle.size()))) out.add(w.id);
         return out;
     }
 

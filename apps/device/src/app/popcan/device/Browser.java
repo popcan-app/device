@@ -170,16 +170,13 @@ final class Browser {
         Intent i = new Intent(src).addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK).putExtra(PREFER_NEW, true);
         if (ours) i.setIdentifier(OURS);
         int limit = BrowserWindows.limit(memoryKb());
+        if (ours) limit -= BrowserWindows.spare(limit);
         for (int attempt = 0; attempt < 2; attempt++) {
             List<BrowserWindows.Window> all = all(c);
             List<Integer> close = BrowserWindows.room(all, windows.values(), attempt == 0 ? limit : Math.min(limit, all.size()));
             if (attempt > 0 && all.isEmpty()) throw new Server.Failure("rejected", "Chromium opened no window on display " + display);
             if (close == null) return null;
-            for (int t : close) {
-                Log.i(App.TAG, "browser window " + t + " makes room for a new one");
-                removeTask(t);
-                disown(c, t);
-            }
+            makeRoom(c, close);
             BrowserWindows.Arrival arrival = new BrowserWindows.Arrival(chromiumTasks(c, display));
             c.startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle());
             long until = SystemClock.uptimeMillis() + OPEN_MS;
@@ -197,6 +194,22 @@ final class Browser {
             if (!arrival.refused()) throw new Server.Failure("rejected", "Chromium opened no window on display " + display);
         }
         return null;
+    }
+
+    private static void makeRoom(Context c, List<Integer> close) {
+        for (int t : close) {
+            Log.i(App.TAG, "browser window " + t + " makes room for a new one");
+            removeTask(t);
+            disown(c, t);
+        }
+    }
+
+    /** Windows opened in Chromium itself ask nobody for room, so it is made behind them. */
+    private static void keepSpare(Context c) {
+        if (closable(c).isEmpty()) return;
+        int limit = BrowserWindows.limit(memoryKb());
+        List<BrowserWindows.Window> all = all(c);
+        makeRoom(c, BrowserWindows.idle(all, windows.values(), all.size() - limit + BrowserWindows.spare(limit)));
     }
 
     private static boolean started(Context c) {
@@ -307,6 +320,7 @@ final class Browser {
         if (watching) return;
         watching = true;
         Thread t = new Thread(() -> {
+            int seen = 0;
             for (;;) {
                 SystemClock.sleep(WATCH_MS);
                 synchronized (Browser.class) {
@@ -320,6 +334,8 @@ final class Browser {
                     if (live.contains(e.getValue()) || !windows.remove(e.getKey(), e.getValue())) continue;
                     closed(e.getKey(), e.getValue(), "gone");
                 }
+                if (live.size() > seen) keepSpare(c);
+                seen = live.size();
             }
         }, "popcan-browser-watch");
         t.setDaemon(true);

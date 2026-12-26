@@ -34,6 +34,8 @@ public final class BrowserWindowsTest {
         check("6.5 GB", BrowserWindows.limit(6500L * 1024), 20);
         check("less", BrowserWindows.limit(6500L * 1024 - 1), 5);
         check("not known", BrowserWindows.limit(0), 20);
+        check("free for the owner", BrowserWindows.spare(20), 2);
+        check("free for the owner with less memory", BrowserWindows.spare(5), 1);
     }
 
     private static void room() {
@@ -45,6 +47,8 @@ public final class BrowserWindowsTest {
         check("as many as it takes", BrowserWindows.room(all, ids(), 4), Arrays.asList(3, 4));
         check("too few", BrowserWindows.room(all, ids(2, 3, 4), 5), null);
         check("the owner's stay", BrowserWindows.room(Arrays.asList(owners(1), owners(2)), ids(), 2), null);
+        check("nothing to close", BrowserWindows.idle(all, ids(), -3), Collections.emptyList());
+        check("no more than there are", BrowserWindows.idle(all, ids(), 9), Arrays.asList(3, 4, 2));
         List<BrowserWindows.Window> many = new ArrayList<>();
         int closed = 0;
         for (int id = 1; id <= 60; id++) {
