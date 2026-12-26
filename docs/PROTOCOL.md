@@ -756,7 +756,9 @@ not be offered in another.
    that names a one-time code; for a field without one what the device took it
    for, `username`, `password` or `one-time-code`; `type` the field's input type, `value` any text already there). `package`, `webDomain` and
    the field text are untrusted display text; `webDomain` is kept only for
-   the trusted Chromium and dropped for every other caller. A form in which
+   the trusted Chromium and dropped for every other caller. When
+   the screen names more than one site it is the touched field's, and the
+   fields under another name are left out. A form in which
    the device finds nothing to fill sends no query.
 2. The portal calls `autofill.offer {requestId, entries}` with the entries to
    show (an `id`, a `label` and an optional `username`); that resolves the

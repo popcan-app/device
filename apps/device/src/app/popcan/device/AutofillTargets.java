@@ -21,7 +21,7 @@ final class AutofillTargets<T> {
 
     static final class Shape {
         String[] hints;
-        String tag = "", type = "", name = "", id = "", label = "", placeholder = "";
+        String site = "", tag = "", type = "", name = "", id = "", label = "", placeholder = "";
         int inputType, maxLength;
         boolean focused;
     }
@@ -32,14 +32,17 @@ final class AutofillTargets<T> {
 
     private static final class Item<T> {
         final T id;
+        final String site;
         final boolean focused;
         final int maxLength;
+        boolean signUp;
         Kind kind = Kind.OTHER;
         int rank;
         AutofillWords.Pass pass = AutofillWords.Pass.ANY;
 
         Item(T id, Shape s) {
             this.id = id;
+            site = s.site;
             focused = s.focused;
             maxLength = s.maxLength;
         }
@@ -61,20 +64,35 @@ final class AutofillTargets<T> {
         }
     }
 
-    private final List<Item<T>> items = new ArrayList<>();
+    private static final class Form {
+        final String site;
+        final boolean signUp, elsewhere;
+
+        Form(String site, String name, String id) {
+            this.site = site;
+            signUp = AutofillWords.signUp(name) || AutofillWords.signUp(id);
+            elsewhere = AutofillWords.never(name) || AutofillWords.never(id);
+        }
+    }
+
+    private final List<Item<T>> seen = new ArrayList<>(), items = new ArrayList<>();
+    private final List<Form> forms = new ArrayList<>();
     private boolean signUp, elsewhere, settled;
     private List<T> usernames = List.of(), passwords = List.of(), codes = List.of();
 
-    void form(String name, String id) {
-        for (String s : new String[] {name, id}) {
-            signUp |= AutofillWords.signUp(s);
-            elsewhere |= AutofillWords.never(s);
-        }
+    void form(String site, String name, String id) {
+        forms.add(new Form(site, name, id));
+        settled = false;
+    }
+
+    String site() {
+        for (Item<T> i : seen) if (i.focused) return i.site;
+        return seen.isEmpty() ? "" : seen.get(0).site;
     }
 
     void add(T id, Shape s) {
         Item<T> i = new Item<>(id, s);
-        items.add(i);
+        seen.add(i);
         settled = false;
         if (hinted(s.hints, CODE)) {
             i.as(Kind.CODE);
@@ -86,7 +104,7 @@ final class AutofillTargets<T> {
             AutofillWords.Pass p = words(s);
             i.password(p == AutofillWords.Pass.CODE || p == AutofillWords.Pass.OTHER ? AutofillWords.Pass.ANY : p);
         } else if (hinted(s.hints, "newusername", "new-username")) {
-            signUp = true;
+            i.signUp = true;
         } else if (hinted(s.hints, USERNAME)) {
             i.user(HINTED);
         } else if (hinted(s.hints, "email")) {
@@ -185,7 +203,7 @@ final class AutofillTargets<T> {
                 i.user(MAIL);
                 return;
             case MAIL_AGAIN:
-                signUp = true;
+                i.signUp = true;
                 i.as(Kind.OTHER);
                 return;
             case MAYBE_USER:
@@ -216,6 +234,11 @@ final class AutofillTargets<T> {
         if (settled) return;
         settled = true;
         usernames = passwords = codes = List.of();
+        String site = site();
+        items.clear();
+        for (Item<T> i : seen) if (i.site.equals(site)) items.add(i);
+        signUp = items.stream().anyMatch(i -> i.signUp) || forms.stream().anyMatch(f -> f.signUp && f.site.equals(site));
+        elsewhere = forms.stream().anyMatch(f -> f.elsewhere && f.site.equals(site));
         boolean real = any(Kind.PASSWORD);
         for (Item<T> i : items) if (i.kind == Kind.SEEN) i.as(real ? Kind.PLAIN : Kind.PASSWORD);
         if (items.stream().filter(this::box).count() >= BOXES) for (Item<T> i : items) if (box(i)) i.as(Kind.CODE);

@@ -156,7 +156,6 @@ final class Autofill {
         final List<Seen> fields = new ArrayList<>();
         final AutofillTargets<AutofillId> targets = new AutofillTargets<>();
         final AutofillId focused;
-        String webDomain = "";
         int budget = MAX_NODES;
 
         Scan(AutofillId focused) {
@@ -167,12 +166,13 @@ final class Autofill {
     private static final class Seen {
         final AutofillId id;
         final String[] hints;
-        final String type, value;
+        final String site, type, value;
 
-        Seen(AutofillId id, String[] hints, String type, String value) {
+        Seen(AutofillId id, AutofillTargets.Shape s, String value) {
             this.id = id;
-            this.hints = hints;
-            this.type = type;
+            hints = s.hints;
+            site = s.site;
+            type = String.valueOf(s.inputType);
             this.value = value;
         }
     }
@@ -230,10 +230,10 @@ final class Autofill {
             Scan scan = new Scan(focused);
             for (int i = 0; i < structure.getWindowNodeCount(); i++) {
                 WindowNode w = structure.getWindowNodeAt(i);
-                if (w.getRootViewNode() != null) walk(w.getRootViewNode(), scan, true);
+                if (w.getRootViewNode() != null) walk(w.getRootViewNode(), scan, "", true);
             }
             if (scan.targets.all().isEmpty()) return null;
-            String webDomain = AutofillIdentity.webDomain(pkg, hex, scan.webDomain);
+            String webDomain = AutofillIdentity.webDomain(pkg, hex, scan.targets.site());
             List<AutofillFields.Field> fields = AutofillFields.normalize(reported(scan), MAX_FIELDS, Limits.ID, Limits.TEXT);
             JSONObject query = new JSONObject().put("requestId", requestId).put("package", pkg).put("signers", new JSONArray(wire));
             if (user != 0) query.put("user", user);
@@ -284,27 +284,30 @@ final class Autofill {
 
     private static List<AutofillFields.Field> reported(Scan scan) {
         List<AutofillFields.Field> out = new ArrayList<>();
-        for (Seen f : scan.fields) out.add(new AutofillFields.Field(scan.targets.hint(f.id, f.hints), f.type, f.value));
+        for (Seen f : scan.fields) if (f.site.equals(scan.targets.site())) out.add(new AutofillFields.Field(scan.targets.hint(f.id, f.hints), f.type, f.value));
         return out;
     }
 
-    private static void walk(ViewNode n, Scan scan, boolean shown) {
+    private static void walk(ViewNode n, Scan scan, String site, boolean shown) {
         if (scan.budget-- <= 0 || n == null) return;
-        if (scan.webDomain.isEmpty() && n.getWebDomain() != null && !n.getWebDomain().isEmpty()) {
+        String domain = n.getWebDomain();
+        if (domain != null && !domain.isEmpty()) {
             String scheme = n.getWebScheme();
-            scan.webDomain = scheme == null || scheme.isEmpty() ? n.getWebDomain() : scheme + "://" + n.getWebDomain();
+            if (scheme != null && !scheme.isEmpty()) site = scheme + "://" + domain;
+            else if (!site.endsWith("://" + domain)) site = domain;
         }
         AutofillTargets.Shape s = shape(n);
-        if (s.tag.equalsIgnoreCase("form")) scan.targets.form(s.name, s.id);
+        s.site = site;
+        if (s.tag.equalsIgnoreCase("form")) scan.targets.form(s.site, s.name, s.id);
         AutofillId id = n.getAutofillId();
-        s.focused = n.isFocused() || id != null && id.equals(scan.focused);
+        s.focused = scan.focused == null ? n.isFocused() : scan.focused.equals(id);
         shown &= n.getVisibility() == View.VISIBLE;
         if (id != null && n.getAutofillType() != View.AUTOFILL_TYPE_NONE) {
             CharSequence text = n.getText();
-            scan.fields.add(new Seen(id, s.hints, String.valueOf(s.inputType), text == null ? "" : text.toString()));
+            scan.fields.add(new Seen(id, s, text == null ? "" : text.toString()));
             if (n.getAutofillType() == View.AUTOFILL_TYPE_TEXT && (shown || s.focused)) scan.targets.add(id, s);
         }
-        for (int i = 0; i < n.getChildCount(); i++) walk(n.getChildAt(i), scan, shown);
+        for (int i = 0; i < n.getChildCount(); i++) walk(n.getChildAt(i), scan, site, shown);
     }
 
     private static AutofillTargets.Shape shape(ViewNode n) {

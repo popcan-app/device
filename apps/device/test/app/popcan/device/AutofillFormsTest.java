@@ -42,11 +42,25 @@ public final class AutofillFormsTest {
 
     private static void named(String what, String form, List<Integer> users, List<Integer> passwords, List<Integer> codes, AutofillTargets.Shape... fields) {
         AutofillTargets<Integer> t = new AutofillTargets<>();
-        t.form(form, "");
+        t.form("", form, "");
         for (int i = 0; i < fields.length; i++) t.add(i, fields[i]);
         same(t.usernames(), users, what + ": user name");
         same(t.passwords(), passwords, what + ": password");
         same(t.codes(), codes, what + ": code");
+    }
+
+    private static void framed(String what, int touched, String site, List<Integer> users, List<Integer> passwords) {
+        AutofillTargets<Integer> t = new AutofillTargets<>();
+        for (int i = 0; i < 4; i++) {
+            AutofillTargets.Shape s = web(i % 2 == 0 ? "text" : "password", "", "", "");
+            s.site = i < 2 ? "https://shop.example" : "https://other.example";
+            s.focused = i == touched;
+            t.add(i, s);
+        }
+        t.form(users.contains(0) ? "https://other.example" : "https://shop.example", "signup", "");
+        same(t.site(), site, what + ": site");
+        same(t.usernames(), users, what + ": user name");
+        same(t.passwords(), passwords, what + ": password");
     }
 
     public static void main(String[] args) {
@@ -118,6 +132,10 @@ public final class AutofillFormsTest {
         form("a message", no, no, no, focused(app(LINES, "", "Write something")));
         form("a code in an app", no, no, first, focused(app(NUMBER, "", "")));
         form("a search in an app", no, no, no, focused(app(TEXT, "search_src_text", "Search")));
+
+        framed("the page around a frame", 0, "https://shop.example", first, second);
+        framed("a frame of another site", 2, "https://other.example", third, List.of(3));
+        framed("no field touched", -1, "https://shop.example", first, second);
 
         AutofillTargets<Integer> t = new AutofillTargets<>();
         t.add(0, web("text", "", "", "", "off"));
