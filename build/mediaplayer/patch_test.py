@@ -6,13 +6,17 @@ import signal
 import sys
 import unittest
 
-from patch import AARCH64, AT_LEAST_ONE, BITS, DIVIDE, SECONDS, SITES, X86_64, patch
+from patch import AARCH64, ABORTS, AT_LEAST_ONE, BITS, DIVIDE, NEXT, SECONDS, SITES, X86_64, patch
 
 SITE = SECONDS + BITS + bytes(4) + DIVIDE
 
 
 def library(machine, n):
-    return b"\x7fELF" + bytes(14) + machine.to_bytes(2, "little") + b"\x90".join([SITE] * n)
+    lib = bytearray(b"\x7fELF" + bytes(14) + machine.to_bytes(2, "little") + b"\x90".join([SITE] * n))
+    lib += bytes(0x110000 - len(lib))
+    for at, code, _ in (NEXT.get(machine, (0x100000, b"")) + (b"",),) + ABORTS.get(machine, ()):
+        lib[at : at + len(code)] = code
+    return bytes(lib)
 
 
 def bitrate(code, received, seconds):
@@ -43,8 +47,31 @@ class Patch(unittest.TestCase):
             with self.assertRaises(ValueError):
                 patch(lib)
 
-    def test_arm64_stays_as_it_is(self):
-        self.assertIsNone(patch(library(AARCH64, 0)))
+    def test_arm64_keeps_its_divisions(self):
+        self.assertEqual(patch(library(AARCH64, SITES)).count(SITE), SITES)
+
+    def test_a_bad_entry_of_rtp_info_leads_to_the_next(self):
+        for machine in (X86_64, AARCH64):
+            after = patch(library(machine, SITES))
+            for at, _, restore in ABORTS[machine]:
+                self.assertEqual(after[at : at + len(restore)], restore)
+                at += len(restore)
+                if machine == X86_64:
+                    self.assertEqual(after[at], 0xE9)
+                    to = at + 5 + int.from_bytes(after[at + 1 : at + 5], "little", signed=True)
+                else:
+                    word = int.from_bytes(after[at : at + 4], "little")
+                    self.assertEqual(word >> 26, 5)
+                    to = at + 4 * ((word & 0x3FFFFFF ^ 0x2000000) - 0x2000000)
+                self.assertEqual(to, NEXT[machine][0])
+
+    def test_other_code_is_refused(self):
+        for machine in (X86_64, AARCH64):
+            for at in (NEXT[machine][0], *(a[0] for a in ABORTS[machine])):
+                lib = bytearray(library(machine, SITES))
+                lib[at] ^= 1
+                with self.assertRaises(ValueError):
+                    patch(bytes(lib))
 
     @unittest.skipUnless(sys.platform == "linux" and platform.machine() == "x86_64", "runs x86_64 code")
     def test_rate(self):
