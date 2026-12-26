@@ -1,10 +1,16 @@
 package com.android.server.pm;
 
+import com.android.internal.pm.parsing.pkg.ParsedPackage;
+import com.android.internal.pm.pkg.component.ParsedActivityImpl;
+import java.lang.reflect.Proxy;
+import java.util.List;
+
 public final class PopcanServicesTest {
     private static final String GMS = "com.google.android.gms", VENDING = "com.android.vending", STORE = "app.popcan.store", OTHER = "com.example.app";
     private static final int DEFAULT = 0, ENABLED = 1, DISABLED = 2, DISABLED_USER = 3;
 
     public static void main(String[] args) {
+        windows();
         for (String pkg : new String[] {GMS, VENDING, STORE}) {
             check(PopcanServices.managed(pkg), pkg + " is managed");
             check(PopcanServices.blocked(pkg, false, false), "others can't switch " + pkg);
@@ -27,6 +33,18 @@ public final class PopcanServicesTest {
         for (String pkg : new String[] {STORE, OTHER}) {
             check(!PopcanServices.signs(pkg, true, ENABLED) && !PopcanServices.signs(pkg, false, ENABLED), pkg + " never signs");
         }
+    }
+
+    private static void windows() {
+        check(maxRecents(PopcanServices.BROWSER) == PopcanServices.MAX_WINDOWS, "Android keeps every window of Chromium");
+        check(maxRecents(OTHER) == 0, "other apps keep what they ask for");
+    }
+
+    private static int maxRecents(String pkg) {
+        ParsedActivityImpl a = new ParsedActivityImpl();
+        PopcanServices.scanned((ParsedPackage) Proxy.newProxyInstance(PopcanServicesTest.class.getClassLoader(), new Class<?>[] {ParsedPackage.class},
+                (self, m, args) -> m.getName().equals("getPackageName") ? pkg : m.getName().equals("getActivities") ? List.of(a) : null));
+        return a.getMaxRecents();
     }
 
     private static void check(boolean cond, String msg) {

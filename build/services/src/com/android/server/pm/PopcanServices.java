@@ -8,6 +8,8 @@ import android.os.SystemProperties;
 import android.util.Log;
 import android.util.SparseArray;
 import com.android.internal.pm.parsing.pkg.ParsedPackage;
+import com.android.internal.pm.pkg.component.ParsedActivity;
+import com.android.internal.pm.pkg.component.ParsedActivityImpl;
 import com.android.internal.pm.pkg.parsing.ParsingPackage;
 import com.android.server.LocalServices;
 import com.android.server.pm.pkg.PackageState;
@@ -18,6 +20,9 @@ import java.util.Set;
 public final class PopcanServices {
     static final Set<String> MICROG = Set.of("com.google.android.gms", "com.android.vending");
     static final String STORE = "app.popcan.store";
+    static final String BROWSER = "org.chromium.chrome";
+    // The most Android allows; Chromium itself takes 20.
+    static final int MAX_WINDOWS = 24;
     static final String RUNNING = "sys.popcan.services_jar";
     static final String BOOTED = "ro.popcan.services.";
     static final String LAST = "sys.popcan.services.";
@@ -51,7 +56,13 @@ public final class PopcanServices {
     }
 
     public static void scanned(ParsedPackage pkg) {
-        if (pkg != null && managed(pkg.getPackageName())) ((ParsingPackage) pkg).setEnabled(false);
+        if (pkg == null) return;
+        if (managed(pkg.getPackageName())) ((ParsingPackage) pkg).setEnabled(false);
+        if (BROWSER.equals(pkg.getPackageName())) keepWindows(pkg.getActivities());
+    }
+
+    static void keepWindows(List<ParsedActivity> activities) {
+        for (ParsedActivity a : activities) ((ParsedActivityImpl) a).setMaxRecents(MAX_WINDOWS);
     }
 
     public static void ready() {
