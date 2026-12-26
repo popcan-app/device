@@ -162,7 +162,7 @@ Features and what they bring, beyond the methods named after them:
 | `mitmWindows` | `net.mitm.window`, `decrypt` and `mitmUntil` in `net.apps.set`, the decryption fields of `NetState` and `net.owner` ([Decryption windows](#decryption-windows)) |
 | `caCerts` | `ca.*` ([Runtime CAs](#runtime-cas)) |
 | `web` | `web.*` ([Web content](#web-content)) |
-| `autofill` | `autofill.*` and the events `autofill.query`, `autofill.get` and `autofill.cancel`: the device is the autofill provider, the portal keeps the credentials; listed only once the system `AutofillService` is active ([Autofill](#autofill)) |
+| `autofill` | `autofill.*` and the events `autofill.query`, `autofill.get`, `autofill.done` and `autofill.cancel`: the device is the autofill provider, the portal keeps the credentials; listed only once the system `AutofillService` is active ([Autofill](#autofill)) |
 | `peerUid` | `uid` in `hello`, to pin the server of every socket ([Transport](#transport)) |
 | `isolationSubnets` | `subnets` in `net.isolation.set`, `extraSubnets` in `Isolation`, `169.254.0.0/16` guarded ([App isolation](#app-isolation)) |
 | `browserClosed` | event `browser.closed` ([Browser per display](#browser-per-display)) |
@@ -436,6 +436,7 @@ connection of its own counts as a text field, whatever it does with the text.
 | `autofill.query` | `{requestId, package, signers, user?, webDomain?, fields:[{hint?, type?, value?}]}`: an app's fillable fields; answer with `autofill.respond` |
 | `autofill.get` | `{requestId, entryId}`: the user picked an offered entry; answer with `autofill.respond` |
 | `autofill.cancel` | `{requestId}`: the app gave up or 120 s passed |
+| `autofill.done` | `{requestId, entryId, filled, reason?}`: what became of the login an `autofill.respond` gave for an `autofill.get`; `reason` is `no_value`, `gone` or `failed` ([Autofill](#autofill)) |
 | `compose.request` | `ComposeRequest`: an app asked to write an email, send an SMS or dial a number |
 | `compose.cancel` | `{requestId}`: the app waiting for a result went away, or 5 minutes passed |
 | `camera.opened` | `{camera, width, height, fps}`: an app started streaming from that camera; feed it now |
@@ -752,9 +753,11 @@ not be offered in another.
    `package` and `signers` (the SHA-256 of its signing certificates,
    base64url) or, for a page in the pinned Chromium, its `webDomain`, and the
    `fields` it found (`hint` is the field's first autofill hint, or the one
-   that names a one-time code; `type` the field's input type, `value` any text already there). `package`, `webDomain` and
+   that names a one-time code; for a field without one what the device took it
+   for, `username`, `password` or `one-time-code`; `type` the field's input type, `value` any text already there). `package`, `webDomain` and
    the field text are untrusted display text; `webDomain` is kept only for
-   the trusted Chromium and dropped for every other caller.
+   the trusted Chromium and dropped for every other caller. A form in which
+   the device finds nothing to fill sends no query.
 2. The portal calls `autofill.offer {requestId, entries}` with the entries to
    show (an `id`, a `label` and an optional `username`); that resolves the
    query and the sheet appears, with the user name beside the label. An `autofill.respond {requestId, error}`
@@ -763,15 +766,24 @@ not be offered in another.
 3. The user picks an entry; the device sends `autofill.get {requestId,
    entryId}`. The portal answers with `autofill.respond {requestId,
    username?, password?, otp?}` and the device fills the fields. The secret
-   travels only in this exchange, at pick time. `username` goes into the
-   fields whose hint or type says user name or mail address; without one,
-   into the plain text field right before the password, or in a form without
-   a password into the focused one. A field whose hint
-   or type says something else (a postal code, a name, a search, a card) gets
-   nothing. `otp` goes into the fields whose hint contains `otp` or
-   `one-time-code`; without one, into the focused field if it isn't a text
-   field and has no hint for something else.
+   travels only in this exchange, at pick time. What a field is
+   for is read from its autofill hint first, then its type (of the HTML element
+   or the app), its name, id, label and placeholder, and last its place in the
+   form. `username` goes into one field: the one that says user name or mail
+   address, or the plain one right before the password, or in a form without a
+   password the focused one. `password` goes into the current password only. A
+   form that makes an account or sets a new password gets neither, and a field
+   for something else (a postal code, a name, a search, a card) or one that
+   isn't shown gets nothing. `otp` goes into the fields that say so; without
+   one, into the focused number field of a form without a password.
    With as many such fields as the code has characters, each gets one.
+   Then the device sends `autofill.done {requestId, entryId, filled,
+   reason?}` with the `requestId` of the query and the get. `filled` says that
+   Android got a value for at least one field; the device can't see what the app
+   does with it. Otherwise `reason` is `no_value` (the login has nothing for
+   these fields), `gone` (the app or the pick was closed before) or `failed`.
+   None comes for a request that was refused or not answered. A person at the
+   phone sees a short message when nothing was filled.
 4. The portal may also fill on its own with `autofill.fill {display,
    entryId, user?}`, which sends its own `autofill.get`, awaits the matching
    `autofill.respond`, and sets the secret on the focused field of the

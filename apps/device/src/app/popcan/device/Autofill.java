@@ -26,13 +26,18 @@ import android.service.autofill.FillResponse;
 import android.service.autofill.SaveCallback;
 import android.service.autofill.SaveRequest;
 import android.util.Log;
+import android.util.Pair;
 import android.view.View;
+import android.view.ViewStructure;
 import android.view.autofill.AutofillId;
 import android.view.autofill.AutofillValue;
 import android.widget.RemoteViews;
+import android.widget.Toast;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import org.json.JSONArray;
@@ -131,7 +136,8 @@ final class Autofill {
         if (structure == null || !fromClones.tryAcquire()) return null;
         try {
             Bundle out = new Bundle();
-            out.putParcelable("response", offers(App.instance, user, requestId, structure));
+            AutofillId focused = in.getParcelable("focused", AutofillId.class);
+            out.putParcelable("response", offers(App.instance, user, requestId, structure, focused));
             return out;
         } finally {
             fromClones.release();
@@ -147,10 +153,28 @@ final class Autofill {
     }
 
     private static final class Scan {
-        final List<AutofillFields.Field> fields = new ArrayList<>();
+        final List<Seen> fields = new ArrayList<>();
         final AutofillTargets<AutofillId> targets = new AutofillTargets<>();
+        final AutofillId focused;
         String webDomain = "";
         int budget = MAX_NODES;
+
+        Scan(AutofillId focused) {
+            this.focused = focused;
+        }
+    }
+
+    private static final class Seen {
+        final AutofillId id;
+        final String[] hints;
+        final String type, value;
+
+        Seen(AutofillId id, String[] hints, String type, String value) {
+            this.id = id;
+            this.hints = hints;
+            this.type = type;
+            this.value = value;
+        }
     }
 
     public static class Service extends AutofillService {
@@ -161,7 +185,9 @@ final class Autofill {
                 callback.onSuccess(null);
                 return;
             }
-            AssistStructure structure = ctxs.get(ctxs.size() - 1).getStructure();
+            FillContext last = ctxs.get(ctxs.size() - 1);
+            AssistStructure structure = last.getStructure();
+            AutofillId focused = last.getFocusedId();
             String requestId = UUID.randomUUID().toString();
             boolean clone = Clones.user() != 0;
             Bundle in = new Bundle();
@@ -177,10 +203,11 @@ final class Autofill {
                 } else if (clone) {
                     Bundle ask = new Bundle(in);
                     ask.putParcelable("structure", structure);
+                    ask.putParcelable("focused", focused);
                     Bundle out = Clones.ask(this, FILL, ask);
                     r = out == null ? null : out.getParcelable("response", FillResponse.class);
                 } else {
-                    r = offers(this, 0, requestId, structure);
+                    r = offers(this, 0, requestId, structure, focused);
                 }
                 callback.onSuccess(r);
             }, "popcan-autofill").start();
@@ -192,7 +219,7 @@ final class Autofill {
         }
     }
 
-    private static FillResponse offers(Context ctx, int user, String requestId, AssistStructure structure) {
+    private static FillResponse offers(Context ctx, int user, String requestId, AssistStructure structure, AutofillId focused) {
         if (ctx == null || !ready() || !pending.register(requestId)) return null;
         try {
             ComponentName component = structure.getActivityComponent();
@@ -200,13 +227,14 @@ final class Autofill {
             List<String> wire = new ArrayList<>();
             List<String> hex = new ArrayList<>();
             signers(ctx, user, pkg, wire, hex);
-            Scan scan = new Scan();
+            Scan scan = new Scan(focused);
             for (int i = 0; i < structure.getWindowNodeCount(); i++) {
                 WindowNode w = structure.getWindowNodeAt(i);
-                if (w.getRootViewNode() != null) walk(w.getRootViewNode(), scan);
+                if (w.getRootViewNode() != null) walk(w.getRootViewNode(), scan, true);
             }
+            if (scan.targets.all().isEmpty()) return null;
             String webDomain = AutofillIdentity.webDomain(pkg, hex, scan.webDomain);
-            List<AutofillFields.Field> fields = AutofillFields.normalize(scan.fields, MAX_FIELDS, Limits.ID, Limits.TEXT);
+            List<AutofillFields.Field> fields = AutofillFields.normalize(reported(scan), MAX_FIELDS, Limits.ID, Limits.TEXT);
             JSONObject query = new JSONObject().put("requestId", requestId).put("package", pkg).put("signers", new JSONArray(wire));
             if (user != 0) query.put("user", user);
             if (!webDomain.isEmpty()) query.put("webDomain", webDomain);
@@ -254,21 +282,75 @@ final class Autofill {
         }
     }
 
-    private static void walk(ViewNode n, Scan scan) {
+    private static List<AutofillFields.Field> reported(Scan scan) {
+        List<AutofillFields.Field> out = new ArrayList<>();
+        for (Seen f : scan.fields) out.add(new AutofillFields.Field(scan.targets.hint(f.id, f.hints), f.type, f.value));
+        return out;
+    }
+
+    private static void walk(ViewNode n, Scan scan, boolean shown) {
         if (scan.budget-- <= 0 || n == null) return;
         if (scan.webDomain.isEmpty() && n.getWebDomain() != null && !n.getWebDomain().isEmpty()) {
             String scheme = n.getWebScheme();
             scan.webDomain = scheme == null || scheme.isEmpty() ? n.getWebDomain() : scheme + "://" + n.getWebDomain();
         }
+        AutofillTargets.Shape s = shape(n);
+        if (s.tag.equalsIgnoreCase("form")) scan.targets.form(s.name, s.id);
         AutofillId id = n.getAutofillId();
+        s.focused = n.isFocused() || id != null && id.equals(scan.focused);
+        shown &= n.getVisibility() == View.VISIBLE;
         if (id != null && n.getAutofillType() != View.AUTOFILL_TYPE_NONE) {
-            String[] hints = n.getAutofillHints();
-            int inputType = n.getInputType();
             CharSequence text = n.getText();
-            scan.fields.add(new AutofillFields.Field(AutofillTargets.hint(hints), String.valueOf(inputType), text == null ? "" : text.toString()));
-            scan.targets.add(id, hints, inputType, n.isFocused());
+            scan.fields.add(new Seen(id, s.hints, String.valueOf(s.inputType), text == null ? "" : text.toString()));
+            if (n.getAutofillType() == View.AUTOFILL_TYPE_TEXT && (shown || s.focused)) scan.targets.add(id, s);
         }
-        for (int i = 0; i < n.getChildCount(); i++) walk(n.getChildAt(i), scan);
+        for (int i = 0; i < n.getChildCount(); i++) walk(n.getChildAt(i), scan, shown);
+    }
+
+    private static AutofillTargets.Shape shape(ViewNode n) {
+        AutofillTargets.Shape s = new AutofillTargets.Shape();
+        s.hints = n.getAutofillHints();
+        s.inputType = n.getInputType();
+        s.maxLength = n.getMaxTextLength();
+        s.placeholder = text(n.getHint());
+        s.label = text(n.getContentDescription());
+        s.id = text(n.getIdEntry());
+        ViewStructure.HtmlInfo html = n.getHtmlInfo();
+        if (html == null) return s;
+        s.tag = text(html.getTag());
+        if (html.getAttributes() == null) return s;
+        for (Pair<String, String> a : html.getAttributes()) {
+            if (a == null || a.first == null || a.second == null || a.second.isEmpty()) continue;
+            switch (a.first.toLowerCase(Locale.ROOT)) {
+                case "type":
+                    s.type = a.second;
+                    break;
+                case "name":
+                    s.name = a.second;
+                    break;
+                case "id":
+                    s.id = a.second;
+                    break;
+                case "label":
+                    s.label = a.second;
+                    break;
+                case "placeholder":
+                    s.placeholder = a.second;
+                    break;
+                case "autocomplete":
+                    if (s.hints == null || s.hints.length == 0) s.hints = a.second.trim().split("\\s+");
+                    break;
+                case "maxlength":
+                    if (a.second.matches("\\d{1,6}")) s.maxLength = Integer.parseInt(a.second);
+                    break;
+                default:
+            }
+        }
+        return s;
+    }
+
+    private static String text(CharSequence s) {
+        return s == null ? "" : AutofillFields.cap(s.toString(), Limits.TEXT);
     }
 
     private static FillResponse response(List<AutofillEntries.Entry> entries, Scan scan, String requestId, int user) {
@@ -285,7 +367,7 @@ final class Autofill {
             in.putExtra("requestId", requestId);
             in.putExtra("entryId", e.id);
             in.putParcelableArrayListExtra("usernameIds", new ArrayList<>(scan.targets.usernames()));
-            in.putParcelableArrayListExtra("passwordIds", new ArrayList<>(scan.targets.passwords));
+            in.putParcelableArrayListExtra("passwordIds", new ArrayList<>(scan.targets.passwords()));
             in.putParcelableArrayListExtra("otpIds", new ArrayList<>(scan.targets.codes()));
             PendingIntent pi = PendingIntent.getActivity(app, code++, in, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT);
             db.setAuthentication(pi.getIntentSender());
@@ -326,6 +408,8 @@ final class Autofill {
                 return;
             }
             pending.register(requestId);
+            boolean[] given = {false};
+            String[] failed = {null};
             Thread t = new Thread(() -> {
                 try {
                     if (entryId == null || entryId.isEmpty()) throw new IllegalStateException("no entryId");
@@ -334,18 +418,41 @@ final class Autofill {
                     if (!(v instanceof JSONObject)) throw new IllegalStateException("timeout");
                     JSONObject secret = (JSONObject) v;
                     if (secret.has("error")) throw new IllegalStateException("refused");
-                    Dataset ds = dataset(secret, users, passwords, otps);
+                    given[0] = true;
+                    Map<AutofillId, String> values = AutofillTargets.values(users, passwords, otps,
+                            secret.optString("username", ""), secret.optString("password", ""), secret.optString("otp", ""));
+                    if (values.isEmpty()) {
+                        failed[0] = "no_value";
+                        throw new IllegalStateException("no value for the fields");
+                    }
+                    Dataset ds = dataset(values);
                     Intent result = new Intent();
                     result.putExtra(android.view.autofill.AutofillManager.EXTRA_AUTHENTICATION_RESULT, ds);
                     setResult(RESULT_OK, result);
                 } catch (Exception e) {
+                    Log.w(App.TAG, "autofill pick: " + e);
+                    if (failed[0] == null) failed[0] = "failed";
                     setResult(RESULT_CANCELED);
                 } finally {
                     pending.cancel(requestId);
-                    runOnUiThread(this::finish);
+                    runOnUiThread(() -> end(entryId, given[0], failed[0]));
                 }
             }, "popcan-autofill-pick");
             t.start();
+        }
+
+        private void end(String entryId, boolean given, String failed) {
+            boolean gone = isFinishing() || isDestroyed();
+            String reason = failed != null ? failed : gone ? "gone" : null;
+            finish();
+            if (!given) return;
+            if (reason != null) Toast.makeText(this, R.string.device_autofill_not_filled, Toast.LENGTH_LONG).show();
+            try {
+                JSONObject done = new JSONObject().put("requestId", requestId).put("entryId", entryId).put("filled", reason == null);
+                Server.emit("autofill.done", reason == null ? done : done.put("reason", reason));
+            } catch (Exception e) {
+                Log.w(App.TAG, "autofill done: " + e);
+            }
         }
 
         @Override
@@ -354,18 +461,11 @@ final class Autofill {
             stop(requestId);
         }
 
-        private Dataset dataset(JSONObject secret, List<AutofillId> users, List<AutofillId> passwords, List<AutofillId> otps) {
+        private Dataset dataset(Map<AutofillId, String> values) {
             RemoteViews rv = new RemoteViews(getPackageName(), android.R.layout.simple_list_item_1);
             rv.setTextViewText(android.R.id.text1, AutofillEntries.isolate(getString(R.string.app_name)));
             Dataset.Builder db = new Dataset.Builder(rv);
-            String username = secret.optString("username", "");
-            String password = secret.optString("password", "");
-            String otp = secret.optString("otp", "");
-            if (!username.isEmpty() && users != null) for (AutofillId id : users) db.setValue(id, AutofillValue.forText(username), rv);
-            if (!password.isEmpty() && passwords != null) for (AutofillId id : passwords) db.setValue(id, AutofillValue.forText(password), rv);
-            if (!otp.isEmpty() && otps != null) {
-                for (int i = 0; i < otps.size(); i++) db.setValue(otps.get(i), AutofillValue.forText(AutofillTargets.part(otp, i, otps.size())), rv);
-            }
+            for (Map.Entry<AutofillId, String> v : values.entrySet()) db.setValue(v.getKey(), AutofillValue.forText(v.getValue()), rv);
             return db.build();
         }
     }

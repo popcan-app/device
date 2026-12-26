@@ -51,6 +51,13 @@ type AutofillGet struct {
 	EntryID   string `json:"entryId"`
 }
 
+type AutofillDone struct {
+	RequestID string `json:"requestId"`
+	EntryID   string `json:"entryId"`
+	Filled    bool   `json:"filled"`
+	Reason    string `json:"reason,omitempty"`
+}
+
 func (a API) AutofillOffer(ctx context.Context, p AutofillOffer) (Empty, error) {
 	return call[Empty](ctx, a, "autofill.offer", p)
 }

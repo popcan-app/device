@@ -241,6 +241,7 @@ func TestAutofillRoundTrip(t *testing.T) {
 			Fields: []proto.AutofillField{{Hint: "username", Type: "text", Value: "alice"}, {Hint: "password", Type: "password"}}}},
 		{proto.EventAutofillGet, proto.AutofillGet{RequestID: "r2", EntryID: "e1"}},
 		{proto.EventAutofillCancel, proto.RequestRef{RequestID: "r2"}},
+		{proto.EventAutofillDone, proto.AutofillDone{RequestID: "r2", EntryID: "e1", Reason: "no_value"}},
 	}
 	sub := c.Subscribe(16, "autofill.*")
 	for c.Connected() < 2 {
@@ -274,6 +275,11 @@ func TestAutofillRoundTrip(t *testing.T) {
 				r := v.(*proto.RequestRef)
 				if r.RequestID != "r2" {
 					t.Fatalf("cancel %+v", r)
+				}
+			case proto.EventAutofillDone:
+				d := v.(*proto.AutofillDone)
+				if *d != want.data {
+					t.Fatalf("done %+v", d)
 				}
 			}
 		case <-x.Done():

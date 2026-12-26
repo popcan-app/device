@@ -67,6 +67,7 @@ const (
 	EventAutofillQuery         = "autofill.query"
 	EventAutofillGet           = "autofill.get"
 	EventAutofillCancel        = "autofill.cancel"
+	EventAutofillDone          = "autofill.done"
 	EventComposeRequest        = "compose.request"
 	EventComposeCancel         = "compose.cancel"
 	EventCameraOpened          = "camera.opened"
@@ -301,6 +302,7 @@ var eventTypes = map[string]func() any{
 	EventAutofillQuery:         func() any { return new(AutofillQuery) },
 	EventAutofillGet:           func() any { return new(AutofillGet) },
 	EventAutofillCancel:        func() any { return new(RequestRef) },
+	EventAutofillDone:          func() any { return new(AutofillDone) },
 	EventComposeRequest:        func() any { return new(ComposeRequest) },
 	EventComposeCancel:         func() any { return new(RequestRef) },
 	EventCameraOpened:          func() any { return new(CameraOpened) },

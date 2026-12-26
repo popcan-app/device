@@ -1293,3 +1293,14 @@ Rejected:
 **RTP-Info in the media server.** `MyHandler::parsePlayResponse` ends the process when an entry of the header has no url of a known track or no `seq` or `rtptime`. The build turns these four aborts into the jump to the next entry, on x86_64 and arm64 (`build/mediaplayer/patch.py`), with the expected bytes checked as in DECISIONS 152.
 
 **Verified**: the rules, sockets, lookups and refusals on Debian 13 (amd64) with the kernel tests; that one instruction of the provider changes and its certificate stays; the changed places of both libraries in their disassembly. On a phone (amd64, CI): downloads of a direct app, through a route and with the route's listener away (`it/downloads_test.go`). **Not verified** on a phone: a long download of an app in the background, a stream with such a header.
+
+## 154. Autofill reads what a field is for, and says whether it filled (2026-12-26, amends 105, 145)
+
+- **Why nothing was filled.** Chromium gives a field no input type, only its HTML. A field without `autocomplete` was therefore neither text nor password for `AutofillTargets`, and the touched one counted as a field for a code. The login then had no value for it, Android refuses to build a dataset without one, and the pick ended as cancelled with nothing in its answer.
+- **What counts, in this order.** The autofill hint, the type of the HTML element or of the app's field, the words in its name, id, label and placeholder (`AutofillWords`), and its place in the form. The words are English with a few of the user name in other European languages; a form in any other language is filled by type and place. The focused field comes from Android's request, because Chromium does not mark it.
+- **An old password stays out of a new account.** A form with a new password, a repeated one, a user name beside a mail address, or a person's names gets neither user name nor password. In a form that changes a password only the current one is filled. When two password fields say nothing it counts as a new account: a login missed is typed by hand, a login given to the wrong field may be saved as the new one.
+- **Fields that aren't shown get nothing**, and a form with nothing to fill offers nothing and asks nobody.
+- **The phone says how it ended** (`autofill.done`), with the request's own id. `filled` means that Android got a value for a field. What the app did with it the phone does not know: Android tells the service nothing, and reading the screen would need the reader, which may be off.
+- **Which app or site it is** is decided as before (105); nothing of the form's words goes into that.
+
+**Verified**: the table of forms in `AutofillFormsTest` and the Java sources against the SDK. **Not run on a phone yet**: `TestAutofillPlainPage`, `TestAutofillForm`.

@@ -110,8 +110,14 @@ func fillLogin(t *testing.T, user int, hint, focus, filled string) string {
 	if !ok || g.EntryID != secretUser {
 		t.Fatalf("autofill.get for %q, %t", g.EntryID, ok)
 	}
+	if g.RequestID != q.RequestID {
+		t.Fatalf("autofill.get for request %q, want %q", g.RequestID, q.RequestID)
+	}
 	if _, err := dev.AutofillRespond(ctx, proto.AutofillResponse{RequestID: g.RequestID, Username: secretUser, Password: secretPass, OTP: secretCode}); err != nil {
 		t.Fatalf("autofill.respond: %v", err)
+	}
+	if d, ok := nextEvent[proto.AutofillDone](t, sub, proto.EventAutofillDone, 20*time.Second); !ok || d != (proto.AutofillDone{RequestID: q.RequestID, EntryID: secretUser, Filled: true}) {
+		t.Fatalf("autofill.done: %+v, %t", d, ok)
 	}
 	probeLogged(t, since, "login "+id+" "+filled)
 	return id
@@ -125,6 +131,7 @@ func TestAutofillForm(t *testing.T) {
 			t.Run(hint+" "+focus, func(t *testing.T) { fillLogin(t, 0, hint, focus, secretFilled) })
 		}
 	}
+	t.Run("a form without hints", func(t *testing.T) { fillLogin(t, 0, "", "user", secretFilled) })
 	t.Run("a field for something else", func(t *testing.T) {
 		since := time.Now().UnixMilli() - 1000
 		id := fillLogin(t, 0, "postalCode", "user", secretNoCode)
@@ -139,6 +146,64 @@ func TestAutofillForm(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestAutofillPlainPage(t *testing.T) {
+	phase(t, "")
+	needLogins(t)
+	for name, c := range map[string]struct {
+		field  int
+		secret proto.AutofillResponse
+		says   string
+		done   proto.AutofillDone
+	}{
+		"both fields":     {0, proto.AutofillResponse{Username: secretUser, Password: secretPass}, fmt.Sprintf("got %s %d", secretUser, len(secretPass)), proto.AutofillDone{Filled: true}},
+		"from the second": {1, proto.AutofillResponse{Username: secretUser, Password: secretPass}, fmt.Sprintf("got %s %d", secretUser, len(secretPass)), proto.AutofillDone{Filled: true}},
+		"no value for it": {0, proto.AutofillResponse{OTP: secretCode}, "got nothing", proto.AutofillDone{Reason: "no_value"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := ctxFor(t, 2*time.Minute)
+			sub := dev.Subscribe(64, "autofill.*")
+			defer sub.Close()
+			page := `<meta name=viewport content=width=device-width><form><p><input type=text oninput=say()><p><input type=password oninput=say()></form>` +
+				`<p id=o>got nothing</p><script>function say(){var f=document.forms[0];o.textContent='got '+f[0].value+' '+f[1].value.length}</script>`
+			launchIn(t, 0, url.Values{"web": {"data:text/html," + url.PathEscape(page)}})
+			if _, err := dev.UiWait(ctx, proto.UIWait{Selector: proto.Selector{Text: "got nothing"}, TimeoutMs: 20000}); err != nil {
+				t.Fatalf("the page: %v", err)
+			}
+			editable := true
+			if _, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{Editable: &editable, Index: &c.field}, Action: "click"}); err != nil {
+				t.Fatalf("touching the field: %v", err)
+			}
+			q, ok := nextEvent[proto.AutofillQuery](t, sub, proto.EventAutofillQuery, 20*time.Second)
+			if !ok || len(q.Fields) != 2 || q.Fields[0].Hint != "username" || q.Fields[1].Hint != "password" {
+				t.Fatalf("autofill.query: %+v, %t", q.Fields, ok)
+			}
+			if _, err := dev.AutofillOffer(ctx, proto.AutofillOffer{RequestID: q.RequestID, Entries: []proto.AutofillEntry{{ID: "e1", Label: "Trial Shop", Username: "erin"}}}); err != nil {
+				t.Fatalf("autofill.offer: %v", err)
+			}
+			if _, err := dev.UiWait(ctx, proto.UIWait{Selector: proto.Selector{Text: "erin"}, TimeoutMs: 15000}); err != nil {
+				t.Fatalf("the sheet: %v", err)
+			}
+			if _, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{Text: "erin"}, Action: "click"}); err != nil {
+				t.Fatalf("picking the login: %v", err)
+			}
+			g, ok := nextEvent[proto.AutofillGet](t, sub, proto.EventAutofillGet, 20*time.Second)
+			if !ok || g.RequestID != q.RequestID {
+				t.Fatalf("autofill.get: %+v, %t", g, ok)
+			}
+			c.secret.RequestID, c.done.RequestID, c.done.EntryID = g.RequestID, g.RequestID, "e1"
+			if _, err := dev.AutofillRespond(ctx, c.secret); err != nil {
+				t.Fatalf("autofill.respond: %v", err)
+			}
+			if d, ok := nextEvent[proto.AutofillDone](t, sub, proto.EventAutofillDone, 20*time.Second); !ok || d != c.done {
+				t.Fatalf("autofill.done: %+v, %t", d, ok)
+			}
+			if _, err := dev.UiWait(ctx, proto.UIWait{Selector: proto.Selector{Text: c.says}, TimeoutMs: 15000}); err != nil {
+				t.Fatalf("the page does not say %q: %v", c.says, err)
+			}
+		})
+	}
 }
 
 func loginProfile(ctx context.Context, t *testing.T, name string) int {

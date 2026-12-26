@@ -26,6 +26,7 @@
     <string name="common_state_on">On</string>
     <string name="common_time_today">Today</string>
     <string name="common_time_yesterday">Yesterday</string>
+    <string name="device_autofill_not_filled">This login was not filled in. Copy it from Stash and paste it here.</string>
     <string name="device_compose_email">Email</string>
     <string name="device_compose_messages">Messages</string>
     <string name="device_compose_phone">Phone</string>

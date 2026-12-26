@@ -823,7 +823,7 @@ public class MainActivity extends Activity {
             fields[i] = new android.widget.EditText(this);
             fields[i].setHint(names[i]);
             fields[i].setInputType(types[i]);
-            fields[i].setAutofillHints(hints[i]);
+            if (!codeHint.isEmpty()) fields[i].setAutofillHints(hints[i]);
             root.addView(fields[i]);
         }
         for (int i = 0; i < names.length; i++) {
