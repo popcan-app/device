@@ -1304,3 +1304,33 @@ Rejected:
 - **A screen may name more than one site**: a page with a frame of another site, or two web views of one app. The site is that of the touched field, and only the fields under the same site name are filled. Before, it was the first one on the screen, for every field. What an app or page is trusted with stays as before (105); nothing of the form's words goes into that.
 
 **Verified** on a phone (amd64): plain, named and hinted fields, fields outside a form, a search and a company beside the login, hidden fields, two forms on a page, sign-up forms, a form in two steps, a page that adds a field while the list is open, a frame of another site, and two apps (`TestAutofillPlainPage`, `TestAutofillForm` and by hand in Chromium). Chromium asks for no autofill on a `data:` page.
+
+## 155. A TCP connection begins only at a listener of its owner (2026-12-26, amends 69, 150)
+
+DECISIONS 150 relied on conntrack to begin a new entry when the port of a finished TCP connection is used again. It does so only when it saw the end in one of two ways: a FIN that began the close, or a reset from the side that now connects. Otherwise it takes the new SYN for a stray packet of the old connection and passes it on with the old translation, without asking the NAT rules.
+
+| How the earlier connection ended | What conntrack does with a SYN from the same port |
+|---|---|
+| FIN from either side, then closed by both | a new entry |
+| reset by the client, nothing after it | a new entry |
+| reset by the listener | the old entry, for 10 s |
+| reset by the client while the listener's FIN was on its way | the old entry, for 10 s |
+| never answered | the old entry, for 2 minutes |
+| closed by one side only | the old entry, for 1 to 2 minutes |
+
+- **A reset ends the entry.** `nf_conntrack_tcp_timeout_close` is 0 in the phone's network namespace, set each time rules are applied. The reset itself still finds the entry, everything after it does not. Packets that come later have no translation, reach no socket and are answered with a reset on `lo`.
+- **A check behind the redirects.** For the other cases, and where the setting can't be written, a translated SYN may go only to a listener of its owner's choice: the DNS listener for owners steered to it, the route's ports, the MITM port for owners with `mitm`. Anything else is reset. A redirect always leads to 127.0.0.1 or ::1, so what another table leads elsewhere, such as Docker's resolver at 127.0.0.11, isn't looked at. What should be translated and isn't was refused before (`closed_out`).
+- **Refused, not repaired.** An entry can't be removed from a rule, and removing it from outside comes after the SYN. The app sees one refused connection, and its next one has another port.
+- **What the check doesn't tell apart:** an owner with `mitm` and one without on the same route, when the first connection was never answered. The second then goes to the route's listener undecrypted.
+
+Rejected:
+
+| Option | Why not |
+|---|---|
+| Conntrack zones for TCP too | the acknowledgement of the listener's FIN comes from a socket in TIME_WAIT, which has no owner, whenever the app closes first. In a zone it would lose its translation; dropped, each such connection leaves the listener repeating its FIN |
+| Refuse every SYN on an old entry | a repeated SYN of a connection still being opened is one too |
+| Delete entries on conntrack's events | the event comes after the port is free |
+
+**Large states.** The kernel answers every message of a change, and the default socket buffers hold the answers for about three routes. popcan-net asks for 8 MiB both ways, and sends the owners of a map in parts of 500, because one message holds about 1,600.
+
+**Verified** on Debian 13 (Linux 6.12, amd64) with the kernel tests. **Not verified**: a phone with these rules, an Alpine kernel, arm64.

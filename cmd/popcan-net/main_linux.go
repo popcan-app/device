@@ -6,15 +6,20 @@ import (
 	"flag"
 	"log"
 	"net"
+	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/popcan-app/device/internal/peer"
 )
 
-const maxConns = 8
+const (
+	maxConns   = 8
+	cutTimeout = "/proc/sys/net/netfilter/nf_conntrack_tcp_timeout_close"
+)
 
 type linuxKernel struct{}
 
@@ -22,8 +27,23 @@ func (linuxKernel) apply(rs Ruleset) error {
 	if err := applyTable(rs); err != nil {
 		return err
 	}
+	if !rs.empty() {
+		if err := forgetCut(); err != nil {
+			log.Printf("connections that were cut: %v", err)
+		}
+	}
 	_, err := ensurePolicy(rs.Policy, rs.IPv6)
 	return err
+}
+
+// Linux keeps the entry of a connection that was cut for 10 s, and the next
+// one from its port may be taken for a part of it.
+func forgetCut() error {
+	b, err := os.ReadFile(cutTimeout)
+	if err != nil || strings.TrimSpace(string(b)) == "0" {
+		return err
+	}
+	return os.WriteFile(cutTimeout, []byte("0"), 0)
 }
 
 func (linuxKernel) repair(rs Ruleset) (bool, error) {
@@ -85,7 +105,7 @@ func main() {
 
 	d := &daemon{k: linuxKernel{}, path: *statePath, logf: log.Printf}
 	d.caps = probe()
-	log.Printf("available: redirect=%t tproxy=%t ipv6=%t dns=%t zones=%t", d.caps.Redirect, d.caps.TProxy, d.caps.IPv6, d.caps.DNS, d.caps.Zones)
+	log.Printf("available: redirect=%t tproxy=%t ipv6=%t dns=%t zones=%t led=%t", d.caps.Redirect, d.caps.TProxy, d.caps.IPv6, d.caps.DNS, d.caps.Zones, d.caps.Led)
 	d.load()
 	d.g = &guardian{k: linuxGuard{}, path: *guardConfig, container: loadContainer(*containerPath, *resolvConf, log.Printf), logf: log.Printf}
 	if cfg, err := loadGuardConfig(*guardConfig); err != nil {

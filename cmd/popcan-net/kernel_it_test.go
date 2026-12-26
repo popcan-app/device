@@ -571,11 +571,30 @@ func ask(fd int, to unix.Sockaddr) string {
 	return string(b[:n])
 }
 
+// A SYN that meets the listener's end of the port's last connection just as it
+// closes is lost, and Linux repeats it after a second.
+const synRepeated = 5
+
 func askFrom(t *testing.T, uid, port, typ int, ip string) string {
+	t.Helper()
+	return askWithin(t, uid, port, typ, ip, &unix.Timeval{Sec: synRepeated})
+}
+
+func askBriefly(t *testing.T, uid, port, typ int, ip string) string {
+	t.Helper()
+	return askWithin(t, uid, port, typ, ip, &unix.Timeval{Usec: 700000})
+}
+
+func askWithin(t *testing.T, uid, port, typ int, ip string, wait *unix.Timeval) string {
 	t.Helper()
 	fam, to := sockAddr(ip, 53)
 	fd := resolverSocket(t, uid, fam, typ, port)
 	defer unix.Close(fd)
+	if typ == unix.SOCK_STREAM {
+		for _, o := range []int{unix.SO_RCVTIMEO, unix.SO_SNDTIMEO} {
+			_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, o, wait)
+		}
+	}
 	if typ == unix.SOCK_STREAM {
 		_ = unix.SetsockoptLinger(fd, unix.SOL_SOCKET, unix.SO_LINGER, &unix.Linger{Onoff: 1})
 	}
@@ -791,7 +810,7 @@ func TestKernelSharedPortUnanswered(t *testing.T) {
 	for _, typ := range []int{unix.SOCK_DGRAM, unix.SOCK_STREAM} {
 		for _, o := range sharedOwners[2:] {
 			port++
-			_ = askFrom(t, 1000, port, typ, nobodyFar)
+			_ = askBriefly(t, 1000, port, typ, nobodyFar)
 			if got := askFrom(t, o.uid, port, typ, nobodyFar); got != o.want && !(typ == unix.SOCK_STREAM && refused(got)) {
 				t.Errorf("type %d: uid %d after a lookup nobody answered: %q", typ, o.uid, got)
 			}

@@ -17,6 +17,7 @@ const (
 	dnsPrio    = -110
 	closedPrio = -90
 	zonePrio   = -210
+	ledPrio    = -95
 	dotPort    = 853
 	closedAll  = "closed"
 	closedMitm = "closed_mitm"
@@ -31,6 +32,7 @@ type Caps struct {
 	IPv6     bool `json:"ipv6"`
 	DNS      bool `json:"dns"`
 	Zones    bool `json:"-"`
+	Led      bool `json:"-"`
 }
 
 type op int
@@ -68,6 +70,9 @@ const (
 	opAbout4
 	opAbout6
 	opSetZone
+	opSYN
+	opLed
+	opNotHome
 )
 
 const (
@@ -271,6 +276,47 @@ func answersZone(port int, fams ...uint32) []rule {
 	return out
 }
 
+// Linux opens a TCP connection on the entry of an earlier one with the same
+// addresses and ports when that one was never answered or was cut in a way
+// conntrack does not take for its end, and the entry's listener comes with it.
+// So a connection may only begin at a listener of its owner.
+func ledTo(port int, then ...stmt) rule {
+	return append(rule{{op: opL4proto, n: tcp}, {op: opSYN}, {op: opLed}, {op: opDport, n: uint32(port)}}, then...)
+}
+
+func ledChain(c Choice) string {
+	if c.Mitm {
+		return mitmChain(c.Route, "led")
+	}
+	return routeChain(c.Route, "led")
+}
+
+func ledChains(s State, caps Caps) []chain {
+	var out []chain
+	add := func(c Choice, ports ...int) {
+		ch := chain{name: ledChain(c), kind: hFlt}
+		for _, p := range ports {
+			ch.rules = append(ch.rules, rule{{op: opDport, n: uint32(p)}, {op: opAccept}})
+		}
+		ch.rules = append(ch.rules, rule{{op: opRejectTCP}})
+		out = append(out, ch)
+	}
+	if s.Mitm != nil {
+		add(Choice{Route: direct, Mitm: true}, s.Mitm.TCP)
+	}
+	for _, r := range s.Routes {
+		ports := []int{r.TCP}
+		if caps.udpMode(r) == udpDNS {
+			ports = append(ports, r.DNS)
+		}
+		add(Choice{Route: r.ID}, ports...)
+		if s.Mitm != nil {
+			add(Choice{Route: r.ID, Mitm: true}, append(ports, s.Mitm.TCP)...)
+		}
+	}
+	return out
+}
+
 func compile(s State, caps Caps) Ruleset {
 	rs := Ruleset{IPv6: caps.IPv6}
 	steered := State{Routes: s.Routes, Mitm: s.Mitm, UIDs: map[uint32]Choice{}}
@@ -309,6 +355,16 @@ func compile(s State, caps Caps) Ruleset {
 		steered.UIDs[uid] = Choice{Route: direct}
 	}
 	if len(steered.UIDs) == 0 && !rest {
+		if rs.DNS != nil && caps.Led && caps.Redirect {
+			led := chain{name: "led", kind: hFlt, hook: "output", priority: ledPrio, rules: []rule{
+				ledTo(s.DNS.Port, stmt{op: opBPF, s: progDNS}, stmt{op: opAccept}),
+				ledTo(s.DNS.Port, stmt{op: opRejectTCP}),
+			}}
+			rs.DNS.V4 = append(rs.DNS.V4, led)
+			if caps.IPv6 {
+				rs.DNS.V6 = append(rs.DNS.V6, led)
+			}
+		}
 		return rs
 	}
 	routed := s.routed()
@@ -325,6 +381,7 @@ func compile(s State, caps Caps) Ruleset {
 		}
 		return append(out, held...)
 	}
+	dns := s.DNS
 	s = steered
 	natOut := chain{name: "nat_out", kind: hNat, hook: "output", priority: -100, rules: []rule{{{op: opOifLo}, {op: opAccept}}}}
 	mangleOut := chain{name: "mangle_out", kind: hMgl, hook: "output", priority: -150, rules: []rule{{{op: opOifLo}, {op: opAccept}}}}
@@ -334,6 +391,10 @@ func compile(s State, caps Caps) Ruleset {
 		{{op: opLocal}, {op: opAccept}},
 	}}
 	zone := chain{name: "zone_out", kind: hFlt, hook: "output", priority: zonePrio}
+	led := chain{name: "led_out", kind: hFlt, hook: "output", priority: ledPrio, rules: []rule{{{op: opNfproto, n: v4}, {op: opNotHome}, {op: opAccept}}}}
+	if rs.DNS != nil {
+		led.rules = append(led.rules, ledTo(dns.Port, stmt{op: opBPF, s: progDNS}, stmt{op: opAccept}))
+	}
 	var lookups []rule
 	zoned := map[int]bool{}
 	for _, r := range s.Routes {
@@ -349,6 +410,11 @@ func compile(s State, caps Caps) Ruleset {
 		rs.Progs = append(rs.Progs, prog)
 		match := stmt{op: opBPF, s: name}
 		natOut.rules = append(natOut.rules, rule{{op: opL4proto, n: tcp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "tcp")}})
+		at := r.TCP
+		if caps.udpMode(r) == udpDNS {
+			at = r.DNS
+		}
+		led.rules = append(led.rules, ledTo(at, match, stmt{op: opAccept}))
 		if caps.udpMode(r) == udpDNS {
 			natOut.rules = append(natOut.rules, rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "dns")}})
 			if caps.Zones && caps.Redirect {
@@ -441,6 +507,12 @@ func compile(s State, caps Caps) Ruleset {
 		rs.Progs = append(rs.Progs, others)
 		closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
 	}
+	starts := rule{{op: opL4proto, n: tcp}, {op: opSYN}, {op: opLed}}
+	led.rules = append(led.rules, append(slices.Clone(starts), stmt{op: opVmap, s: "led_policy"}))
+	if rest && !def.Reject {
+		led.rules = append(led.rules, append(slices.Clone(starts), stmt{op: opApps}, stmt{op: opGoto, s: ledChain(def.Choice)}))
+	}
+	led.rules = append(led.rules, append(slices.Clone(starts), stmt{op: opRejectTCP}))
 	pre := chain{name: "pre", kind: hFlt, hook: "prerouting", priority: -150}
 	var routes []chain
 	for i, r := range s.Routes {
@@ -502,6 +574,7 @@ func compile(s State, caps Caps) Ruleset {
 	udpMap := vmap{name: "udp_policy"}
 	dnsMap := vmap{name: "dns_policy"}
 	closedMap := vmap{name: "closed_policy"}
+	ledMap := vmap{name: "led_policy"}
 	for _, uid := range s.sortedUIDs() {
 		c := s.UIDs[uid]
 		tcpMap.elements = append(tcpMap.elements, element{uid, tcpOf(c)})
@@ -511,6 +584,11 @@ func compile(s State, caps Caps) Ruleset {
 			refuse = closedAll
 		}
 		closedMap.elements = append(closedMap.elements, element{uid, refuse})
+		at := closedAll
+		if c.Route != direct || c.Mitm {
+			at = ledChain(c)
+		}
+		ledMap.elements = append(ledMap.elements, element{uid, at})
 		if d := dnsOf(c); d != "" || rest {
 			dnsMap.elements = append(dnsMap.elements, element{uid, d})
 		}
@@ -520,7 +598,13 @@ func compile(s State, caps Caps) Ruleset {
 		zone.rules = append(append(zone.rules, rule{{op: opOifLo}, {op: opAccept}}), lookups...)
 		rs.Chains = append(rs.Chains, zone)
 	}
-	rs.Chains = append(rs.Chains, natOut, mangleOut, closed)
+	rs.Chains = append(rs.Chains, natOut, mangleOut)
+	if caps.Led && caps.Redirect {
+		rs.Maps = append(rs.Maps, ledMap)
+		rs.Chains = append(rs.Chains, led)
+		routes = append(routes, ledChains(s, caps)...)
+	}
+	rs.Chains = append(rs.Chains, closed)
 	if rs.Policy {
 		in := chain{name: "in", kind: hFlt, hook: "input", priority: 0, rules: []rule{
 			{{op: opIifLo}, {op: opMarkBit}, {op: opOwned}, {op: opAccept}},
@@ -560,6 +644,12 @@ func (s stmt) String() string {
 		return fmt.Sprintf("@th,%d,16 %d", 8*about6, s.n)
 	case opSetZone:
 		return fmt.Sprintf("ct zone set %d", s.n)
+	case opSYN:
+		return "tcp flags & (fin | syn | rst | ack) == syn"
+	case opLed:
+		return "ct status dnat"
+	case opNotHome:
+		return "ip daddr != 127.0.0.1"
 	case opDportNot:
 		return fmt.Sprintf("th dport != %d", s.n)
 	case opIifLo:

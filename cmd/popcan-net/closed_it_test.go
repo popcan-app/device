@@ -150,7 +150,10 @@ func closedClient(mode, addr string) {
 				if err != nil {
 					return
 				}
-				go func() { _, _ = io.Copy(c, c) }()
+				go func() {
+					_, _ = io.Copy(c, c)
+					_ = c.Close()
+				}()
 			}
 		}()
 		l, err := net.Listen("tcp", ":7000")

@@ -19,6 +19,7 @@ import (
 
 const (
 	natRangeProtoSpecified = 0x2
+	ipsDstNAT              = 0x20
 	elementsPart           = 500
 	changeSize             = 8 << 20
 )
@@ -87,6 +88,13 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 		case opSetZone:
 			out = append(out, &expr.Immediate{Register: 1, Data: binaryutil.NativeEndian.PutUint16(uint16(s.n))},
 				&expr.Ct{Key: expr.CtKeyZONE, Register: 1, SourceRegister: true})
+		case opSYN:
+			out = append(out, &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: 13, Len: 1},
+				&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 1, Mask: []byte{0x17}, Xor: []byte{0}}, eq([]byte{0x02}))
+		case opLed:
+			out = append(out, &expr.Ct{Register: 1, Key: expr.CtKeySTATUS}, masked(ipsDstNAT, 0), eq(binaryutil.NativeEndian.PutUint32(ipsDstNAT)))
+		case opNotHome:
+			out = append(out, &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 16, Len: 4}, ne([]byte{127, 0, 0, 1}))
 		case opDportNot:
 			out = append(out, dport(), ne(binaryutil.BigEndian.PutUint16(uint16(s.n))))
 		case opIifLo:
@@ -379,7 +387,7 @@ func probeRule(rs ...rule) bool {
 	for _, r := range rs {
 		ch := nat
 		for _, s := range r {
-			if s.op == opSetZone {
+			if s.op == opSetZone || s.op == opLed {
 				ch = raw
 			}
 			if s.op == opTProxy4 || s.op == opTProxy6 {
@@ -410,6 +418,7 @@ func probe() Caps {
 	}
 	c.IPv6 = c.Redirect && probeRule(six...)
 	c.Zones = probeRule(answersZone(9, v4, v6)...)
+	c.Led = probeRule(ledTo(9, stmt{op: opRejectTCP}))
 	c.DNS = c.Redirect && probeDNS() == nil
 	return c
 }
