@@ -14,8 +14,10 @@ import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.net.SocketAddress;
 import java.net.URL;
 import java.net.URLConnection;
 import java.net.UnknownHostException;
@@ -129,7 +131,18 @@ public final class PopcanDownloads {
             }
         }
 
-        /** Whether the other end cut the connection or never took it: what the app's route refuses ends so. */
+        /** A connection nobody took is closed before anybody can ask its state. */
+        @Override
+        public void connect(SocketAddress to, int timeout) throws IOException {
+            try {
+                super.connect(to, timeout);
+            } catch (ConnectException e) {
+                if (steered) keepTrying();
+                throw e;
+            }
+        }
+
+        /** Whether the other end cut the connection: what the app's route refuses ends so. */
         private boolean refused() {
             try {
                 Object fd = Socket.class.getMethod("getFileDescriptor$").invoke(this);

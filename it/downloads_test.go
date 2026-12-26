@@ -172,8 +172,15 @@ func TestRefusedDownloadWaits(t *testing.T) {
 		}
 		eventually(t, 10*time.Second, "try "+strconv.Itoa(try+2)+" of a refused download", func() bool { return refused.Load() > before })
 	}
+	_ = l.Close()
+	for range 2 {
+		time.Sleep(3 * time.Second)
+		if _, err := dev.NetDownloadsRetry(ctxFor(t, time.Minute), proto.NetDownloadsRetry{UIDs: []int{probeUID}}); err != nil {
+			t.Fatalf("net.downloads.retry while nobody listens: %v", err)
+		}
+	}
 	was := up.toFar(unix.IPPROTO_TCP)
-	time.Sleep(2 * time.Second)
+	time.Sleep(3 * time.Second)
 	choose(t, proto.NetAppChoice{Package: probePkg, Route: proto.Some("direct")})
 	eventually(t, 12*time.Second, "the refused download starts once its app is direct", func() bool { return up.toFar(unix.IPPROTO_TCP) > was })
 }

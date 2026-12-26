@@ -47,6 +47,8 @@ if grep -E 'Ljava/net/(URL;\.open|Socket;|DatagramSocket;)|Landroid/net/Network;
 fi
 "$BT/dexdump" patched/classes2.dex | grep -q "Class descriptor  : 'Lcom/android/providers/downloads/PopcanDownloads;'"
 "$BT/dexdump" -f patched/classes.dex > names.txt
-[ "$(grep -cxE " +name +: '(mInfoDelta|mNumFailed)'" names.txt)" -ge 2 ]
+names() { grep -A1 -F "(in Lcom/android/providers/downloads/$1;)" names.txt | grep -qF "'$2'"; }
+names DownloadThread mInfoDelta
+names 'DownloadThread$DownloadInfoDelta' mNumFailed
 cd .. && rm -rf check
 chmod 755 /out && chmod 644 /out/DownloadProvider.apk
