@@ -13,7 +13,6 @@ import (
 
 const (
 	logdSocket = "/dev/socket/logdw"
-	logTag     = "popcan-net"
 	logInfo    = 4
 	maxLogLine = 4000
 )

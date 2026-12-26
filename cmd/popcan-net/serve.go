@@ -34,6 +34,7 @@ type daemon struct {
 	logf    func(format string, a ...any)
 	g       *guardian
 	clients map[chan struct{}]bool
+	log     journal
 }
 
 // steered tells whether a listener or a rule of Popcan may refuse what uid sends.
@@ -213,6 +214,8 @@ func (d *daemon) call(req request) (any, *failure) {
 		return struct{}{}, nil
 	case "state":
 		return d.status(), nil
+	case "log":
+		return map[string][]logLine{"lines": d.log.lines()}, nil
 	case "rules":
 		return map[string]string{"text": compile(d.state, d.caps).Text()}, nil
 	case "apply":

@@ -196,6 +196,19 @@ func (a API) NetState(ctx context.Context) (NetState, error) {
 	return call[NetState](ctx, a, "net.state", nil)
 }
 
+type NetLogLine struct {
+	Time    int64  `json:"time"`
+	Message string `json:"message"`
+}
+
+type NetLog struct {
+	Lines []NetLogLine `json:"lines"`
+}
+
+func (a API) NetLog(ctx context.Context) (NetLog, error) {
+	return call[NetLog](ctx, a, "net.log", nil)
+}
+
 func (a API) NetRoutesSet(ctx context.Context, p NetRoutesSet) (NetState, error) {
 	return call[NetState](ctx, a, "net.routes.set", p)
 }

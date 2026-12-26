@@ -135,7 +135,7 @@ final class Server {
                 hello.getJSONArray("features").put("dnsSteering").put("contactsVisibility").put("contactsGuard");
                 hello.getJSONArray("features").put("audioOut");
                 AppSettings.features(hello.getJSONArray("features"));
-                hello.getJSONArray("features").put("pendingChoices").put("guardedBinds").put("netHeld").put("downloadsByApp").put("downloadsRetry");
+                hello.getJSONArray("features").put("pendingChoices").put("guardedBinds").put("netHeld").put("downloadsByApp").put("downloadsRetry").put("netLog");
                 hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief").put("readingModes").put("calendarAccounts").put("calendarOccurrences").put("profileLogins").put("notificationUsers");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
@@ -409,6 +409,8 @@ final class Server {
                 return Input::key;
             case "net.state":
                 return p -> Network.state();
+            case "net.log":
+                return p -> Network.request("log", new JSONObject());
             case "net.routes.set":
                 return Network::setRoutes;
             case "net.default.set":

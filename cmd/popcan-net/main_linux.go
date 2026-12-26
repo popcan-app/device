@@ -104,8 +104,8 @@ func main() {
 		return
 	}
 
-	log.SetOutput(io.MultiWriter(os.Stderr, androidLog(logdSocket)))
 	d := &daemon{k: linuxKernel{}, path: *statePath, logf: log.Printf}
+	log.SetOutput(io.MultiWriter(&d.log, os.Stderr, androidLog(logdSocket)))
 	d.caps = probe()
 	log.Printf("available: redirect=%t tproxy=%t ipv6=%t dns=%t zones=%t led=%t timeout=%t", d.caps.Redirect, d.caps.TProxy, d.caps.IPv6, d.caps.DNS, d.caps.Zones, d.caps.Led, d.caps.Timeout)
 	d.load()

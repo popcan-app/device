@@ -11,6 +11,7 @@ Abstract `@popcan.net`, one JSON object per line, the same framing as `@popcan.d
 | `ping` | | `{}` |
 | `state` | | `{available:{redirect, tproxy, ipv6, dns, led, timeout}, applied, error?, routes:[id], uids, resolver, held?:[uid]}` |
 | `apply` | `{routes:[Route], mitm?:Mitm, dns?:{port, resolver?}, default?:{route, mitm?, dns?, reject?}, uids:{"<uid>":{route, mitm?, dns?}}, senders?:[uid]}` | as `state`, after the rules were replaced |
+| `log` | | `{lines:[{time, message}]}`: what it said since it started, the first 16 lines and the newest 48, each at most 1000 bytes; `time` is ms since the epoch |
 | `rules` | | `{text}`: the rules as rendered now, in nft's syntax |
 | `flushDns` | `{netIds:[n]}` | runs `service call dnsresolver 11 i32 <n>` for each |
 | `guard` | | `{applied, error?, ports, extraPorts, extraSubnets, interfaces, subnets, dns, binds}`: the app isolation table as applied now, and whether app binds of its ports are refused |
@@ -23,7 +24,7 @@ A line `{"event":"state"}` without an `id` comes on every connection when the 2 
 
 ## Log
 
-What it says, the start line with what the kernel takes included, goes to Android's log (`/dev/socket/logdw`, tag `popcan-net`), a ring buffer that `logs.read` shows. `-guard` and `-masquerade`, which run before Android's log, write to stderr only.
+What it says, the start line with what the kernel takes included, is kept in memory and answered by `log`, and goes to Android's log (`/dev/socket/logdw`, tag `popcan-net`). That is a ring buffer other programs fill, within seconds while the phone starts. `-guard` and `-masquerade`, which run before Android's log, write to stderr only.
 
 ## Guarantees
 

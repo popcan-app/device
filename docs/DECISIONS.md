@@ -1384,7 +1384,7 @@ The owner had windows with pages, Chromium's process died, agents opened many wi
 
 Popcan makes room before it opens a window, but one the owner opens in Chromium itself asks nobody, and with 20 windows of agents Chromium ends it at once. An agent's window therefore opens only while two places stay free, one where Chromium takes 5. When the owner's own window takes one, agents' windows used longest ago give way within about a second, by the rules of 156, so the next also finds a place. When the owner opens more than that within the second, or agents' windows are all in use, Chromium still refuses.
 
-## 160. What popcan-net says is in Android's log (2026-12-26)
+## 160. What popcan-net says is in Android's log (2026-12-26, amended by 162)
 
 init gives a service no output, so the start line and every error were lost. popcan-net writes them to logd's socket itself, as liblog does, and `logs.read` shows them under the tag `popcan-net`. logd keeps a ring buffer, so nothing grows. A file of its own was rejected: it would need rotation and a way to read it. `available` in `NetState` also has `led` and `timeout`, the two guards of 155.
 
@@ -1403,3 +1403,15 @@ Android fails a download for good after five tries without progress, about 8 min
 | Raise the limit in the provider's code | it would hold for direct apps too, and is a second patched place |
 
 **Verified**: which apps count as steered with host tests, the names in the provider's code in the image build. `TestRefusedDownloadWaits` is written for the phone. **Not verified**: a phone.
+
+## 162. popcan-net keeps what it said (2026-12-26, amends 160)
+
+160 promised the start line through `logs.read`. The first run on a phone found nothing there 21 s after the start, although the line had been written: about 2.8 MB of other lines had come after it, more than logd keeps. popcan-net now also keeps its lines in memory and `net.log` returns them: the first 16, so that errors that repeat can't push out the start, and the newest 48. They end with the process; Android's log still gets every line.
+
+| Option | Why not |
+|---|---|
+| A larger buffer in logd | memory on every phone, and apps still decide how long a line stays |
+| logd's `crash` buffer, which is almost empty | readers take what is in it for crashes |
+| The lines in `net.state` | the system app answers it, and every `net.changed`, from what it knows; each line would be an event, or the lines would be old |
+
+**Verified**: the limits with a host test. `TestLogs` reads the start line on the phone. **Not verified**: a phone.
