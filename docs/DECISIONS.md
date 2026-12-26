@@ -1360,3 +1360,46 @@ A refused try of a download makes Android wait longer before the next, up to min
 Rejected: patching the provider further (a second place in its code to guard at every update), and reading its database (its permission is held only by packages with its own signature).
 
 **Verified**: the reading of the job list and the commands with host tests, both commands in the code of the base's `services.jar`. **Not verified**: a phone.
+
+## 158. Android keeps every window of Chromium (2026-12-26, amends 27, 156)
+
+The owner had windows with pages, Chromium's process died, agents opened many windows, and the owner's came back with the new tab page. No window took the tabs of another: with `prefer_new` Chromium gives a new window an id without stored tabs. The windows were forgotten:
+
+1. Every window Popcan opens is a document task, so that no other launch lands in it (27). Android's recents keep 8 document tasks of an activity that names no number (`ActivityTaskManager.getDefaultAppRecentsLimitStatic`). The ninth pushes out the oldest, and once more than 10 are hidden so, the oldest are removed when Home comes to the front.
+2. Chromium knows its windows from the recents and from the activities in its process. While the process lives none is missed. After it died, a window Android pushed out counts as closed.
+3. Chromium keeps the tabs of 25 closed windows, those of agents included, and then deletes the oldest for good.
+
+- **The number is 24**, the highest Android takes, above Chromium's 20 windows. `PopcanServices.scanned`, which already sees every package, sets it on Chromium's activities; the patch of `services.jar` gets no new place.
+- **What stays.** The window in front when the process is killed has no saved state, so Android ends its task. Its tabs are in Chromium's list of closed windows. All apps together keep 48 tasks.
+
+| Option | Why not |
+|---|---|
+| `android:maxRecents` in the manifest of our Chromium | the same number, but it comes only with a new browser build, and unmodified builds stay broken |
+| Windows that are no document tasks | any launch of Chromium would then land in one of them |
+| Wake windows after the process died | each costs its memory, and the order of tasks changes under the owner |
+
+**Verified**: the cause in the source of Chromium 160.0.8195.60 and Android 16, the hook with a host test and against the base's `services.jar`. `TestOwnersPagesOutliveChromium` is written for the phone. **Not verified**: a phone.
+
+## 159. Agents' windows leave a place for the owner (2026-12-26, amends 156)
+
+Popcan makes room before it opens a window, but one the owner opens in Chromium itself asks nobody, and with 20 windows of agents Chromium ends it at once. An agent's window therefore opens only while two places stay free, one where Chromium takes 5. When the owner's own window takes one, agents' windows used longest ago give way within about a second, by the rules of 156, so the next also finds a place. When the owner opens more than that within the second, or agents' windows are all in use, Chromium still refuses.
+
+## 160. What popcan-net says is in Android's log (2026-12-26)
+
+init gives a service no output, so the start line and every error were lost. popcan-net writes them to logd's socket itself, as liblog does, and `logs.read` shows them under the tag `popcan-net`. logd keeps a ring buffer, so nothing grows. A file of its own was rejected: it would need rotation and a way to read it. `available` in `NetState` also has `led` and `timeout`, the two guards of 155.
+
+## 161. A refused download is not given up (2026-12-26, amends 153, 157)
+
+Android fails a download for good after five tries without progress, about 8 minutes. An owner who lifts a block later found it gone. The provider already gets its sockets and lookups from popcan-net, which now says whether the app is steered (a route, `mitm`, or refused until it has a choice). When such a try ends with a reset, a connection nobody took or no address, `PopcanDownloads` keeps the provider's count at 3 before Android adds one, so the next try is about 4 minutes away and the fifth never comes. A server that answers, also with an error, counts as before.
+
+- **The trade-off.** A listener refuses a block and reports a dead site the same way, so an app's download from a dead site through a route also waits until the app or the owner cancels it.
+- **DNS steering alone doesn't count**: a filter's answer can't be told from that of a name that doesn't exist, and with a DNS listener set this would hold for every app.
+- **By reflection** on the provider's own `mInfoDelta.mNumFailed`. The build fails if the names are gone; at run time a miss is logged and the try counts.
+
+| Option | Why not |
+|---|---|
+| Report progress (`mMadeProgress`) | without an ETag Android then ends the download as one that can't resume |
+| Have it wait for a network | the network is there, so its job starts again at once, without end |
+| Raise the limit in the provider's code | it would hold for direct apps too, and is a second patched place |
+
+**Verified**: which apps count as steered with host tests, the names in the provider's code in the image build. `TestRefusedDownloadWaits` is written for the phone. **Not verified**: a phone.

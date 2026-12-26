@@ -9,7 +9,7 @@ Abstract `@popcan.net`, one JSON object per line, the same framing as `@popcan.d
 | Method | Params | Result |
 |---|---|---|
 | `ping` | | `{}` |
-| `state` | | `{available:{redirect, tproxy, ipv6, dns}, applied, error?, routes:[id], uids, resolver, held?:[uid]}` |
+| `state` | | `{available:{redirect, tproxy, ipv6, dns, led, timeout}, applied, error?, routes:[id], uids, resolver, held?:[uid]}` |
 | `apply` | `{routes:[Route], mitm?:Mitm, dns?:{port, resolver?}, default?:{route, mitm?, dns?, reject?}, uids:{"<uid>":{route, mitm?, dns?}}, senders?:[uid]}` | as `state`, after the rules were replaced |
 | `rules` | | `{text}`: the rules as rendered now, in nft's syntax |
 | `flushDns` | `{netIds:[n]}` | runs `service call dnsresolver 11 i32 <n>` for each |
@@ -20,6 +20,10 @@ Abstract `@popcan.net`, one JSON object per line, the same framing as `@popcan.d
 A line `{"event":"state"}` without an `id` comes on every connection when the 2 s check changed `available`, `applied` or `error`; `state` then has the new values.
 
 `Route` and `Mitm` are the protocol's. The desired state is validated as a whole: route ids `[a-z0-9-]{1,32}` and not `direct`, at most 16 routes, ports 1 to 65535, uids for users 0 to 999 with app IDs 10000 to 29999 (apps and their SDK sandboxes) and at most 8192 of them, every route a uid names must exist, `mitm` needs the listener, and `dns` needs the `dns` listener and a `direct` route (a route carries its own DNS). `default` is what every uid of user 0 (`10000..29999`) missing from `uids` gets: a choice, or with `reject` no network at all. An app uid of users 1 to 999 missing from `uids` gets no network while any uid is on a route or the default is `reject` or has `mitm`; with a direct default that has `dns` only its lookups are steered, and without a `default` it is direct, like user 0's. These rules need `available.dns`. The system app lists every installed uid, its own (always direct) included, whenever it sends a `default`, so the default only ever decides for uids it doesn't know yet; `reject` is for when a choice waits for a package that isn't installed. Without a default, a uid that is direct without MITM or DNS is dropped. `senders` are app uids that fetch for other apps with sockets of their own. While any uid is on a route or the default is `reject`, they are refused everything, lookups included, whatever their own choice, and `held` lists them (DECISIONS 152, 153). An invalid state is refused (`bad_params`) and changes nothing. With `-masquerade <iface>` (used at boot for Wi-Fi uplink NAT), it installs an IPv4 `nat POSTROUTING` masquerade rule via netlink and exits.
+
+## Log
+
+What it says, the start line with what the kernel takes included, goes to Android's log (`/dev/socket/logdw`, tag `popcan-net`), a ring buffer that `logs.read` shows. `-guard` and `-masquerade`, which run before Android's log, write to stderr only.
 
 ## Guarantees
 
@@ -45,7 +49,7 @@ Abstract `@popcan.fetch` (`-fetch`), one JSON line and one answer per connection
 | `{uid, net, host}` | `{ok, addresses:[ip]}`: what netd's resolver (`/dev/socket/dnsproxyd`, `-resolver`) tells the app on network `net` |
 | `{uid}` | `{ok}` with one unconnected TCP socket the app owns (`SCM_RIGHTS`) |
 
-A refusal is `{ok:false, error}`. A socket is made on a thread that takes the app's effective uid and ends with it, for which the helper needs `CAP_SETUID`. Android gives an app in the background no network, so each ask puts the app on Android's temporary power allowlist for 90 s, renewed every 60 s until the provider closes the connection together with the download's.
+A refusal is `{ok:false, error}`. Every answer has `steered:true` while the app is on a route, has `mitm` or waits for its choice: a try that is cut or finds no address then doesn't count as one of the five after which Android gives a download up (DECISIONS 161). A socket is made on a thread that takes the app's effective uid and ends with it, for which the helper needs `CAP_SETUID`. Android gives an app in the background no network, so each ask puts the app on Android's temporary power allowlist for 90 s, renewed every 60 s until the provider closes the connection together with the download's.
 
 ## App isolation
 
