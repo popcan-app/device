@@ -1,6 +1,7 @@
 package app.popcan.device;
 
 import java.util.List;
+import java.util.Set;
 
 final class NetChoice {
     static final String DIRECT = "direct";
@@ -17,6 +18,18 @@ final class NetChoice {
         this.mitmUntil = mitmUntil;
         this.dns = dns;
         this.decrypt = decrypt;
+    }
+
+    static int userOf(String key) {
+        int colon = key.indexOf(':');
+        if (colon < 1 || !key.substring(0, colon).chars().allMatch(c -> c >= '0' && c <= '9')) return 0;
+        return Integer.parseInt(key.substring(0, colon));
+    }
+
+    /** Whether nobody can use the choice stored under key any more; without users, which are then unknown, it stays. */
+    static boolean orphaned(String key, Set<Integer> users) {
+        int user = userOf(key);
+        return user != 0 && users != null && !users.contains(user);
     }
 
     static NetChoice strictest(NetChoice shared, List<NetChoice> members, NetChoice defaults) {

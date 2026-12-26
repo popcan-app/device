@@ -122,6 +122,7 @@ final class Network {
         work = new Handler(t.getLooper());
         synchronized (Network.class) {
             load();
+            forgetRemoved();
             uids = snapshot();
             schedule();
         }
@@ -353,13 +354,46 @@ final class Network {
     }
 
     private static boolean pendingStricter() {
+        Set<Integer> users = null;
         for (String key : apps.keySet()) {
             if (installed(key) != null) continue;
+            if (users == null) users = users();
+            if (NetChoice.orphaned(key, users)) continue;
             NetChoice c = stored(key);
             if (c.route != null && !c.route.equals(DIRECT) && !c.route.equals(defRoute)) return true;
             if (c.mitm != null && c.mitm && !defMitm) return true;
         }
         return false;
+    }
+
+    private static Set<Integer> users() {
+        try {
+            return new HashSet<>(Profiles.withRemoved(app));
+        } catch (Exception e) {
+            Log.w(App.TAG, "net users: " + e);
+            return null;
+        }
+    }
+
+    private static boolean forgetRemoved() {
+        Set<Integer> users = users();
+        if (!apps.keySet().removeIf(k -> NetChoice.orphaned(k, users))) return false;
+        try {
+            save();
+        } catch (JSONException e) {
+            Log.w(App.TAG, "net config: " + e);
+        }
+        return true;
+    }
+
+    static synchronized void profileGone() {
+        if (app == null || !forgetRemoved()) return;
+        uids = snapshot();
+        try {
+            push();
+        } catch (Server.Failure f) {
+            Log.d(App.TAG, "net: " + f.getMessage());
+        }
     }
 
     private static long windowUntil(int uid) {
@@ -669,13 +703,8 @@ final class Network {
         for (Map.Entry<String, JSONObject> e : apps.entrySet()) {
             JSONObject o = new JSONObject();
             String key = e.getKey();
-            int keyUser = 0;
-            String bare = key;
-            int colon = key.indexOf(':');
-            if (colon > 0 && key.substring(0, colon).chars().allMatch(Character::isDigit)) {
-                keyUser = Integer.parseInt(key.substring(0, colon));
-                bare = key.substring(colon + 1);
-            }
+            int keyUser = NetChoice.userOf(key);
+            String bare = keyUser == 0 ? key : key.substring(key.indexOf(':') + 1);
             if (keyUser != 0) o.put("user", keyUser);
             if (bare.startsWith("shared:")) o.put("sharedUserId", bare.substring(7));
             else o.put("package", bare);

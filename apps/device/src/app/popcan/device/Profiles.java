@@ -322,6 +322,7 @@ final class Profiles {
         handler.post(() -> {
             try {
                 if (!withRemoved(c).contains(userId)) {
+                    Network.profileGone();
                     Nfc.refreshCards(c);
                 } else if (SystemClock.elapsedRealtime() < deadline) {
                     handler.postDelayed(() -> whenGone(c, userId, deadline), GONE_POLL_MS);
