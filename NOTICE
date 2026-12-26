@@ -37,7 +37,8 @@ In the image built from it:
   Apache-2.0. It is built from the Android Open Source Project, Apache-2.0
   with components under BSD, MIT, GPL-2.0 (kernel headers only) and other
   licences listed in /system/etc/NOTICE.xml.gz. Files the build patches
-  (init scripts, build.prop, services.jar, ContactsProvider) stay under
+  (init scripts, build.prop, services.jar, ContactsProvider,
+  libmediaplayerservice.so) stay under
   their upstream licence.
 - AOSP sources compiled here (hardware/interfaces AIDL definitions,
   system/media camera_metadata, frameworks/native and system/core headers):

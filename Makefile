@@ -12,7 +12,7 @@ check: lint test formula
 
 lint:
 	test -z "$$(gofmt -l cmd proto it)"
-	python3 -m py_compile build/lpunpack.py build/permissions/check.py
+	python3 -m py_compile build/lpunpack.py build/permissions/check.py build/mediaplayer/patch.py
 	@for f in $$(find . -name '*.sh' -not -path './.git/*'); do bash -n "$$f" || exit 1; done
 	bash scripts/translations.sh check
 
@@ -20,6 +20,7 @@ test:
 	go run ./cmd/pins versions/16.yaml >/dev/null
 	sh build/memory/test.sh
 	sh build/checks_test.sh
+	python3 -B build/mediaplayer/patch_test.py
 	sh build/layers/test.sh
 	bash scripts/bump-browser_test.sh
 	bash scripts/browser-behind_test.sh

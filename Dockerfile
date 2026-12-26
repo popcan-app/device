@@ -597,9 +597,15 @@ COPY --from=capped /system/bin/servicemanager /in/
 COPY build/servicemanager/patch-rc.sh /
 RUN sh /patch-rc.sh
 
+FROM sdk AS mediaplayer-build
+COPY --from=redroid /system/lib64/libmediaplayerservice.so /in/
+COPY build/mediaplayer/patch.py /
+RUN mkdir -p /out/system/lib64 && python3 /patch.py /in/libmediaplayerservice.so /out/system/lib64/libmediaplayerservice.so
+
 FROM capped AS full
 COPY --from=netd --chown=0:2000 /out/system/bin/ /system/bin/
 COPY --from=servicemanager-build --chown=0:0 /out/system/lib64/ /system/lib64/
+COPY --from=mediaplayer-build --chown=0:0 /out/system/lib64/ /system/lib64/
 COPY --from=servicemanager-rc --chown=0:0 /out/system/etc/init/ /system/etc/init/
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS prune
