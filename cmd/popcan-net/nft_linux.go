@@ -3,18 +3,32 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/binaryutil"
 	"github.com/google/nftables/expr"
 	"github.com/google/nftables/xt"
+	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 )
 
-const natRangeProtoSpecified = 0x2
+const (
+	natRangeProtoSpecified = 0x2
+	elementsPart           = 500
+	changeSize             = 8 << 20
+)
+
+// A change is sent whole, and all its answers wait before the first is read.
+func netfilter() (*nftables.Conn, error) {
+	return nftables.New(nftables.WithSockOptions(func(c *netlink.Conn) error {
+		return errors.Join(c.SetWriteBuffer(changeSize), c.SetReadBuffer(changeSize))
+	}))
+}
 
 func ifname(n string) []byte {
 	b := make([]byte, unix.IFNAMSIZ)
@@ -160,7 +174,7 @@ func table() *nftables.Table {
 }
 
 func applyMasquerade(oif, saddr string) error {
-	c, err := nftables.New()
+	c, err := netfilter()
 	if err != nil {
 		return err
 	}
@@ -219,8 +233,8 @@ func batch(c *nftables.Conn, t *nftables.Table, rs Ruleset, progs map[string]int
 			}
 			els = append(els, nftables.SetElement{Key: binaryutil.NativeEndian.PutUint32(e.uid), VerdictData: v})
 		}
-		if len(els) > 0 {
-			if err := c.SetAddElements(sets[m.name], els); err != nil {
+		for part := range slices.Chunk(els, elementsPart) {
+			if err := c.SetAddElements(sets[m.name], part); err != nil {
 				return err
 			}
 		}
@@ -291,7 +305,7 @@ func loadProgs(ps []Prog) (map[string]int, func(), error) {
 }
 
 func applyTable(rs Ruleset) error {
-	c, err := nftables.New()
+	c, err := netfilter()
 	if err != nil {
 		return err
 	}
@@ -322,7 +336,7 @@ func applyTable(rs Ruleset) error {
 }
 
 func tablesPresent() (routed, dns bool, err error) {
-	c, err := nftables.New()
+	c, err := netfilter()
 	if err != nil {
 		return false, false, err
 	}
@@ -350,7 +364,7 @@ func tablePresent() (bool, error) {
 }
 
 func probeRule(rs ...rule) bool {
-	c, err := nftables.New()
+	c, err := netfilter()
 	if err != nil {
 		return false
 	}
@@ -412,7 +426,7 @@ func probeDNS() error {
 		return err
 	}
 	defer unix.Close(prog)
-	c, err := nftables.New()
+	c, err := netfilter()
 	if err != nil {
 		return err
 	}

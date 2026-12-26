@@ -29,7 +29,7 @@ func (linuxGuard) evict(ports []int) error {
 }
 
 func (linuxGuard) guardPresent() (bool, error) {
-	c, err := nftables.New()
+	c, err := netfilter()
 	if err != nil {
 		return false, err
 	}
@@ -316,7 +316,7 @@ func guardExprs(r grule, sets map[string]*nftables.Set) []expr.Any {
 }
 
 func applyGuardTable(g Guard) error {
-	c, err := nftables.New()
+	c, err := netfilter()
 	if err != nil {
 		return err
 	}

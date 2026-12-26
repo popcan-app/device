@@ -947,3 +947,24 @@ func TestKernelSharedPortWhileRulesChange(t *testing.T) {
 		}
 	}
 }
+
+func TestKernelMostRoutes(t *testing.T) {
+	sharedPorts(t)
+	s := State{DNS: &DNS{Port: 7053, Resolver: true}, Mitm: &Mitm{TCP: 8181, Ports: []int{80, 443}}, UIDs: map[uint32]Choice{10130: {Route: direct, DNS: true}}}
+	for i := range maxRoutes {
+		id := "r" + strconv.Itoa(i)
+		s.Routes = append(s.Routes, Route{ID: id, TCP: 7400 + i, DNS: 7430 + i})
+		for n := range 200 {
+			s.UIDs[uint32(11000+200*i+n)] = Choice{Route: id, Mitm: n%2 == 0}
+		}
+	}
+	answering(t, "last", 7430+maxRoutes-1)
+	if err := (linuxKernel{}).apply(compile(s, probe())); err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range []int{unix.SOCK_DGRAM, unix.SOCK_STREAM} {
+		if got := askFrom(t, 11000+200*maxRoutes-1, 37000, typ, farAddr); got != "last" {
+			t.Errorf("type %d: %q", typ, got)
+		}
+	}
+}
