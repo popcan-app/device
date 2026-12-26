@@ -153,6 +153,9 @@ func TestAutofillForm(t *testing.T) {
 func TestAutofillPlainPage(t *testing.T) {
 	phase(t, "")
 	needLogins(t)
+	t.Cleanup(func() {
+		_, _ = dev.A11ySet(ctxFor(t, time.Minute), proto.A11yConfig{Mode: proto.ReadingHidden})
+	})
 	page := `<meta name=viewport content=width=device-width><form><p><input type=text oninput=say()><p><input type=password oninput=say()></form>` +
 		`<p id=o>got nothing</p><script>function say(){var f=document.forms[0];o.textContent='got '+f[0].value+' '+f[1].value.length}</script>`
 	l, err := net.Listen("tcp", "127.0.0.1:"+webPort)
@@ -180,14 +183,18 @@ func TestAutofillPlainPage(t *testing.T) {
 			ctx := ctxFor(t, 2*time.Minute)
 			sub := dev.Subscribe(64, "autofill.*")
 			defer sub.Close()
+			setReading(t, proto.ReadingOff)
+			setReading(t, proto.ReadingHidden)
 			launchIn(t, 0, url.Values{"web": {site}})
 			if _, err := dev.UiWait(ctx, proto.UIWait{Selector: proto.Selector{Text: "got nothing"}, TimeoutMs: 20000}); err != nil {
 				t.Fatalf("the page: %v", err)
 			}
 			editable := true
-			if _, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{Class: "android.widget.EditText", Editable: &editable, Index: &c.field}, Action: "click"}); err != nil {
+			pressed, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{Class: "android.widget.EditText", Editable: &editable, Index: &c.field}, Action: "click"})
+			if err != nil {
 				t.Fatalf("touching the field: %v", err)
 			}
+			t.Logf("pressed via %s", pressed.Via)
 			q, ok := nextEvent[proto.AutofillQuery](t, sub, proto.EventAutofillQuery, 20*time.Second)
 			if !ok || len(q.Fields) != 2 || q.Fields[0].Hint != "username" || q.Fields[1].Hint != "password" {
 				t.Fatalf("autofill.query: %+v, %t", q.Fields, ok)
