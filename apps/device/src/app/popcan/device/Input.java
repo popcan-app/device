@@ -108,11 +108,12 @@ final class Input {
     }
 
     private static JSONObject schedule(JSONObject p, int display, Gesture g) throws Exception {
-        return schedule(p, display, null, 0, g);
+        return schedule(p, display, null, 0, true, g);
     }
 
-    private static JSONObject schedule(JSONObject p, int display, FirstTouch first, long delay, Gesture g) throws Exception {
+    private static JSONObject schedule(JSONObject p, int display, FirstTouch first, long delay, boolean own, Gesture g) throws Exception {
         Hwc.boost();
+        if (own && !Agents.asking()) Browser.touched(App.instance, display);
         Agents.Job job = Agents.carry(() -> {
             Agents.screen(display);
             g.run();
@@ -273,7 +274,7 @@ final class Input {
         long ms = Math.max(0, Math.min(MAX_GESTURE_MS, p.optLong("ms", 50)));
         int d = display(p);
         FirstTouch first = new FirstTouch();
-        return schedule(p, d, first, 0, () -> line(d, x, y, x, y, ms, settles(p), first));
+        return schedule(p, d, first, 0, true, () -> line(d, x, y, x, y, ms, settles(p), first));
     }
 
     static JSONObject swipe(JSONObject p) throws Exception {
@@ -282,7 +283,7 @@ final class Input {
         long ms = Math.max(1, Math.min(MAX_GESTURE_MS, p.optLong("ms", 300)));
         int d = display(p);
         FirstTouch first = new FirstTouch();
-        return schedule(p, d, first, 0, () -> line(d, x1, y1, x2, y2, ms, settles(p), first));
+        return schedule(p, d, first, 0, true, () -> line(d, x1, y1, x2, y2, ms, settles(p), first));
     }
 
     static JSONObject touch(JSONObject p) throws Exception {
@@ -292,7 +293,7 @@ final class Input {
         FirstTouch first = new FirstTouch();
         JSONObject opening = events.optJSONObject(0);
         boolean starts = opening != null && "down".equals(opening.optString("type"));
-        return schedule(p, d, starts ? first : null, starts ? opening.optLong("delayMs", 0) : 0, () -> gesture(d, settle, s -> {
+        return schedule(p, d, starts ? first : null, starts ? opening.optLong("delayMs", 0) : 0, starts, () -> gesture(d, settle, s -> {
             for (int i = 0; i < events.length(); i++) {
                 JSONObject e = events.getJSONObject(i);
                 long delay = Math.max(0, Math.min(MAX_GESTURE_MS, e.optLong("delayMs", 0)));

@@ -3,7 +3,9 @@
 package it
 
 import (
+	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +52,40 @@ func TestChromiumColdLaunch(t *testing.T) {
 			t.Logf("%s", e.Message)
 		}
 	}
+}
+
+func TestManyBrowserWindows(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 8*time.Minute)
+	web := serveWeb(t)
+	if _, err := dev.AppsStop(ctx, proto.PackageRef{Package: chromiumPkg}); err != nil {
+		t.Fatalf("apps.stop: %v", err)
+	}
+	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: chromiumPkg}) })
+	owners, err := dev.BrowserOpen(ctx, proto.BrowserOpen{Display: 0, URL: web + "/owner"})
+	if err != nil {
+		t.Fatalf("browser.open: %v", err)
+	}
+	waitPage(t, 0, "/owner")
+	for i := range 26 {
+		path := fmt.Sprintf("/window/%d", i)
+		w, err := dev.BrowserOpen(ctx, proto.BrowserOpen{Display: 0, URL: web + path, NewWindow: true})
+		if err != nil || !w.Created {
+			t.Fatalf("window %d: %+v, %v", i, w, err)
+		}
+		waitPage(t, 0, path)
+	}
+	l, err := dev.BrowserList(ctx)
+	if err != nil {
+		t.Fatalf("browser.list: %v", err)
+	}
+	if len(l.Windows) > 20 || !slices.ContainsFunc(l.Windows, func(w proto.BrowserWindow) bool { return w.TaskID == owners.TaskID }) {
+		t.Errorf("windows %+v, the owner's is %d", l.Windows, owners.TaskID)
+	}
+	if w, err := dev.BrowserOpen(ctx, proto.BrowserOpen{Display: 0, URL: web + "/after"}); err != nil || w.Created {
+		t.Fatalf("browser.open after many windows: %+v, %v", w, err)
+	}
+	waitPage(t, 0, "/after")
 }
 
 func chromiumPage(t *testing.T) proto.WebPage {

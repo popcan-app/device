@@ -212,7 +212,7 @@ Features and what they bring, beyond the methods named after them:
 request order. `params` may be omitted. Error codes: `bad_request` (not a
 JSON object), `unknown_method`, `bad_params`, `no_editor`, `rejected` (the
 editor refused the call; for `input.*`, nothing on the display took the event, with `obscured` when Android dropped a touch as untrusted), `timeout`, `nothing_pending`, `hal_unavailable`,
-`enroll_failed`, `remove_failed`, `not_found`, `not_ready` (a display with no frame yet, a call held for
+`enroll_failed`, `remove_failed`, `not_found`, `too_many_windows` ([Browser per display](#browser-per-display)), `not_ready` (a display with no frame yet, a call held for
 [readiness](#readiness) for 60 seconds, contacts and calendar when their sync account couldn't be set up, an NFC reader Android hasn't selected), `busy`, `helper_unavailable` (popcan-net is not connected, popcan-web is not running), `disabled`, `unreachable`, `devtools`, `too_large` (see [Web content](#web-content)), `unsupported` (the kernel can't steer), `internal`, the codes only `store.*` gives ([Popcan Store](#store-errors)), and the install failures of [Packages](#packages) (`invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `unsupported`, `aborted`, `failed`), `excluded` and `reading_off` ([Reading the screen](#reading-the-screen)). Messages are for logs only and
 may change.
 
@@ -274,11 +274,11 @@ may change.
 | `compose.respond` | `{requestId, result?="sent"\|"cancelled"}` | `{answered}`: returns the result to an app waiting for one and forgets the request |
 | `display.create` | `{width?=1080, height?=2400, dpi?=420, name?, decorations?=false}` | `Display`: a new virtual display; at most 16 |
 | `display.list` | | `{displays:[Display]}`: every display, Popcan's and Android's (0 is the main screen), except the mirrors of screen streams |
-| `display.remove` | `{id}` | removes a Popcan display; its Chromium window is closed and its activities are destroyed |
+| `display.remove` | `{id}` | removes a Popcan display; its Chromium windows are closed and its activities are destroyed |
 | `display.launch` | `{display, package, activity?, newTask?=false, url?}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere. For `org.chromium.chrome` it opens the display's Chromium window (see `browser.open`) at `url` |
 | `display.launch` | `{display, uri, action?="android.intent.action.VIEW", type?, package?, newTask?=false, user?=0}` | `{component, chooser, user?}` (or `browser.open`'s result plus `component`): an intent with `action`, `uri` as its data (and MIME `type`) started on the display, as a link or a calendar entry is opened (`content://com.android.calendar/events/<id>`, `geo:`, `market:`, `mailto:`). A `http` or `https` VIEW without another `package` opens the display's Chromium window like `browser.open`, always the main user's; anything else starts the activity Android resolves for `user`, limited to `package` if given: `not_found` when none of that user's apps handles it, `chooser:true` when Android shows its chooser on that display. Feature `launchUri`; `user` with `appUsers` ([Profiles](#profiles)) |
-| `browser.open` | `{display?=0, url?="about:blank", newWindow?=false, slot?}` | `{display, taskId, created, slot?}`: the URL in that display's Chromium window, created if the display has none |
-| `browser.close` | `{display?=0}` | closes that display's Chromium window |
+| `browser.open` | `{display?=0, url?="about:blank", newWindow?=false, slot?}` | `{display, taskId, created, slot?}`: the URL in that display's Chromium window, created if the display has none, or in a new one with `newWindow`. `created:false` with `newWindow` means that Chromium took no more windows and the newest one on the display got the URL; `too_many_windows` that the display has none either ([Browser per display](#browser-per-display)) |
+| `browser.close` | `{display?=0}` | closes that display's Chromium window, or without one the newest there that [may be closed](#browser-per-display) |
 | `browser.list` | | `{windows:[{display, taskId, routed}]}`: every Chromium window; `routed` for the one Popcan opened for its display |
 | `tasks.list` | `{display?}` | `{tasks:[{taskId, display, package?, component?, top?}]}`: running tasks and the display each is on |
 | `display.screenshot` | `{id, format?="png"\|"jpeg", quality?=80, maxSide?}` | `{id, width, height, format, png\|jpeg}`: the screen of display 0 or the last frame of a Popcan display, base64 under the key named by `format`; `quality` (1 to 100) is JPEG's, `maxSide` (or `maxSize`, as in `ui.capture`; at most 4096) scales the longer side down. `unsupported` for Android's other displays. Feature `screenshots` for display 0 and the options |
@@ -1204,9 +1204,22 @@ Custom Tabs open inside the calling app's task, on its display.
 
 An app that names Chromium itself (`setPackage("org.chromium.chrome")`)
 skips the router: Android then reuses Chromium's plain window, the one a
-launcher icon opens, and moves it to the app's display. Each Chromium
-window counts against Chromium's own limit (20, or 5 under 6.5 GB of
-RAM); `browser.open` may specify an isolated profile `slot` (`display_<id>`
+launcher icon opens, and moves it to the app's display.
+
+Chromium takes 20 windows, or 5 when the machine has less than 6500 MB of
+RAM, all displays and windows without a running activity together, and ends
+one more at once. A new window therefore counts only once it has stayed for
+0.7 s, and before it opens the windows used longest ago make room. Only
+these are ever closed for that: opened with `newWindow`, opened for an agent
+(`as:"agent"`) or by a link on a Popcan display, not in front and not the
+one the display's next link goes to. Everything else is the owner's: windows
+from the launcher or Chromium's menu, those of links on display 0, those of a
+plain `browser.open`, and any window the owner touches, types into or opens
+a URL in, which an agent's window then becomes. When none may be closed, the
+newest window on the display takes the URL; a display without one answers
+`too_many_windows`.
+
+`browser.open` may specify an isolated profile `slot` (`display_<id>`
 by default on custom `popcan-app/browser` builds), while unmodified builds share
 one profile (cookies, logins, history). Event
 `browser.opened {display, taskId, created, url, from?, slot?}` reports each

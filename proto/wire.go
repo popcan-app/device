@@ -35,6 +35,7 @@ const (
 	CodeNoEditor          = "no_editor"
 	CodeRejected          = "rejected"
 	CodeTimeout           = "timeout"
+	CodeTooManyWindows    = "too_many_windows"
 	CodeNothingPending    = "nothing_pending"
 	CodeHalUnavailable    = "hal_unavailable"
 	CodeEnrollFailed      = "enroll_failed"

@@ -98,7 +98,7 @@ final class Displays {
     static JSONObject remove(Context c, JSONObject p) throws Exception {
         int id = p.optInt("id", -1);
         if (!owned.containsKey(id)) throw new Server.Failure("not_found", "no Popcan display " + id);
-        Browser.close(c, id);
+        Browser.closeAll(c, id);
         Owned o = owned.remove(id);
         if (o == null) throw new Server.Failure("not_found", "no Popcan display " + id);
         Input.forget(id);

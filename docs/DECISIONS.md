@@ -1334,3 +1334,20 @@ Rejected:
 **Large states.** The kernel answers every message of a change, and the default socket buffers hold the answers for about three routes. popcan-net asks for 8 MiB both ways, and sends the owners of a map in parts of 500, because one message holds about 1,600.
 
 **Verified** on Debian 13 (Linux 6.12, amd64) with the kernel tests. **Not verified**: a phone with these rules, an Alpine kernel, arm64.
+
+## 156. Chromium's windows make room for new ones (2026-12-26, amends 27)
+
+Chromium takes 20 windows, or 5 on a machine with less than 6500 MB of RAM (`MultiWindowUtils.getMaxInstances`), and counts every task it has, also one without a running activity. One more is started, finds no room and ends itself about 0.1 s after its process is there.
+
+- **A window counts once it has stayed** for 0.7 s, measured from the moment Chromium's process runs. A window that went is not noted for its display.
+- **Room is made before the start.** The limit is worked out as Chromium does, so nothing has to fail first. If Chromium still refuses, one more window is closed and the start repeated once, which covers a later Chromium with another limit.
+- **Whose windows.** A window may be closed when it was opened with `newWindow`, for an agent, or by a link on a Popcan display. The mark is kept in the system app and in the identifier of the task's intent, both needed, because task ids start again with Android. The owner's touch, key or URL in such a window takes the mark away. A window in front or the one a display's links go to is in use.
+- **Without room** the newest window on the display takes the URL, as a link does. Without one there the answer is `too_many_windows`.
+
+| Option | Why not |
+|---|---|
+| Raise the limit in our Chromium | each window keeps its memory; a client that never closes any would only fail later |
+| Close the oldest window whoever opened it | the owner would lose pages |
+| Answer with an error only | every client would need the same tidying |
+
+**Verified**: the choice of windows and the waiting with host tests, Chromium's rule in its source (160.0.8195.60). **Not verified**: a phone.

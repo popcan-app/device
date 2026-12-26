@@ -2,18 +2,26 @@ package app.popcan.device;
 
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
+import android.app.TaskInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.Display;
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -30,7 +38,10 @@ final class Browser {
 
     private static final Map<Integer, Integer> windows = new ConcurrentHashMap<>();
     private static final Map<String, Integer> lastDisplay = new ConcurrentHashMap<>();
-    private static final long WATCH_MS = 1000;
+    private static final String OURS = "popcan-window";
+    private static final Object opening = new Object();
+    private static final long WATCH_MS = 1000, OPEN_MS = 7000;
+    private static Set<Integer> closable;
     private static boolean watching;
 
     private Browser() {}
@@ -66,7 +77,7 @@ final class Browser {
         return d != null ? d : fallback;
     }
 
-    static int display(ActivityManager.RunningTaskInfo t) {
+    static int display(TaskInfo t) {
         try {
             return t.getClass().getField("displayId").getInt(t);
         } catch (Exception e) {
@@ -74,7 +85,7 @@ final class Browser {
         }
     }
 
-    static int user(ActivityManager.RunningTaskInfo t) {
+    static int user(TaskInfo t) {
         try {
             return t.getClass().getField("userId").getInt(t);
         } catch (Exception e) {
@@ -121,32 +132,160 @@ final class Browser {
         i.putExtra(EXTRA_SLOT, resolvedSlot);
         if (from != null) i.putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://" + from));
         i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
-        ActivityOptions o = ActivityOptions.makeBasic();
+        boolean owners = !Agents.asking() && !newWindow && (from == null || display == Display.DEFAULT_DISPLAY);
         Integer task = newWindow ? null : window(c, display);
-        Set<Integer> before = chromiumTasks(c, display);
-        if (task != null) {
-            ActivityOptions.class.getMethod("setLaunchTaskId", int.class).invoke(o, task);
-        } else {
-            i.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK).putExtra(PREFER_NEW, true);
-            o.setLaunchDisplayId(display);
-        }
-        c.startActivity(i, o.toBundle());
-        boolean created = task == null;
-        if (created) {
-            long until = SystemClock.uptimeMillis() + 5000;
-            while (task == null && SystemClock.uptimeMillis() < until) {
-                SystemClock.sleep(100);
-                for (int t : chromiumTasks(c, display)) if (!before.contains(t)) task = t;
+        boolean created = false;
+        if (task == null) {
+            synchronized (opening) {
+                task = newWindow ? null : window(c, display);
+                if (task == null) {
+                    task = create(c, display, i, !owners);
+                    created = task != null;
+                }
+                if (task == null) {
+                    task = BrowserWindows.newest(all(c), display, false);
+                    if (task == null) throw new Server.Failure("too_many_windows", "Chromium takes no more windows and none of them may be closed");
+                    if (closable(c).contains(task)) {
+                        windows.put(display, task);
+                        watch(c);
+                    }
+                }
             }
-            if (task == null) throw new Server.Failure("rejected", "Chromium opened no window on display " + display);
-            windows.put(display, task);
-            watch(c);
+        }
+        if (!created) {
+            if (owners) disown(c, task);
+            if (closable(c).contains(task)) i.setIdentifier(OURS);
+            ActivityOptions o = ActivityOptions.makeBasic();
+            ActivityOptions.class.getMethod("setLaunchTaskId", int.class).invoke(o, task);
+            c.startActivity(i, o.toBundle());
         }
         JSONObject r = new JSONObject().put("display", display).put("taskId", task).put("created", created).put("slot", resolvedSlot);
         JSONObject ev = new JSONObject(r.toString()).put("url", data.toString());
         if (from != null) ev.put("from", from);
         Server.emit("browser.opened", ev);
         return r;
+    }
+
+    private static Integer create(Context c, int display, Intent src, boolean ours) throws Exception {
+        Intent i = new Intent(src).addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK).putExtra(PREFER_NEW, true);
+        if (ours) i.setIdentifier(OURS);
+        int limit = BrowserWindows.limit(memoryKb());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            List<BrowserWindows.Window> all = all(c);
+            List<Integer> close = BrowserWindows.room(all, windows.values(), attempt == 0 ? limit : Math.min(limit, all.size()));
+            if (attempt > 0 && all.isEmpty()) throw new Server.Failure("rejected", "Chromium opened no window on display " + display);
+            if (close == null) return null;
+            for (int t : close) {
+                Log.i(App.TAG, "browser window " + t + " makes room for a new one");
+                removeTask(t);
+                disown(c, t);
+            }
+            BrowserWindows.Arrival arrival = new BrowserWindows.Arrival(chromiumTasks(c, display));
+            c.startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle());
+            long until = SystemClock.uptimeMillis() + OPEN_MS;
+            while (!arrival.refused() && SystemClock.uptimeMillis() < until) {
+                SystemClock.sleep(100);
+                Integer task = arrival.stays(chromiumTasks(c, display), started(c), SystemClock.uptimeMillis());
+                if (task == null) continue;
+                if (ours) own(c, task);
+                windows.put(display, task);
+                watch(c);
+                return task;
+            }
+            if (!arrival.refused()) throw new Server.Failure("rejected", "Chromium opened no window on display " + display);
+        }
+        return null;
+    }
+
+    private static boolean started(Context c) {
+        List<ActivityManager.RunningAppProcessInfo> all = c.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (all != null) for (ActivityManager.RunningAppProcessInfo p : all) if (CHROMIUM.equals(p.processName)) return true;
+        return false;
+    }
+
+    private static long memoryKb() {
+        try (BufferedReader in = new BufferedReader(new FileReader("/proc/meminfo"))) {
+            for (String line = in.readLine(); line != null; line = in.readLine()) {
+                if (line.startsWith("MemTotal:")) return Long.parseLong(line.replaceAll("[^0-9]", ""));
+            }
+        } catch (IOException | NumberFormatException e) {
+            Log.w(App.TAG, "memory: " + e);
+        }
+        return 0;
+    }
+
+    private static boolean isWindow(TaskInfo t) {
+        ComponentName n = t.baseActivity != null ? t.baseActivity : t.baseIntent.getComponent();
+        return user(t) == 0 && n != null && CHROMIUM.equals(n.getPackageName())
+                && (n.equals(WINDOW) || n.getClassName().equals("com.google.android.apps.chrome.Main"));
+    }
+
+    private static long used(TaskInfo t) {
+        try {
+            return TaskInfo.class.getField("lastActiveTime").getLong(t);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static List<BrowserWindows.Window> all(Context c) {
+        ActivityManager am = c.getSystemService(ActivityManager.class);
+        Set<Integer> ours = closable(c);
+        Map<Integer, BrowserWindows.Window> out = new TreeMap<>();
+        for (ActivityManager.RecentTaskInfo t : am.getRecentTasks(1000, ActivityManager.RECENT_WITH_EXCLUDED)) {
+            if (isWindow(t)) out.put(t.taskId, new BrowserWindows.Window(t.taskId, display(t), false, false, ours(ours, t), used(t)));
+        }
+        for (ActivityManager.RunningTaskInfo t : am.getRunningTasks(1000)) {
+            if (isWindow(t)) out.put(t.taskId, new BrowserWindows.Window(t.taskId, display(t), true, t.isVisible(), ours(ours, t), used(t)));
+        }
+        return new ArrayList<>(out.values());
+    }
+
+    // Task ids start again with Android, so the window has to carry the mark too.
+    private static boolean ours(Set<Integer> ours, TaskInfo t) {
+        return ours.contains(t.taskId) && OURS.equals(t.baseIntent.getIdentifier());
+    }
+
+    private static synchronized Set<Integer> closable(Context c) {
+        if (closable == null) {
+            closable = new HashSet<>();
+            for (String id : prefs(c).getStringSet("closable", Set.of())) closable.add(Integer.valueOf(id));
+        }
+        return new HashSet<>(closable);
+    }
+
+    private static synchronized void own(Context c, int task) {
+        Set<Integer> live = new HashSet<>();
+        for (BrowserWindows.Window w : all(c)) live.add(w.id);
+        closable.retainAll(live);
+        closable.add(task);
+        save(c);
+    }
+
+    private static synchronized void disown(Context c, int task) {
+        if (closable(c).contains(task) && closable.remove(task)) save(c);
+    }
+
+    private static void save(Context c) {
+        Set<String> ids = new HashSet<>();
+        for (int id : closable) ids.add(String.valueOf(id));
+        prefs(c).edit().putStringSet("closable", ids).apply();
+    }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("browser", Context.MODE_PRIVATE);
+    }
+
+    /** The owner's own touch or key on a display: the window in front is theirs from then on. */
+    static void touched(Context c, int display) {
+        if (closable(c).isEmpty()) return;
+        for (ActivityManager.RunningTaskInfo t : c.getSystemService(ActivityManager.class).getRunningTasks(100)) {
+            if (display(t) == display && t.isVisible()) {
+                disown(c, t.taskId);
+                return;
+            }
+        }
     }
 
     static void tab(Context c, Intent src, String from, int display) {
@@ -189,14 +328,27 @@ final class Browser {
 
     static void close(Context c, int display) {
         Integer t = window(c, display);
-        if (t == null) return;
-        if (!windows.remove(display, t)) return;
-        closed(display, t, "closed");
+        if (t == null) t = BrowserWindows.newest(all(c), display, true);
+        if (t != null) close(c, display, t);
+    }
+
+    static void closeAll(Context c, int display) {
+        close(c, display);
+        for (int t : chromiumTasks(c, display)) close(c, display, t);
+    }
+
+    private static void close(Context c, int display, int task) {
+        if (windows.remove(display, task)) closed(display, task, "closed");
+        removeTask(task);
+        disown(c, task);
+    }
+
+    private static void removeTask(int task) {
         try {
             Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
-            atm.getClass().getMethod("removeTask", int.class).invoke(atm, t);
+            atm.getClass().getMethod("removeTask", int.class).invoke(atm, task);
         } catch (Exception e) {
-            Log.w(App.TAG, "close browser window " + t + ": " + e);
+            Log.w(App.TAG, "close browser window " + task + ": " + e);
         }
     }
 
