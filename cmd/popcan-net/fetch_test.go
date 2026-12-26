@@ -30,7 +30,9 @@ func TestAsker(t *testing.T) {
 		{"root asks", 0, `{"uid":10123}`, ""},
 		{"system asks", 1000, `{"uid":10123}`, ""},
 		{"for root", 10023, `{"uid":0}`, ""},
-		{"for the system", 10023, `{"uid":1000}`, ""},
+		{"an app asks for the system", 10123, `{"uid":1000}`, ""},
+		{"a clone asks for the main user's system", 1010023, `{"uid":1000}`, ""},
+		{"for the shell", 10023, `{"uid":2000}`, ""},
 		{"for an isolated process", 10023, `{"uid":99001}`, ""},
 		{"for nobody", 10023, `{"uid":10999}`, ""},
 		{"no uid", 10023, `{}`, ""},
@@ -50,6 +52,15 @@ func TestAsker(t *testing.T) {
 				t.Fatalf("%q, %v", pkg, err)
 			}
 		})
+	}
+	for peer, ask := range map[uint32]string{10023: `{"uid":1000}`, 1010023: `{"uid":1001000}`} {
+		a, err := decodeAsk([]byte(ask))
+		if err == nil {
+			_, err = asker(peer, a, []byte(packages))
+		}
+		if err != nil {
+			t.Errorf("for the system: %v", err)
+		}
 	}
 	if _, err := asker(10023, fetchAsk{UID: 10123}, nil); err == nil {
 		t.Error("taken without a package list")
@@ -116,7 +127,7 @@ func FuzzReadAddresses(f *testing.F) {
 func FuzzDecodeAsk(f *testing.F) {
 	f.Add([]byte(`{"uid":10123,"net":100,"host":"example.com"}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		if a, err := decodeAsk(b); err == nil && (!isAppOrSandboxUID(a.UID) || strings.ContainsAny(a.Host, " \x00\n")) {
+		if a, err := decodeAsk(b); err == nil && (!isAppOrSandboxUID(a.UID) && !isSystemUID(a.UID) || strings.ContainsAny(a.Host, " \x00\n")) {
 			t.Fatalf("taken: %+v", a)
 		}
 	})

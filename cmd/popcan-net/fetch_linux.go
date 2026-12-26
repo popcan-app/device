@@ -150,6 +150,9 @@ func (f *fetcher) serve(c *net.UnixConn) {
 	}
 	user := a.UID / perUserRange
 	wake := func() {
+		if pkg == "" {
+			return
+		}
 		if err := f.awake(pkg, user); err != nil {
 			f.logf("fetch: keep uid %d awake: %v", a.UID, err)
 		}

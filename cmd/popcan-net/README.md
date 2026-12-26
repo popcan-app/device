@@ -38,7 +38,7 @@ A line `{"event":"state"}` without an `id` comes on every connection when the 2 
 
 `DownloadManager` hands an app's download to the downloads provider. The image's provider ([build/downloads](../../build/downloads)) takes the sockets and lookups of each download from popcan-net, which makes them with the uid of the app that asked, so every rule about the app, here and in Android, holds for its downloads (DECISIONS 153).
 
-Abstract `@popcan.fetch` (`-fetch`), one JSON line and one answer per connection. The peer must have the app id `packages.list` gives `com.android.providers.downloads`, and `uid` must be an installed app of the peer's own Android user, or its SDK sandbox.
+Abstract `@popcan.fetch` (`-fetch`), one JSON line and one answer per connection. The peer must have the app id `packages.list` gives `com.android.providers.downloads`, and `uid` must be an installed app of the peer's own Android user, its SDK sandbox, or Android itself (uid 1000 of that user), whose downloads stay direct like its other connections.
 
 | Ask | Answer |
 |---|---|

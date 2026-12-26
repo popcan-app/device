@@ -46,12 +46,17 @@ type answer struct {
 	Addresses []string `json:"addresses,omitempty"`
 }
 
+// isSystemUID tells Android's own services, which stay direct in every user.
+func isSystemUID(uid uint32) bool {
+	return uid/perUserRange < guardedUsers && uid%perUserRange == aidSystem
+}
+
 func decodeAsk(line []byte) (fetchAsk, error) {
 	var a fetchAsk
 	if err := json.Unmarshal(line, &a); err != nil {
 		return fetchAsk{}, fmt.Errorf("%w: not an ask", errAsk)
 	}
-	if !isAppOrSandboxUID(a.UID) {
+	if !isAppOrSandboxUID(a.UID) && !isSystemUID(a.UID) {
 		return fetchAsk{}, fmt.Errorf("%w: uid %d is not an app's", errAsk, a.UID)
 	}
 	if len(a.Host) > maxHost || a.Host == "^" || strings.ContainsFunc(a.Host, func(r rune) bool { return r <= 0x20 || r == 0x7f }) {
@@ -60,8 +65,8 @@ func decodeAsk(line []byte) (fetchAsk, error) {
 	return a, nil
 }
 
-// asker is the package of the app a may be asked for, or an error unless the
-// peer is the downloads provider of the app's own user.
+// asker is the package of the app a may be asked for, empty for Android's own
+// services, or an error unless the peer is the downloads provider of the same user.
 func asker(peerUID uint32, a fetchAsk, list []byte) (string, error) {
 	provider, ok := peer.PackageUID(list, downloadsPackage)
 	if !ok || peerUID%perUserRange != provider {
@@ -69,6 +74,9 @@ func asker(peerUID uint32, a fetchAsk, list []byte) (string, error) {
 	}
 	if peerUID/perUserRange != a.UID/perUserRange {
 		return "", fmt.Errorf("%w: uid %d is of another user", errAsk, a.UID)
+	}
+	if isSystemUID(a.UID) {
+		return "", nil
 	}
 	id := a.UID % perUserRange
 	if id > lastAppUID-sandboxOffset {

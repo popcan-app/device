@@ -166,6 +166,10 @@ func TestKernelDownloads(t *testing.T) {
 		}
 		expect(t, tcpPL, far)
 	}
+	if _, err := download(1000); err != nil {
+		t.Errorf("a download of Android's own: %v", err)
+	}
+	expectNone(t, tcpPL, "a download of Android's own")
 	if out := runAs(t, bin, provider, "tcp", far); out == "ok" {
 		t.Error("the provider's own socket left")
 	}

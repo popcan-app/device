@@ -75,8 +75,16 @@ func TestDownloads(t *testing.T) {
 
 	routed := func(user int, ask func(target string) string) {
 		t.Helper()
-		name := fresh("download-")
-		if r := ask("download:http://" + name + "/file"); r != "ok:route" {
+		var name, r string
+		// Android stops and repeats the first job of a profile that has just started, later than the probe waits.
+		for try := 0; try < 3 && r != "ok:route"; try++ {
+			for len(got) > 0 {
+				<-got
+			}
+			name = fresh("download-")
+			r = ask("download:http://" + name + "/file")
+		}
+		if r != "ok:route" {
 			t.Errorf("user %d: a routed app's download: %q", user, r)
 		}
 		if up.saw(name) || !s.has("a", name) {
