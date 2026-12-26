@@ -361,6 +361,13 @@ func rootQuery(t *testing.T, tags int, uid uint32) {
 	}
 }
 
+// read goes on after a signal, such as the Go runtime's own preemption, which ends a read that has a timeout.
+func read(fd int, b []byte) (n int, err error) {
+	for n, err = unix.Read(fd, b); errors.Is(err, unix.EINTR); n, err = unix.Read(fd, b) {
+	}
+	return n, err
+}
+
 func ownedQuery(t *testing.T, uid int) error {
 	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
 	if err != nil {
@@ -377,7 +384,7 @@ func ownedQuery(t *testing.T, uid int) error {
 		return err
 	}
 	_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 500000})
-	_, err = unix.Read(fd, make([]byte, 16))
+	_, err = read(fd, make([]byte, 16))
 	return err
 }
 
@@ -551,7 +558,7 @@ func ask(fd int, to unix.Sockaddr) string {
 		return err.Error()
 	}
 	b := make([]byte, 64)
-	n, err := unix.Read(fd, b)
+	n, err := read(fd, b)
 	if err != nil {
 		return err.Error()
 	}
@@ -760,7 +767,7 @@ func TestKernelSharedPortKnocked(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, _ = unix.Write(fd, fmt.Appendf(nil, "knock %d", port))
-			if n, err := unix.Read(fd, make([]byte, 64)); err != nil || n == 0 {
+			if n, err := read(fd, make([]byte, 64)); err != nil || n == 0 {
 				t.Fatalf("the far end did not answer: %v", err)
 			}
 			unix.Close(fd)

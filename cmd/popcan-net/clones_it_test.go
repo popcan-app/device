@@ -27,7 +27,7 @@ func farLookup(t *testing.T, uid int) bool {
 		return false
 	}
 	_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 500000})
-	_, err = unix.Read(fd, make([]byte, 16))
+	_, err = read(fd, make([]byte, 16))
 	return err == nil
 }
 
