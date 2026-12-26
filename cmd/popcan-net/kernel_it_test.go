@@ -361,11 +361,17 @@ func rootQuery(t *testing.T, tags int, uid uint32) {
 	}
 }
 
-// read goes on after a signal, such as the Go runtime's own preemption, which ends a read that has a timeout.
+// read and connect go on after a signal, such as the Go runtime's own preemption, which ends a call that has a timeout.
 func read(fd int, b []byte) (n int, err error) {
 	for n, err = unix.Read(fd, b); errors.Is(err, unix.EINTR); n, err = unix.Read(fd, b) {
 	}
 	return n, err
+}
+
+func connect(fd int, to unix.Sockaddr) (err error) {
+	for err = unix.Connect(fd, to); errors.Is(err, unix.EINTR); err = unix.Connect(fd, to) {
+	}
+	return err
 }
 
 func ownedQuery(t *testing.T, uid int) error {
@@ -551,7 +557,7 @@ func resolverSocket(t *testing.T, uid, fam, typ, port int) int {
 }
 
 func ask(fd int, to unix.Sockaddr) string {
-	if err := unix.Connect(fd, to); err != nil {
+	if err := connect(fd, to); err != nil {
 		return err.Error()
 	}
 	if _, err := unix.Write(fd, []byte("network")); err != nil {
