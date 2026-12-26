@@ -309,13 +309,18 @@ final class Profiles {
         if (findUser(um, userId) == null) throw new Server.Failure("not_found", "no profile user " + userId);
         boolean ok = (Boolean) UserManager.class.getMethod("removeUser", int.class).invoke(um, userId);
         if (!ok) throw new Server.Failure("rejected", "cannot remove user " + userId);
+        removed(c, userId);
+        return new JSONObject().put("user", userId).put("removed", true);
+    }
+
+    static void removed(Context c, int userId) {
+        if (userId <= 0) return;
         lastUsedMs.remove(userId);
         Clones.forget(userId);
         PermissionPolicy.forgetUser(userId);
         Network.packagesChanged();
         setMcsStandby(userId, false);
         if (handler != null) whenGone(c.getApplicationContext(), userId, SystemClock.elapsedRealtime() + GONE_TIMEOUT_MS);
-        return new JSONObject().put("user", userId).put("removed", true);
     }
 
     private static void whenGone(Context c, int userId, long deadline) {

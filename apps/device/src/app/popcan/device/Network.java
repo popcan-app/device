@@ -142,6 +142,12 @@ final class Network {
                 work.post(refresh);
             }
         }, f, null, work, Context.RECEIVER_NOT_EXPORTED);
+        a.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                Profiles.removed(c, i.getIntExtra("android.intent.extra.user_handle", 0));
+            }
+        }, new IntentFilter("android.intent.action.USER_REMOVED"), null, work, Context.RECEIVER_NOT_EXPORTED);
         Thread h = new Thread(Network::loop, "popcan-net-helper");
         h.setDaemon(true);
         h.start();
