@@ -38,6 +38,7 @@ final class Ui {
     private static final int MAX_NODES = 5000;
     private static final int MAX_MATCHES = 50;
     private static final int MAX_ANCHORS = 200;
+    private static final String CLICKABLE_SCORE = "AccessibilityNodeInfo.clickableScore";
     private static final String[] DIRECTIONS = {"near", "above", "below", "leftOf", "rightOf"};
 
     private static Context context;
@@ -1217,6 +1218,14 @@ final class Ui {
         return x != null && x.getString("AccessibilityNodeInfo.chromeRole") != null;
     }
 
+    // Chromium answers yes to a click it then drops while its tree has no action for the element yet (DECISIONS 164).
+    private static boolean takesClicks(AccessibilityNodeInfo n) {
+        Bundle x = n.getExtras();
+        if (x == null || !x.containsKey("AccessibilityNodeInfo.unclippedTop") || x.containsKey(CLICKABLE_SCORE)) return true;
+        AccessibilityNodeInfo only = n.getChildCount() == 1 ? n.getChild(0) : null;
+        return only != null && only.getExtras().containsKey(CLICKABLE_SCORE);
+    }
+
     private static int displayOf(AccessibilityNodeInfo n) {
         AccessibilityWindowInfo w = n.getWindow();
         return w == null ? -1 : w.getDisplayId();
@@ -1323,7 +1332,7 @@ final class Ui {
                 int a = action.equals("click") ? AccessibilityNodeInfo.ACTION_CLICK : AccessibilityNodeInfo.ACTION_LONG_CLICK;
                 AccessibilityNodeInfo target = n;
                 while (target != null && !(action.equals("click") ? target.isClickable() : target.isLongClickable())) target = target.getParent();
-                ok = target != null && target.performAction(a);
+                ok = target != null && (a != AccessibilityNodeInfo.ACTION_CLICK || takesClicks(target)) && target.performAction(a);
                 if (!ok) {
                     tap(n, action.equals("longClick") ? 600 : 50);
                     ok = true;

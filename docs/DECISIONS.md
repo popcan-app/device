@@ -1419,3 +1419,19 @@ Android fails a download for good after five tries without progress, about 8 min
 ## 163. The boot suite runs in four parts (2026-12-26, amends 129)
 
 `rest` had grown to 13 minutes, over the 8 of TEST-12, while `pages` and `touch` took under 6. A part `browser` takes the tests of Chromium, downloads, agents and network routes. `pages` and `touch` take the tests of the UI tree, of typing, displays, the camera, sound and keyframes. By the times of the last run each part needs about 6 to 7 minutes, 2 to 3 of them for the start of the phone and, in `rest`, the restarts.
+
+## 164. A click a page would drop becomes a tap (2026-12-26, amends 122)
+
+`TestAutofillPlainPage` failed when the new parts of 163 made its page the first web page of the phone: `ui.act` answered that the field was clicked, and nothing had touched it.
+
+A page is read only while Popcan's web service is listed (`WebAccessibility`). Chromium starts with a short tree and sends the full one when it counts the service as running, about 250 ms later. The short tree holds no action for any element. Chromium still calls a field or a button clickable and answers yes, and then drops the click (`DoDefaultAction` without a default action). So the first press on a page after 15 s without a read could be lost for everyone, not only in the test.
+
+- **The page says when a click counts**: `clickableScore` in the element's extras comes from the same attribute. Without it, on the element or on the only child of a heading, `ui.act` taps the element's centre and says `via:"tap"`. Nothing waits. An element out of view gets `rejected` instead of a false success.
+- **The test begins each of its pages without the web service**, so that it doesn't matter what ran before.
+
+| Option | Why not |
+|---|---|
+| Wait until the full tree has come | its time is Chromium's own, and an element that never gets an action would always wait it out |
+| Keep the web service listed | apps see it, which 114 and 131 avoid |
+
+**Verified**: the cause in the log of the failed run and in the source of Chromium 160.0.8195.60. The suite on the phone runs in CI.
