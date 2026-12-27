@@ -372,12 +372,21 @@ final class Camera {
     }
 
     static Frame fromBitmap(Bitmap b) {
-        int w = b.getWidth(), h = b.getHeight();
-        float s = Math.min(1f, (float) MAX_SIDE / Math.max(w, h));
-        int tw = Math.max(2, Math.round(w * s)) & ~1, th = Math.max(2, Math.round(h * s)) & ~1;
-        if (tw != w || th != h) b = Bitmap.createScaledBitmap(b, tw, th, true);
-        int[] px = new int[tw * th];
-        b.getPixels(px, 0, tw, 0, 0, tw, th);
+        Bitmap scaled = null;
+        int tw, th;
+        int[] px;
+        try {
+            int w = b.getWidth(), h = b.getHeight();
+            float s = Math.min(1f, (float) MAX_SIDE / Math.max(w, h));
+            tw = Math.max(2, Math.round(w * s)) & ~1;
+            th = Math.max(2, Math.round(h * s)) & ~1;
+            scaled = (tw != w || th != h) ? Bitmap.createScaledBitmap(b, tw, th, true) : b;
+            px = new int[tw * th];
+            scaled.getPixels(px, 0, tw, 0, 0, tw, th);
+        } finally {
+            if (scaled != null && scaled != b) scaled.recycle();
+            b.recycle();
+        }
         byte[] out = new byte[tw * th * 3 / 2];
         int u = tw * th, v = u + (tw / 2) * (th / 2);
         for (int y = 0; y < th; y++) {

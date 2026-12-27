@@ -1491,24 +1491,39 @@ final class Ui {
         r.inset(-pad, -pad);
         int display = m.node.getWindow() != null ? m.node.getWindow().getDisplayId() : 0;
         Bitmap screen = Screenshots.shown(display);
-        if (!r.intersect(0, 0, screen.getWidth(), screen.getHeight())) throw new Server.Failure("not_found", "the element is off screen");
-        Bitmap b = Bitmap.createBitmap(screen, r.left, r.top, r.width(), r.height());
-        int max = p.optInt("maxSize", 0);
-        if (max > 0 && Math.max(b.getWidth(), b.getHeight()) > max) {
-            float k = (float) max / Math.max(b.getWidth(), b.getHeight());
-            b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+        Bitmap crop = null;
+        Bitmap b = null;
+        try {
+            if (!r.intersect(0, 0, screen.getWidth(), screen.getHeight())) throw new Server.Failure("not_found", "the element is off screen");
+            crop = Bitmap.createBitmap(screen, r.left, r.top, r.width(), r.height());
+            b = crop;
+            int max = p.optInt("maxSize", 0);
+            if (max > 0 && Math.max(b.getWidth(), b.getHeight()) > max) {
+                float k = (float) max / Math.max(b.getWidth(), b.getHeight());
+                b = Bitmap.createScaledBitmap(crop, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            return new JSONObject().put("ref", m.ref).put("display", display).put("bounds", bounds(r))
+                    .put("width", b.getWidth()).put("height", b.getHeight()).put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+        } finally {
+            if (b != null && b != crop && b != screen) b.recycle();
+            if (crop != null && crop != screen) crop.recycle();
+            screen.recycle();
         }
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        b.compress(Bitmap.CompressFormat.PNG, 100, out);
-        return new JSONObject().put("ref", m.ref).put("display", display).put("bounds", bounds(r))
-                .put("width", b.getWidth()).put("height", b.getHeight()).put("png", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
     }
 
     static Bitmap screenshot() throws Exception {
         if (Reach.off() || Reach.excludedForeground() != null) throw new Server.Failure("not_ready", "no frame yet");
         Bitmap b = reading(() -> ui().takeScreenshot());
         if (b == null) throw new Server.Failure("not_ready", "no screenshot of display 0");
-        return b.getConfig() == Bitmap.Config.HARDWARE ? b.copy(Bitmap.Config.ARGB_8888, false) : b;
+        if (b.getConfig() == Bitmap.Config.HARDWARE) {
+            Bitmap sw = b.copy(Bitmap.Config.ARGB_8888, false);
+            b.recycle();
+            if (sw == null) throw new Server.Failure("not_ready", "no screenshot of display 0");
+            return sw;
+        }
+        return b;
     }
 
     static boolean commitOnDisplay(int display, String text) throws Exception {
