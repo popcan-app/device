@@ -8,7 +8,7 @@ for d in \
   system/app/PrintRecommendationService system/app/PrintSpooler system/app/SecureElement system/app/SimAppDialog system/app/Traceur \
   system/app/WallpaperBackup \
   system/priv-app/BuiltInPrintService system/priv-app/DeviceAsWebcam system/priv-app/DeviceDiagnostics \
-  system/priv-app/DynamicSystemInstallationService system/priv-app/LiveWallpapersPicker system/priv-app/ManagedProvisioning \
+  system/priv-app/DynamicSystemInstallationService system/priv-app/LiveWallpapersPicker system/priv-app/LocalTransport system/priv-app/ManagedProvisioning \
   system/priv-app/MtpService system/priv-app/MusicFX system/priv-app/TeleService \
   system/product/app/Browser2 system/product/app/Calendar system/product/app/Camera2 system/product/app/DeskClock \
   system/product/app/Gallery2 system/product/app/LatinIME system/product/app/Music \

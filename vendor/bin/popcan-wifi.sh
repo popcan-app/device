@@ -2,9 +2,8 @@
 
 DIR=/data/vendor/wifi
 
-unshare -n sleep 2147483647 &
-ns=$!
-echo $ns > $DIR/router.pid
+ns=$(unshare -n sleep 2147483647 >/dev/null 2>&1 & echo $!)
+echo "$$" > $DIR/router.pid
 R="nsenter --net=/proc/$ns/ns/net --"
 until $R true; do sleep 0.02; done
 
@@ -29,16 +28,20 @@ up=${up:-eth0}
 $R ip link set mobile0 up
 $R ip link set cellpeer0 up
 dns=$(sed -n 's/^nameserver \([0-9.]*\).*/\1/p' /etc/resolv.conf 2>/dev/null | head -1)
-sleep 2147483647 | $R dnsmasq -k --no-resolv --no-ping --dhcp-authoritative --port=0 --bind-interfaces \
-  --interface=mobile0 --dhcp-range=192.168.78.10,192.168.78.50,1h \
-  --interface=cellpeer0 --dhcp-range=192.168.79.10,192.168.79.50,1h \
-  --dhcp-option=6,${dns:-1.1.1.1} \
-  --dhcp-leasefile=$DIR/dnsmasq.leases --pid-file= --user=root &
 
 until [ "$(getprop init.svc.netd)" = running ] && ndc ipfwd enable popcan >/dev/null 2>&1; do sleep 0.05; done
 ip rule add iif wifiup lookup main pref 9500
-iptables -w -A oem_fwd -i wifiup -o "$up" -j ACCEPT
-iptables -w -A oem_fwd -i "$up" -o wifiup -m state --state RELATED,ESTABLISHED -j ACCEPT
+forward() { iptables -w -C oem_fwd "$@" 2>/dev/null || iptables -w -A oem_fwd "$@"; }
+forward -i wifiup -o "$up" -j ACCEPT
+forward -i "$up" -o wifiup -m state --state RELATED,ESTABLISHED -j ACCEPT
 ip rule add to 10.254.0.0/30 lookup main pref 9501
+# Android's dnsmasq polls stdin and exits on EOF.
+rm -f "$DIR/stdin" && mkfifo "$DIR/stdin"
 setprop vendor.popcan.wifi 1
-wait
+router=$(readlink "/proc/$ns/ns/net")
+( (until [ "$(readlink "/proc/$$/ns/net")" = "$router" ]; do [ -d "/proc/$$" ] || break; sleep 0.1; done; kill "$ns") </dev/null >/dev/null 2>&1 & )
+exec nsenter --net="/proc/$ns/ns/net" -- dnsmasq -k --no-resolv --no-ping --dhcp-authoritative --port=0 --bind-interfaces \
+  --interface=mobile0 --dhcp-range=192.168.78.10,192.168.78.50,1h \
+  --interface=cellpeer0 --dhcp-range=192.168.79.10,192.168.79.50,1h \
+  --dhcp-option=6,${dns:-1.1.1.1} \
+  --dhcp-leasefile=$DIR/dnsmasq.leases --pid-file= --user=root <> "$DIR/stdin"
