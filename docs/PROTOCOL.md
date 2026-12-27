@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","downloadsByApp","downloadsRetry","netLog"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","browserSessions","webFetch","downloadsByApp","downloadsRetry","netLog"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -201,6 +201,8 @@ Features and what they bring, beyond the methods named after them:
 | `calendarOccurrences` | `originalId` and `originalStart` in `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
 | `profileLogins` | autofill and passkeys in clone profiles, `users` in `passkeys.sync` and `androidUser` in `passkey.create` and `passkey.get` ([Passkeys](#passkeys), [Autofill](#autofill)) |
 | `notificationUsers` | `user` in `Notification`, `notification.removed` and every `notifications.*` call that names one, and `notifications.dismiss {all:true}` for one user ([Notifications](#notifications)) |
+| `browserSessions` | `session` in `browser.open`, `browser.opened` and `Page`, `browser.sessions.*`: one session for every display, and separate ones by name ([Browser sessions](#browser-sessions)) |
+| `webFetch` | `web.fetch`; only when the installed browser can ([Requests without a page](#requests-without-a-page)) |
 
 ## Requests and replies
 
@@ -279,9 +281,12 @@ may change.
 | `display.remove` | `{id}` | removes a Popcan display; its Chromium windows are closed and its activities are destroyed |
 | `display.launch` | `{display, package, activity?, newTask?=false, url?}` | `{component}`: starts the app's launcher activity (or `activity`) on the display; `newTask` opens another instance even if the app runs elsewhere. For `org.chromium.chrome` it opens the display's Chromium window (see `browser.open`) at `url` |
 | `display.launch` | `{display, uri, action?="android.intent.action.VIEW", type?, package?, newTask?=false, user?=0}` | `{component, chooser, user?}` (or `browser.open`'s result plus `component`): an intent with `action`, `uri` as its data (and MIME `type`) started on the display, as a link or a calendar entry is opened (`content://com.android.calendar/events/<id>`, `geo:`, `market:`, `mailto:`). A `http` or `https` VIEW without another `package` opens the display's Chromium window like `browser.open`, always the main user's; anything else starts the activity Android resolves for `user`, limited to `package` if given: `not_found` when none of that user's apps handles it, `chooser:true` when Android shows its chooser on that display. Feature `launchUri`; `user` with `appUsers` ([Profiles](#profiles)) |
-| `browser.open` | `{display?=0, url?="about:blank", newWindow?=false, slot?}` | `{display, taskId, created, slot?}`: the URL in that display's Chromium window, created if the display has none, or in a new one with `newWindow`. `created:false` with `newWindow` means that Chromium took no more windows and the newest one on the display got the URL; `too_many_windows` that the display has none either ([Browser per display](#browser-per-display)) |
+| `browser.open` | `{display?=0, url?="about:blank", newWindow?=false, session?}` | `{display, taskId, created, session?}`: the URL in that display's Chromium window, created if the display has none, or in a new one with `newWindow`. `created:false` with `newWindow` means that Chromium took no more windows and the newest one on the display got the URL; `too_many_windows` that the display has none either ([Browser per display](#browser-per-display)) |
 | `browser.close` | `{display?=0}` | closes that display's Chromium window, or without one the newest there that [may be closed](#browser-per-display) |
 | `browser.list` | | `{windows:[{display, taskId, routed}]}`: every Chromium window; `routed` for the one Popcan opened for its display |
+| `browser.sessions.list` | | `[{name, bytes, sites:[host], pages:[{id, url, title, display?}]}]`: the browser's sessions, the shared one first with the name `""` ([Browser sessions](#browser-sessions)) |
+| `browser.sessions.clear` | `{name, site?}` | `{cookies}`: signs a session out of a site and its subdomains, or of every site |
+| `browser.sessions.remove` | `{names:[name]}` | `[name]`: closes their pages, deletes them and answers which are gone; never the shared one |
 | `tasks.list` | `{display?}` | `{tasks:[{taskId, display, package?, component?, top?}]}`: running tasks and the display each is on |
 | `display.screenshot` | `{id, format?="png"\|"jpeg", quality?=80, maxSide?}` | `{id, width, height, format, png\|jpeg}`: the screen of display 0 or the last frame of a Popcan display, base64 under the key named by `format`; `quality` (1 to 100) is JPEG's, `maxSide` (or `maxSize`, as in `ui.capture`; at most 4096) scales the longer side down. `unsupported` for Android's other displays. Feature `screenshots` for display 0 and the options |
 | `camera.image` | `{camera?="both"\|"back"\|"front", data}` | `{width, height}`: a still picture (JPEG, PNG, WebP; base64, up to 16 MiB) the camera shows while no stream feeds it |
@@ -465,7 +470,7 @@ connection of its own counts as a text field, whatever it does with the text.
 | `ui.scrolled` | `{display, windowId, nodeId, scrollX, scrollY, deltaX, deltaY, itemCount?, from?, to?}`: the last scroll of each node, sent just before the `ui.delta` that shows it |
 | `ui.paneTitle` | `{display, windowId, nodeId?, change:"appeared"\|"disappeared"\|"title", title, package?}` |
 | `a11y.changed` | `A11yState`: the mode, the lists, the bridge or the service changed |
-| `browser.opened` | `{display, taskId, created, url, from?}`: a link was routed to a display's Chromium window ([Browser per display](#browser-per-display)); `url` and `from` come from the app and are untrusted |
+| `browser.opened` | `{display, taskId, created, url, from?, session?}`: a link was routed to a display's Chromium window ([Browser per display](#browser-per-display)); `url` and `from` come from the app and are untrusted |
 | `browser.closed` | `{display, taskId, reason:"closed"\|"gone"}`: a display's routed Chromium window went away, closed by `browser.close` or `display.remove` (`closed`) or by anything else (`gone`), such as Chromium restarting itself after `device.locale`; checked once a second |
 | `clipboard.changed` | `Clip`: the primary clip changed, from an app or from `clipboard.set` |
 | `packages.progress` | `{id, stage:"inspecting"\|"writing"\|"committing"\|"obb", bytes?, total?}`: at most two a second while writing |
@@ -1227,15 +1232,40 @@ a URL in, which an agent's window then becomes. When none may be closed, the
 newest window on the display takes the URL; a display without one answers
 `too_many_windows`.
 
-`browser.open` may specify an isolated profile `slot` (`display_<id>`
-by default on custom `popcan-app/browser` builds), while unmodified builds share
-one profile (cookies, logins, history). Event
-`browser.opened {display, taskId, created, url, from?, slot?}` reports each
+Every display shows the same session of the browser unless `browser.open`
+names another ([Browser sessions](#browser-sessions)). Event
+`browser.opened {display, taskId, created, url, from?, session?}` reports each
 routed link; `url` is the app's and untrusted. `browser.closed {display,
 taskId, reason}` reports a routed window that went away, within a second:
 `closed` after `browser.close` or `display.remove`, `gone` otherwise
 (closed by the user, Chromium restarted or crashed, as after
 `device.locale`).
+
+### Browser sessions
+
+Feature `browserSessions`. One set of cookies, sign-ins and history for the
+whole phone, like the browser of a real one: windows on every display, links
+from apps and `web.fetch` without a `session` use it. `session` in
+`browser.open` (1 to 32 of `A-Za-z0-9_-`, not `display_*`) opens a separate
+one, empty at first, which stays until it is removed; only opening a page
+makes one. When the display's window belongs to another session, the page
+opens in a window of its own there.
+
+The three `browser.sessions.*` methods are refused to agents (`rejected`).
+
+- `list`: `sites` are the hosts with a cookie, without the subdomains of one
+  that is listed itself, never a cookie's name or value. `bytes` is the disk of
+  the profile and its cache. A session without an open page is read from its
+  files, which Chromium writes up to half a minute late. Profiles the phone
+  still has from other times are listed too, such as `display_7`.
+- `clear`: cookies, and the storage of every host with a cookie or in the
+  history; without `site` the HTTP cache too. The history stays, and so does
+  storage a site keeps inside another site. When the session has no open page,
+  one opens for a moment on a display nobody sees. `not_found`: no such session.
+- `remove`: names that don't exist count as gone. From the answer on nothing
+  can use the session, and the same name opens an empty one. Its files are
+  deleted at once when Chromium has no window left, otherwise the next time
+  it starts: Chromium keeps its profiles open while it runs.
 
 ## Web content
 
@@ -1264,12 +1294,14 @@ lists lose their tail, and `truncated` says so.
 | `web.dom` | `{page, maxNodes?=5000, hidden?=false, maxBytes?}` | `{page, url, title, root:DomNode, nodes, truncated}`: the body as a tree; `maxNodes` at most 50000 |
 | `web.forms` | `{page, max?=500}` | `{page, url, title, forms:[Form], truncated}` |
 | `web.navigate` | `{page, url, wait?=true}` | `{page, url, loaded}`: `http`, `https` or `about:blank`; `wait` waits for the load event |
+| `web.fetch` | `{url, method?="GET", headers?, body?, session?, allowHosts, denyHosts?, maxBytes?=1048576, timeoutMs?=30000}` | `{status, url, headers, body, truncated}`: a request the browser sends without a page ([Requests without a page](#requests-without-a-page)) |
 | `web.cookies` | `{page}` or `{site, browser?}`, `values?=true`, `name?` | `{origin, cookies:[Cookie], truncated}`: the cookies the page's URL would send, or every cookie of the site's host in that browser (`chrome_devtools_remote` by default) |
 | `web.cookies.clear` | as `web.cookies` | `{origin, deleted}` |
 | `web.storage` | `{page}` or `{site, browser?}`, `valueMax?=4096` | `{origin, localStorage:[{key, value, truncated?}], sessionStorage?, indexedDB:[{name, version, stores}], cacheStorage:[name], usage?:{bytes, quota, byType}, truncated}`; `sessionStorage` only for a page; IndexedDB without records |
 | `web.storage.clear` | as `web.storage`, `types?` | `{origin, cleared}`: `types` from `local_storage`, `session_storage` (page only), `indexeddb`, `cache_storage`, `service_workers`, `file_systems`, `websql`, `cookies`, `shader_cache` or `all`; by default all but `cookies` and `shader_cache` |
 
-- `Page`: `{page, kind:"chromium"|"webview", browser, title, url, package?, pid?, display?, displays?, windowId?, attached?, visible?}`.
+- `Page`: `{page, kind:"chromium"|"webview", browser, title, url, package?, pid?, display?, displays?, windowId?, session?, attached?, visible?}`;
+  `session` only when it is not the shared one ([Browser sessions](#browser-sessions)).
   `title` and `url` come from the page and are untrusted.
 - `Link`: `{url, text, title?, rel?, visible, frame?}`; `Image`:
   `{url?, inline?, alt, title?, width?, height?, visible, frame?}`. URLs are
@@ -1286,10 +1318,35 @@ lists lose their tail, and `truncated` says so.
 - `Cookie`: `{name, value?, domain, path, expires?, session, httpOnly, secure, sameSite?, size, partitioned?}`.
 - `EvalState`: `{enabled, reason?, caller?, since?}`.
 
-A `site` is reached through any open page of that browser (Chromium
+A `site` is read in the shared session. It is reached through any open page of that browser (Chromium
 answers storage calls only on a page target); with none open, storage
 calls fail with `not_found`. Cookies of a site come from the browser
 target and need no page.
+
+### Requests without a page
+
+Feature `webFetch`, only with a browser that can. `web.fetch` sends one
+request with Chromium's own network stack and the cookies of a session, as a
+page of that site would, and gives the answer without showing it anywhere.
+`body` is base64 both ways, at most 512 KiB there and 1 MiB back
+(`truncated`); `headers` come in lower case and without `Set-Cookie`.
+`allowHosts` is required; it and `denyHosts` take names and `*.name`, which does
+not cover `name` itself, and are checked again before every redirect. At most 4
+at once, more wait. `timeoutMs` is at most 120000 and includes starting Chromium
+when it isn't running: on a display of its own that no method lists. The
+request ends when the caller closes its connection.
+
+Errors:
+
+- `bad_request`: not `https`, no `allowHosts`, or a header only the browser may set (`Cookie`, `Host`, `Origin`, `Referer`, `User-Agent`, `Sec-*`).
+- `no_slot`: no such session.
+- `host_refused`: the address or one it redirects to is not allowed, or leads into a private network.
+- `timeout`: no answer in time.
+- `too_large`: the request's body is too large.
+- `network`: not reached, or the answer broke off.
+
+`unsupported` without the feature. For an agent it follows the same rules as
+the other `web.*` methods ([Reading the screen](#reading-the-screen)).
 
 Content formats: `html-clean` keeps the document's structure and text
 with an allowlist of attributes (links, image sources, alt, form
@@ -1773,7 +1830,8 @@ device itself keeps to the list `excludePackages` of `a11y.set`, whatever its
 - `web.pages`, `notifications.list` and `logs.read` leave out what belongs to
   such an app.
 - `a11y.set`, `ui.subscribe`, `ui.views`, `ime.text`, `autofill.offer`,
-  `autofill.respond` and `passkey.respond` are `rejected`.
+  `autofill.respond`, `passkey.respond` and `browser.sessions.*` are
+  `rejected`.
 
 What an app marks as sensitive for accessibility is withheld from agents
 in every `mode` that reads, with everything inside it: such a `Node` has `sensitive:true`, its
