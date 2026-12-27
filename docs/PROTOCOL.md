@@ -1575,7 +1575,7 @@ visible, enabled and whose bounds stayed the same for 100 ms, then acts:
 | `action` | |
 |---|---|
 | `click`, `longClick` | the accessibility action on the node or its nearest clickable ancestor; a tap at the node's center when none takes it, or when the page has not named an action for the element yet (`via:"tap"`) |
-| `tap` | a tap at the node's center |
+| `tap` | a tap at the node's center; what the app shows over that point gets it, and the answer is the same |
 | `setText`, `clear` | replaces the field's text with `value` |
 | `focus`, `showOnScreen`, `scrollForward`, `scrollBackward` | |
 | `accessibilityFocus`, `clearAccessibilityFocus`, `select`, `expand`, `collapse`, `dismiss`, `copy`, `cut`, `paste`, `contextClick`, `imeEnter` | the node's accessibility action of that name (feature `uiBridge`) |

@@ -171,13 +171,15 @@ func TestAutofillPlainPage(t *testing.T) {
 	site := "http://127.0.0.1:" + webPort + "/"
 	for name, c := range map[string]struct {
 		field  int
+		action string
 		secret proto.AutofillResponse
 		says   string
 		done   proto.AutofillDone
 	}{
-		"both fields":     {0, proto.AutofillResponse{Username: secretUser, Password: secretPass}, fmt.Sprintf("got %s %d", secretUser, len(secretPass)), proto.AutofillDone{Filled: true}},
-		"from the second": {1, proto.AutofillResponse{Username: secretUser, Password: secretPass}, fmt.Sprintf("got %s %d", secretUser, len(secretPass)), proto.AutofillDone{Filled: true}},
-		"no value for it": {0, proto.AutofillResponse{OTP: secretCode}, "got nothing", proto.AutofillDone{Reason: "no_value"}},
+		"both fields":     {0, "click", proto.AutofillResponse{Username: secretUser, Password: secretPass}, fmt.Sprintf("got %s %d", secretUser, len(secretPass)), proto.AutofillDone{Filled: true}},
+		"from the second": {1, "click", proto.AutofillResponse{Username: secretUser, Password: secretPass}, fmt.Sprintf("got %s %d", secretUser, len(secretPass)), proto.AutofillDone{Filled: true}},
+		"with a finger":   {0, "tap", proto.AutofillResponse{Username: secretUser, Password: secretPass}, fmt.Sprintf("got %s %d", secretUser, len(secretPass)), proto.AutofillDone{Filled: true}},
+		"no value for it": {0, "click", proto.AutofillResponse{OTP: secretCode}, "got nothing", proto.AutofillDone{Reason: "no_value"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := ctxFor(t, 2*time.Minute)
@@ -190,7 +192,7 @@ func TestAutofillPlainPage(t *testing.T) {
 				t.Fatalf("the page: %v", err)
 			}
 			editable := true
-			pressed, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{Class: "android.widget.EditText", Editable: &editable, Index: &c.field}, Action: "click"})
+			pressed, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{Class: "android.widget.EditText", Editable: &editable, Index: &c.field}, Action: c.action})
 			if err != nil {
 				t.Fatalf("touching the field: %v", err)
 			}
