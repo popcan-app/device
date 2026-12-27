@@ -592,3 +592,39 @@ func TestKernelLongLivedConnections(t *testing.T) {
 		}
 	}
 }
+
+func TestKernelServicesOfThePhone(t *testing.T) {
+	_, apply := sharedPorts(t)
+	listen(t, "0.0.0.0:7601")
+	listen(t, "[::]:7602")
+	echoUDP(t, "[::]:7603")
+	for _, state := range []string{sharedUIDs, `"10130":{"dns":true}`, ``} {
+		apply(state)
+		for _, uid := range []int{10123, 10124, 10026, 1000} {
+			for _, at := range []struct {
+				ip       string
+				tcp, udp int
+			}{{"127.0.0.1", 7601, 7603}, {"198.51.100.1", 7601, 7603}, {"::1", 7602, 7603}, {"fd99::1", 7602, 7603}} {
+				for _, open := range []bool{true, false} {
+					for _, typ := range []int{unix.SOCK_STREAM, unix.SOCK_DGRAM} {
+						port := map[int]int{unix.SOCK_STREAM: at.tcp, unix.SOCK_DGRAM: at.udp}[typ]
+						if !open {
+							port = 7699
+						}
+						fam, to := sockAddr(at.ip, port)
+						fd := socketOf(t, uid, fam, typ, 0)
+						err := connect(fd, to)
+						if typ == unix.SOCK_DGRAM && err == nil {
+							_, _ = unix.Write(fd, []byte("network"))
+							_, err = read(fd, make([]byte, 16))
+						}
+						unix.Close(fd)
+						if open && err != nil || !open && err != unix.ECONNREFUSED {
+							t.Errorf("state %s: uid %d to %s port %d: %v", state, uid, at.ip, port, err)
+						}
+					}
+				}
+			}
+		}
+	}
+}
