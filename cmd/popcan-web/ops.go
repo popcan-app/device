@@ -44,6 +44,8 @@ type params struct {
 	Types     []string `json:"types"`
 	ValueMax  int      `json:"valueMax"`
 	UIDs      []int    `json:"uids"`
+	Slot      string   `json:"slot"`
+	Hosts     []string `json:"hosts"`
 }
 
 func (p *params) page() (string, error) {
@@ -94,6 +96,9 @@ type ops struct {
 }
 
 func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+	if method == "fetch" {
+		return o.fetch(ctx, raw)
+	}
 	var p params
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
@@ -105,6 +110,14 @@ func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any
 	switch method {
 	case "ping":
 		return struct{}{}, nil
+	case "up":
+		return o.up(ctx)
+	case "session.clear":
+		return o.sessionClear(ctx, &p)
+	case "session.sites":
+		return o.sessionSites(ctx, &p)
+	case "session.close":
+		return o.sessionClose(ctx, &p)
 	case "targets":
 		return o.targets(ctx)
 	case "navigate":

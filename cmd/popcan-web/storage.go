@@ -96,7 +96,17 @@ func (o *ops) scope(ctx context.Context, p *params, needPage bool) (*scope, erro
 	if browser == "" {
 		browser = chromeSocket
 	}
-	bs, err := o.dt.browser(ctx, browser)
+	var bs *session
+	var err error
+	if browser == chromeSocket && p.Slot != "" {
+		if ps, t, err := o.slotPage(ctx, p.Slot); err == nil {
+			if needPage {
+				return &scope{page: ps, browser: ps, target: t, origin: org, host: host}, nil
+			}
+			return &scope{browser: ps, target: t, origin: org, host: host}, nil
+		}
+	}
+	bs, err = o.dt.browser(ctx, browser)
 	if err != nil {
 		return nil, err
 	}

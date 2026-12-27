@@ -16,8 +16,12 @@ Abstract `@popcan.web`, one JSON object per line, the same framing as `@popcan.d
 | `targets` | | `{targets:[{page, browser, pid?, id, type, title, url, attached?, visible?, empty?, screen?, windowId?, window?, displayId?, slot?}], unreachable:[browser]}` |
 | `snapshot` | `{page, format, maxBytes?, main?, max?}` | as `web.snapshot` |
 | `html` | `{page, maxBytes?}` | the serialized DOM (`DOM.getOuterHTML`), as `web.html {clean:false}` |
-| `dom`, `forms`, `navigate`, `cookies`, `cookies.clear`, `storage`, `storage.clear` | as the `web.*` method of the same name | |
-
+| `dom`, `forms`, `navigate`, `cookies`, `cookies.clear`, `storage`, `storage.clear` | as the `web.*` method of the same name; with a `site`, `slot` names the profile of Chromium it is read in | |
+| `up` | | `{up}`: whether Chromium listens |
+| `fetch` | as `web.fetch`, with `slot` for the session and `allowHosts` required | as `web.fetch` |
+| `session.sites` | `{slot}` | `{hosts}`: the hosts with a cookie |
+| `session.clear` | `{slot, site?, hosts?}` | `{cookies, hosts}`: how many cookies went and for how many hosts the storage was emptied; `hosts` adds hosts without a cookie |
+| `session.close` | `{slot}` | `{closed}`: the pages it asked to close |
 | `dexopt.start`, `dexopt.state`, `dexopt.cancel` | | `{running, startedAt?, endedAt?, result?}`, as `packages.dexopt.*` |
 | `downloads.retry` | `{uids:[uid]}` | `{started}`, as `net.downloads.retry` |
 
@@ -30,6 +34,8 @@ The system app adds the display of each page; the helper knows nothing about dis
 - Targets come from the browser target's `Target.getTargets`, with `Browser.getWindowForTarget` for each page (Chromium groups its tabs into windows; the bounds are the window's size in dp), merged with `/json/list` (WebView's `attached`, `visible` and on-screen rectangle). If the browser target is missing, `/json/list` alone.
 - Content comes from one `DOMSnapshot.captureSnapshot` with the computed `display` and `visibility`: the DOM of the page and its same-process frames, which nodes are rendered, their boxes, and the current values of form fields, without running script in the page. The HTML cleaning, the Markdown and text conversion, links, images, forms and the DOM tree are computed here in Go (`golang.org/x/net/html` renders the cleaned HTML).
 - Navigation, cookies and storage are DevTools domains: `Page.navigate` (+ `Page.loadEventFired`), `Network.getCookies` / `Network.deleteCookies` for a page, `Storage.getCookies` / `Storage.setCookies` (expired) on the browser target for a site, `DOMStorage.getDOMStorageItems` / `DOMStorage.clear`, `IndexedDB.requestDatabaseNames` / `requestDatabase` (names and object stores, no records), `CacheStorage.requestCacheNames`, `Storage.getUsageAndQuota`, `Storage.clearDataForOrigin`. Chromium answers the storage domains only on a page target (the browser target replies `Internal error`), so a `site` is reached through any open page of the browser, and `not_found` without one.
+- A page target answers for its own profile, the browser target only for the default one. So a session is read and cleared through one of its open pages, `not_found` without one. Cookie values never leave the helper there.
+- `fetch` is `POST /json/popcan/fetch` on Chromium's socket, `unsupported` when the browser does not know it. It ends when the caller closes the connection.
 
 ## App compilation
 
@@ -41,4 +47,4 @@ Android's job scheduler takes orders only from root and `shell` too. `downloads.
 
 ## Limits
 
-Every call has a deadline (`timeoutMs`, 10 s by default, at most 30 s). DevTools messages are read up to 64 MiB, a snapshot up to 400 000 nodes (`too_large` beyond), `/json/list` and `/json/version` up to 1 MiB, the browser target's messages for the page list up to 4 MiB, request lines up to 1 MiB. Results are capped by `maxBytes` (1 MiB by default, at most 8 MiB): text is cut at a UTF-8 boundary and lists lose their tail, with `truncated:true`. Replies are JSON with `<`, `>` and `&` left as they are, so a result never grows past `maxBytes` by escaping. Each request recovers from a panic and answers `internal`.
+Every call has a deadline (`timeoutMs`, 10 s by default, at most 30 s; `fetch` 30 s, at most 120 s, a request body up to 512 KiB and an answer up to 1 MiB). DevTools messages are read up to 64 MiB, a snapshot up to 400 000 nodes (`too_large` beyond), `/json/list` and `/json/version` up to 1 MiB, the browser target's messages for the page list up to 4 MiB, request lines up to 1 MiB. Results are capped by `maxBytes` (1 MiB by default, at most 8 MiB): text is cut at a UTF-8 boundary and lists lose their tail, with `truncated:true`. Replies are JSON with `<`, `>` and `&` left as they are, so a result never grows past `maxBytes` by escaping. Each request recovers from a panic and answers `internal`.

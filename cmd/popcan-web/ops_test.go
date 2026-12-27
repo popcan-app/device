@@ -19,12 +19,16 @@ type fakeBrowser struct {
 	snapshot []byte
 	mu       sync.Mutex
 	calls    []string
+	browser  []string
 	cookies  []cdpCookie
 }
 
 func (f *fakeBrowser) answer(path, method string, params json.RawMessage) (any, *cdpError) {
 	f.mu.Lock()
 	f.calls = append(f.calls, method+" "+string(params))
+	if path == "/devtools/browser" {
+		f.browser = append(f.browser, method)
+	}
 	f.mu.Unlock()
 	if path == "/devtools/browser" && method == "Storage.clearDataForOrigin" {
 		return nil, &cdpError{Code: -32603, Message: "Internal error"}
@@ -39,7 +43,7 @@ func (f *fakeBrowser) answer(path, method string, params json.RawMessage) (any, 
 		return map[string]any{"windowId": 77, "bounds": map[string]any{"left": 0, "top": 0, "width": 412, "height": 915}}, nil
 	case "DOMSnapshot.captureSnapshot":
 		return json.RawMessage(f.snapshot), nil
-	case "Page.enable", "DOMStorage.enable", "Storage.clearDataForOrigin", "Network.deleteCookies", "Storage.setCookies", "DOMStorage.clear":
+	case "Page.enable", "Network.clearBrowserCookies", "Network.clearBrowserCache", "DOMStorage.enable", "Storage.clearDataForOrigin", "Network.deleteCookies", "Storage.setCookies", "DOMStorage.clear":
 		return struct{}{}, nil
 	case "Page.navigate":
 		return map[string]any{"frameId": "F", "loaderId": "L"}, nil
@@ -149,7 +153,7 @@ func call(t *testing.T, o *ops, line string) map[string]any {
 		Result map[string]any `json:"result"`
 		Error  *failure       `json:"error"`
 	}
-	if err := json.Unmarshal(o.handle(context.Background(), []byte(line)), &rep); err != nil {
+	if err := json.Unmarshal(o.handle(context.Background(), context.Background(), []byte(line)), &rep); err != nil {
 		t.Fatal(err)
 	}
 	if !rep.OK {
@@ -339,7 +343,7 @@ func TestEncodeKeepsHTML(t *testing.T) {
 
 func TestTargetsParsesDisplayIDAndSlot(t *testing.T) {
 	o, _ := newOps(t)
-	out := o.handle(context.Background(), []byte(`{"id":1,"method":"targets"}`))
+	out := o.handle(context.Background(), context.Background(), []byte(`{"id":1,"method":"targets"}`))
 	var rep struct {
 		OK     bool `json:"ok"`
 		Result struct {

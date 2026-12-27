@@ -25,7 +25,7 @@ type reply struct {
 	Error  *failure        `json:"error,omitempty"`
 }
 
-func (o *ops) handle(ctx context.Context, line []byte) (out []byte) {
+func (o *ops) handle(ctx, here context.Context, line []byte) (out []byte) {
 	var req request
 	var rep reply
 	defer func() {
@@ -39,6 +39,9 @@ func (o *ops) handle(ctx context.Context, line []byte) (out []byte) {
 		return encode(rep)
 	}
 	rep.ID = req.ID
+	if req.Method == "fetch" {
+		ctx = here
+	}
 	res, err := o.call(ctx, req.Method, req.Params)
 	if err != nil {
 		var f *failure
@@ -62,14 +65,30 @@ func encode(rep reply) []byte {
 	return b.Bytes()
 }
 
+// serve answers the requests of a connection in their order. A fetch ends when its caller leaves; anything else runs to its end.
 func (o *ops) serve(ctx context.Context, rw io.ReadWriter) {
-	sc := bufio.NewScanner(rw)
-	sc.Buffer(make([]byte, 64*1024), maxLine)
-	for sc.Scan() {
-		if len(sc.Bytes()) == 0 {
-			continue
+	ctx, done := context.WithCancel(ctx)
+	defer done()
+	here, left := context.WithCancel(ctx)
+	lines := make(chan []byte)
+	go func() {
+		defer close(lines)
+		defer left()
+		sc := bufio.NewScanner(rw)
+		sc.Buffer(make([]byte, 64*1024), maxLine)
+		for sc.Scan() {
+			if len(sc.Bytes()) == 0 {
+				continue
+			}
+			select {
+			case lines <- bytes.Clone(sc.Bytes()):
+			case <-ctx.Done():
+				return
+			}
 		}
-		if _, err := rw.Write(o.handle(ctx, sc.Bytes())); err != nil {
+	}()
+	for line := range lines {
+		if _, err := rw.Write(o.handle(ctx, here, line)); err != nil {
 			return
 		}
 	}

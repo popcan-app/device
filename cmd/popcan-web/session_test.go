@@ -1,0 +1,67 @@
+package main
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func (f *fakeBrowser) asked(method, key string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		m, params, _ := strings.Cut(c, " ")
+		var p map[string]any
+		if m == method && json.Unmarshal([]byte(params), &p) == nil {
+			v, _ := p[key].(string)
+			out = append(out, v)
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, " ")
+}
+
+func TestSessionClear(t *testing.T) {
+	o, f := newOps(t)
+	f.cookies = append(f.cookies, cdpCookie{Name: "deep", Domain: "pay.shop.example", Path: "/"}, cdpCookie{Name: "like", Domain: "notshop.example", Path: "/"})
+	r := call(t, o, `{"id":1,"method":"session.clear","params":{"slot":"agent_a","site":"shop.example","hosts":["app.shop.example","evil.example"]}}`)
+	if r["cookies"] != 3.0 || r["hosts"] != 3.0 {
+		t.Fatalf("cleared %v", r)
+	}
+	if got := f.asked("Network.deleteCookies", "name"); got != "deep pref sid" {
+		t.Fatalf("deleted %s", got)
+	}
+	want := "http://app.shop.example http://pay.shop.example http://shop.example https://app.shop.example https://pay.shop.example https://shop.example"
+	if got := f.asked("Storage.clearDataForOrigin", "origin"); got != want {
+		t.Fatalf("cleared %s, want %s", got, want)
+	}
+	if r := call(t, o, `{"id":1,"method":"session.clear","params":{"slot":"agent_a"}}`); r["error"] != nil || !slices.Contains(f.calls, "Network.clearBrowserCookies {}") {
+		t.Fatalf("clearing all: %v", r)
+	}
+	if r := call(t, o, `{"id":1,"method":"session.clear","params":{"slot":"agent_b"}}`); r["error"] != "not_found" {
+		t.Fatalf("a session without a page: %v", r)
+	}
+	if r := call(t, o, `{"id":1,"method":"session.sites","params":{"slot":"agent_a"}}`); !slices.Contains(r["hosts"].([]any), any("pay.shop.example")) {
+		t.Fatalf("sites: %v", r)
+	}
+	if r := call(t, o, `{"id":1,"method":"session.close","params":{"slot":"agent_b"}}`); r["closed"] != 0.0 {
+		t.Fatalf("closing a session without a page: %v", r)
+	}
+	if r := call(t, o, `{"id":1,"method":"up"}`); r["up"] != true {
+		t.Fatalf("up: %v", r)
+	}
+}
+
+func TestASiteIsReadInTheSessionAskedFor(t *testing.T) {
+	o, f := newOps(t)
+	for _, m := range []string{"cookies", "cookies.clear", "storage"} {
+		if r := call(t, o, `{"id":1,"method":"`+m+`","params":{"slot":"agent_a","site":"https://shop.example"}}`); r["error"] != nil {
+			t.Fatalf("%s: %v", m, r)
+		}
+	}
+	if slices.ContainsFunc(f.browser, func(m string) bool { return strings.HasPrefix(m, "Storage.") }) {
+		t.Fatalf("asked the browser's own profile: %v", f.calls)
+	}
+}
