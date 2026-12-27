@@ -277,6 +277,12 @@ func TestKernelRouteOrderChanges(t *testing.T) {
 	for i := range 300 {
 		change(i + 1)
 	}
+	for range 150 {
+		change(1)
+		d.load()
+		change(0)
+		d.load()
+	}
 	stop.Store(true)
 	wg.Wait()
 	t.Logf("%d sent", sent.Load())

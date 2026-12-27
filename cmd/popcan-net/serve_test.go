@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -375,5 +376,29 @@ func TestEveryPartOfTheStateClosesMovedConnections(t *testing.T) {
 		if k.destroys != 1 {
 			t.Errorf("a change of %s looks at no connections", name)
 		}
+	}
+}
+
+func TestRouteNumbersOutliveARestart(t *testing.T) {
+	d := &daemon{k: &fakeKernel{}, path: filepath.Join(t.TempDir(), "state.json"), logf: t.Logf}
+	apply := func(routes string) {
+		if r := d.handle([]byte(`{"method":"apply","params":{"routes":[` + routes + `]}}`)); !strings.Contains(string(r), `"applied":true`) {
+			t.Fatalf("%s", r)
+		}
+	}
+	apply(`{"id":"a","tcp":7101},{"id":"b","tcp":7102}`)
+	apply(`{"id":"b","tcp":7102},{"id":"c","tcp":7103}`)
+	want := d.state.Routes
+	d.state = State{}
+	d.load()
+	if !slices.Equal(d.state.Routes, want) || want[0].number != 2 {
+		t.Errorf("after a restart %+v, before %+v", d.state.Routes, want)
+	}
+	if err := os.WriteFile(d.numbersPath(), []byte(`{"b":99,"c":-1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.load()
+	if d.state.Routes[0].number != 1 || d.state.Routes[1].number != 2 {
+		t.Errorf("with a broken file: %+v", d.state.Routes)
 	}
 }

@@ -84,7 +84,7 @@ func (d *daemon) load() {
 	} else {
 		d.state = s
 	}
-	d.state = numbered(d.state)
+	d.state = numbered(d.state, State{Routes: d.numbers()})
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.err = d.k.apply(compile(d.state, d.caps))
@@ -95,12 +95,46 @@ func (d *daemon) load() {
 	}
 }
 
+func (d *daemon) numbersPath() string {
+	return filepath.Join(filepath.Dir(d.path), "numbers.json")
+}
+
+func (d *daemon) numbers() []Route {
+	b, err := os.ReadFile(d.numbersPath())
+	by := map[string]int{}
+	if err != nil || json.Unmarshal(b, &by) != nil {
+		return nil
+	}
+	var out []Route
+	for id, n := range by {
+		if n > 0 && n <= ctMarkMask/ctMarkStep {
+			out = append(out, Route{ID: id, number: n})
+		}
+	}
+	return out
+}
+
 func (d *daemon) save(s State) error {
 	b, err := s.encode()
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(d.path), ".state-*")
+	by := map[string]int{}
+	for _, r := range s.Routes {
+		by[r.ID] = r.number
+	}
+	n, err := json.Marshal(by)
+	if err != nil {
+		return err
+	}
+	if err := replace(d.numbersPath(), n); err != nil {
+		return err
+	}
+	return replace(d.path, b)
+}
+
+func replace(path string, b []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".state-*")
 	if err != nil {
 		return err
 	}
@@ -120,7 +154,7 @@ func (d *daemon) save(s State) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), d.path)
+	return os.Rename(tmp.Name(), path)
 }
 
 func (d *daemon) status() status {
