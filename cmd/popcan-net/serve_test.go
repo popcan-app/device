@@ -9,27 +9,31 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
 type fakeKernel struct {
-	applied []Ruleset
-	fail    error
-	flushed []int
-	broken  bool
-	dns     bool
-	socks   []sock
-	killed  []sock
+	applied  []Ruleset
+	fail     error
+	flushed  []int
+	broken   bool
+	dns      bool
+	socks    []sock
+	killed   []sock
+	destroys int
 }
 
 func (k *fakeKernel) destroy(match func(sock) bool) (int, error) {
+	k.destroys++
+	before := len(k.killed)
 	for _, s := range k.socks {
 		if match(s) {
 			k.killed = append(k.killed, s)
 		}
 	}
-	return len(k.killed), nil
+	return len(k.killed) - before, nil
 }
 
 func (k *fakeKernel) dnsReady() bool { return k.dns }
@@ -297,5 +301,79 @@ func TestReconcileReportsFailedRepair(t *testing.T) {
 	d.reconcile()
 	if !d.status().Applied {
 		t.Fatalf("%+v", d.status())
+	}
+}
+
+func TestReconcileSkipsDestroyAtSteadyState(t *testing.T) {
+	d, k := newDaemon(t)
+	k.socks = []sock{{uid: 10123, proto: tcp, local: netip.MustParseAddrPort("192.0.2.1:40000"), remote: netip.MustParseAddrPort("198.51.100.2:443")}}
+
+	for range 5 {
+		d.reconcile()
+	}
+	if k.destroys != 0 {
+		t.Fatalf("idle daemon without routes called destroy %d times", k.destroys)
+	}
+
+	routePL := `{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102},{"id":"de","tcp":7103}],"uids":{"10123":{"route":"pl"}}}}`
+	if r := call(t, d, routePL); !r.OK {
+		t.Fatalf("apply pl: %+v", r)
+	}
+	if k.destroys != 1 || len(k.killed) != 1 {
+		t.Fatalf("destroys=%d killed=%d, want 1 and 1", k.destroys, len(k.killed))
+	}
+
+	for range 5 {
+		d.reconcile()
+	}
+	k.broken = true
+	d.reconcile()
+	call(t, d, routePL)
+	if k.destroys != 1 {
+		t.Fatalf("steady-state reconcile/repair/re-apply called destroy %d times, want 1", k.destroys)
+	}
+
+	routeDE := `{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102},{"id":"de","tcp":7103}],"uids":{"10123":{"route":"de"}}}}`
+	k.fail = errors.New("busy")
+	call(t, d, routeDE)
+	d.reconcile()
+	if k.destroys != 1 || len(k.killed) != 1 {
+		t.Fatalf("failed apply/reconcile called destroy: destroys=%d killed=%d", k.destroys, len(k.killed))
+	}
+
+	k.fail = nil
+	d.reconcile()
+	if k.destroys != 2 || len(k.killed) != 2 {
+		t.Fatalf("delayed apply retry destroys=%d killed=%d, want 2 and 2", k.destroys, len(k.killed))
+	}
+	for range 3 {
+		d.reconcile()
+	}
+	if k.destroys != 2 {
+		t.Fatalf("steady-state after retry destroys=%d, want 2", k.destroys)
+	}
+}
+
+func TestEveryPartOfTheStateClosesMovedConnections(t *testing.T) {
+	changed := map[string]State{
+		"Routes":  {Routes: []Route{{ID: "pl", TCP: 7102}}},
+		"Mitm":    {Mitm: &Mitm{TCP: 7200}},
+		"DNS":     {DNS: &DNS{}},
+		"Default": {Default: &Default{}},
+		"UIDs":    {UIDs: map[uint32]Choice{10123: {Route: "pl"}}},
+		"Senders": {Senders: []uint32{10123}},
+	}
+	for i := range reflect.TypeFor[State]().NumField() {
+		name := reflect.TypeFor[State]().Field(i).Name
+		next, ok := changed[name]
+		if !ok {
+			t.Fatalf("no change of %s to try", name)
+		}
+		d, k := newDaemon(t)
+		d.applied, d.state = State{}, next
+		d.closeMoved()
+		if k.destroys != 1 {
+			t.Errorf("a change of %s looks at no connections", name)
+		}
 	}
 }

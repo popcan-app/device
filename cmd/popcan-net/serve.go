@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 )
 
@@ -190,6 +191,9 @@ func (d *daemon) listen() (changed chan struct{}, stop func()) {
 }
 
 func (d *daemon) closeMoved() {
+	if reflect.DeepEqual(d.applied, d.state) {
+		return
+	}
 	old := d.applied
 	d.applied = d.state
 	if n, err := d.k.destroy(moved(old, d.state)); err != nil {
