@@ -8,15 +8,10 @@ table ip popcan_dns {
 		meta l4proto tcp th dport 53 xt match "bpf" @dns redirect to :7053
 		meta l4proto udp th dport 53 xt match "bpf" @dns redirect to :7053
 	}
-	chain echo {
-		type filter hook prerouting priority -150; policy accept;
-		iifname "lo" fib saddr type != local meta mark set meta mark | 0x40000000
-	}
 	chain closed {
 		type filter hook output priority -90; policy accept;
 		oifname "lo" accept
 		fib daddr type local accept
-		meta mark & 0x40000000 == 0x40000000 drop
 		meta l4proto tcp th dport 53 xt match "bpf" @dns reject with tcp reset
 		meta l4proto udp th dport 53 xt match "bpf" @dns reject with icmp port-unreachable
 	}
@@ -35,6 +30,20 @@ table ip6 popcan_dns {
 		meta l4proto tcp th dport 53 xt match "bpf" @dns redirect to :7053
 		meta l4proto udp th dport 53 xt match "bpf" @dns redirect to :7053
 	}
+	chain closed {
+		type filter hook output priority -90; policy accept;
+		oifname "lo" accept
+		fib daddr type local accept
+		meta l4proto tcp th dport 53 xt match "bpf" @dns reject with tcp reset
+		meta l4proto udp th dport 53 xt match "bpf" @dns reject with icmpv6 port-unreachable
+	}
+	chain led {
+		type filter hook output priority -95; policy accept;
+		meta l4proto tcp tcp flags & (fin | syn | rst | ack) == syn ct status dnat th dport 7053 xt match "bpf" @dns accept
+		meta l4proto tcp tcp flags & (fin | syn | rst | ack) == syn ct status dnat th dport 7053 reject with tcp reset
+	}
+}
+table inet popcan_kept {
 	chain echo {
 		type filter hook prerouting priority -150; policy accept;
 		iifname "lo" fib saddr type != local meta mark set meta mark | 0x40000000
@@ -44,12 +53,10 @@ table ip6 popcan_dns {
 		oifname "lo" accept
 		fib daddr type local accept
 		meta mark & 0x40000000 == 0x40000000 drop
-		meta l4proto tcp th dport 53 xt match "bpf" @dns reject with tcp reset
-		meta l4proto udp th dport 53 xt match "bpf" @dns reject with icmpv6 port-unreachable
 	}
-	chain led {
-		type filter hook output priority -95; policy accept;
-		meta l4proto tcp tcp flags & (fin | syn | rst | ack) == syn ct status dnat th dport 7053 xt match "bpf" @dns accept
-		meta l4proto tcp tcp flags & (fin | syn | rst | ack) == syn ct status dnat th dport 7053 reject with tcp reset
+	chain out {
+		type nat hook output priority -100; policy accept;
+		accept
+		redirect to :9
 	}
 }

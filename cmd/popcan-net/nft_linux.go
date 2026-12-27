@@ -95,11 +95,6 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 				&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 1, Mask: []byte{0x17}, Xor: []byte{0}}, eq([]byte{0x02}))
 		case opLed:
 			out = append(out, &expr.Ct{Register: 1, Key: expr.CtKeySTATUS}, masked(ipsDstNAT, 0), eq(binaryutil.NativeEndian.PutUint32(ipsDstNAT)))
-		case opRST:
-			out = append(out, &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: 13, Len: 1},
-				&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 1, Mask: []byte{0x04}, Xor: []byte{0}}, eq([]byte{0x04}))
-		case opStray:
-			out = append(out, &expr.Ct{Register: 1, Key: expr.CtKeySTATE}, masked(expr.CtStateBitINVALID, 0), ne(binaryutil.NativeEndian.PutUint32(0)))
 		case opNotHome:
 			out = append(out, &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 16, Len: 4}, ne([]byte{127, 0, 0, 1}))
 		case opDportNot:
@@ -344,7 +339,6 @@ func applyTable(rs Ruleset) error {
 		c.AddTable(t)
 		c.DelTable(t)
 	}
-	keepTranslating(c, rs)
 	if err := addAll(c, rs, progs); err != nil {
 		return err
 	}
@@ -357,24 +351,22 @@ func applyTable(rs Ruleset) error {
 
 func ourTables() []*nftables.Table { return append(dnsTables(), table()) }
 
-// Linux stops translating open connections when the last rule that needs it
-// goes, and what an app still sends on one it opened on a route would go
-// straight to its destination. This chain changes nothing and stays once
-// something was redirected.
-func keepTranslating(c *nftables.Conn, rs Ruleset) {
-	if !rs.redirects() {
-		return
+func addKept(c *nftables.Conn, rs Ruleset) error {
+	if len(rs.Kept) == 0 {
+		return nil
 	}
-	t := c.AddTable(&nftables.Table{Name: natTable, Family: nftables.TableFamilyINet})
-	accept := nftables.ChainPolicyAccept
-	ch := c.AddChain(&nftables.Chain{Name: "out", Table: t, Type: nftables.ChainTypeNAT, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityNATDest, Policy: &accept})
-	c.FlushTable(t)
-	passAll(c, ch)
-	c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: []expr.Any{
-		&expr.Immediate{Register: 1, Data: binaryutil.BigEndian.PutUint16(9)}, &expr.Redir{RegisterProtoMin: 1, Flags: natRangeProtoSpecified}}})
+	t := c.AddTable(&nftables.Table{Name: keptTable, Family: nftables.TableFamilyINet})
+	chains := addChains(c, t, rs.Kept)
+	for _, ch := range chains {
+		c.FlushChain(ch)
+	}
+	return addRules(c, t, rs.Kept, chains, env{})
 }
 
 func addAll(c *nftables.Conn, rs Ruleset, progs map[string]int) error {
+	if err := addKept(c, rs); err != nil {
+		return err
+	}
 	if rs.routed() {
 		t := table()
 		c.AddTable(t)
@@ -416,7 +408,6 @@ func changeInPlace(rs Ruleset, progs map[string]int) error {
 			chains = append(chains, idle...)
 		}
 	}
-	keepTranslating(c, rs)
 	if err := addAll(c, rs, progs); err != nil {
 		return err
 	}
@@ -473,32 +464,25 @@ func empty(c *nftables.Conn, t *nftables.Table, wanted []chain, maps []vmap) (th
 	return true, idle, nil
 }
 
-func tablesPresent() (routed, dns bool, err error) {
+type present struct{ routed, dns, kept bool }
+
+func tablesPresent() (present, error) {
 	c, err := netfilter()
 	if err != nil {
-		return false, false, err
+		return present{}, err
 	}
 	tables, err := c.ListTables()
 	if err != nil {
-		return false, false, err
+		return present{}, err
 	}
-	v4, v6 := false, false
-	for _, t := range tables {
-		switch {
-		case t.Name == tableName && t.Family == nftables.TableFamilyINet:
-			routed = true
-		case t.Name == dnsTable && t.Family == nftables.TableFamilyIPv4:
-			v4 = true
-		case t.Name == dnsTable && t.Family == nftables.TableFamilyIPv6:
-			v6 = true
-		}
+	has := func(name string, fam nftables.TableFamily) bool {
+		return slices.ContainsFunc(tables, func(t *nftables.Table) bool { return t.Name == name && t.Family == fam })
 	}
-	return routed, v4 && v6, nil
-}
-
-func tablePresent() (bool, error) {
-	routed, _, err := tablesPresent()
-	return routed, err
+	return present{
+		routed: has(tableName, nftables.TableFamilyINet),
+		dns:    has(dnsTable, nftables.TableFamilyIPv4) && has(dnsTable, nftables.TableFamilyIPv6),
+		kept:   has(keptTable, nftables.TableFamilyINet),
+	}, nil
 }
 
 // The kernel checks the rules behind this one, but no packet of an app meets them.

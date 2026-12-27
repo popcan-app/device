@@ -9,7 +9,7 @@ import (
 
 const (
 	tableName  = "popcan_route"
-	natTable   = "popcan_nat"
+	keptTable  = "popcan_kept"
 	markBit    = 0x20000000
 	echoBit    = 0x40000000
 	ctMarkMask = 0x1f000000
@@ -78,8 +78,6 @@ const (
 	opSYN
 	opLed
 	opNotHome
-	opRST
-	opStray
 	opForeign
 	opSetEcho
 	opEcho
@@ -133,6 +131,7 @@ func (e element) verdict() string {
 type Ruleset struct {
 	Maps   []vmap
 	Chains []chain
+	Kept   []chain
 	Policy bool
 	IPv6   bool
 	DNS    *DNSRules
@@ -269,21 +268,38 @@ func dnsChains(port int, caps Caps, six bool) []chain {
 		rules := append(answersZone(port, fam), rule{{op: opOifLo}, {op: opAccept}}, lookupZone(match, port))
 		out = append(out, chain{name: "zone", kind: hFlt, hook: "output", priority: zonePrio, rules: rules})
 	}
-	return append(out, echoChain(), chain{name: "closed", kind: hFlt, hook: "output", priority: closedPrio, rules: []rule{
+	return append(out, chain{name: "closed", kind: hFlt, hook: "output", priority: closedPrio, rules: []rule{
 		{{op: opOifLo}, {op: opAccept}},
 		{{op: opLocal}, {op: opAccept}},
-		{{op: opEcho}, {op: opDrop}},
 		{{op: opL4proto, n: tcp}, {op: opDport, n: 53}, match, {op: opRejectTCP}},
 		{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opRejectPort, n: fam}},
 	}})
 }
 
+// kept are the rules that outlive the last route, for the connections opened on
+// it. Linux stops translating them when the last rule that needs it goes, so one
+// stands behind an accept.
+//
 // What a listener sends an app arrives on lo in the name of the far end. When
 // the app's socket is gone the kernel answers it, with a packet no app owns and
 // often no conntrack entry translates. The answer takes over the mark
 // (fwmark_reflect), so it is known where it is about to leave.
-func echoChain() chain {
-	return chain{name: "echo", kind: hFlt, hook: "prerouting", priority: echoPrio, rules: []rule{{{op: opIifLo}, {op: opForeign}, {op: opSetEcho}}}}
+func kept(rs Ruleset) []chain {
+	if rs.empty() {
+		return nil
+	}
+	out := []chain{
+		{name: "echo", kind: hFlt, hook: "prerouting", priority: echoPrio, rules: []rule{{{op: opIifLo}, {op: opForeign}, {op: opSetEcho}}}},
+		{name: "closed", kind: hFlt, hook: "output", priority: closedPrio, rules: []rule{
+			{{op: opOifLo}, {op: opAccept}},
+			{{op: opLocal}, {op: opAccept}},
+			{{op: opEcho}, {op: opDrop}},
+		}},
+	}
+	if rs.redirects() {
+		out = append(out, chain{name: "out", kind: hNat, hook: "output", priority: -100, rules: []rule{{{op: opAccept}}, {{op: opRedirect, n: 9}}}})
+	}
+	return out
 }
 
 // A lookup redirected to a listener is tracked in a conntrack zone numbered as
@@ -349,6 +365,12 @@ func ledChains(s State, caps Caps) []chain {
 }
 
 func compile(s State, caps Caps) Ruleset {
+	rs := steer(s, caps)
+	rs.Kept = kept(rs)
+	return rs
+}
+
+func steer(s State, caps Caps) Ruleset {
 	rs := Ruleset{IPv6: caps.IPv6}
 	steered := State{Routes: s.Routes, Mitm: s.Mitm, UIDs: map[uint32]Choice{}}
 	def := Default{Choice: Choice{Route: direct}}
@@ -420,7 +442,6 @@ func compile(s State, caps Caps) Ruleset {
 		{{op: opOifLo}, {op: opAccept}},
 		{{op: opMarkBit}, {op: opAccept}},
 		{{op: opLocal}, {op: opAccept}},
-		{{op: opEcho}, {op: opDrop}},
 	}}
 	zone := chain{name: "zone_out", kind: hFlt, hook: "output", priority: zonePrio}
 	led := chain{name: "led_out", kind: hFlt, hook: "output", priority: ledPrio, rules: []rule{{{op: opNfproto, n: v4}, {op: opNotHome}, {op: opAccept}}}}
@@ -539,12 +560,6 @@ func compile(s State, caps Caps) Ruleset {
 		rs.Progs = append(rs.Progs, others)
 		closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
 	}
-	if routed && caps.Led {
-		// A reset for what still comes to a connection that is gone has neither an
-		// owner nor a translation, and would name the destination to the network.
-		stray := rule{{op: opL4proto, n: tcp}, {op: opRST}, {op: opStray}}
-		closed.rules = append(closed.rules, append(slices.Clone(stray), stmt{op: opOwned}, stmt{op: opAccept}), append(slices.Clone(stray), stmt{op: opDrop}))
-	}
 	starts := rule{{op: opL4proto, n: tcp}, {op: opSYN}, {op: opLed}}
 	led.rules = append(led.rules, append(slices.Clone(starts), stmt{op: opVmap, s: "led_policy"}))
 	if rest && !def.Reject {
@@ -642,7 +657,7 @@ func compile(s State, caps Caps) Ruleset {
 		rs.Chains = append(rs.Chains, led)
 		routes = append(routes, ledChains(s, caps)...)
 	}
-	rs.Chains = append(rs.Chains, echoChain(), closed)
+	rs.Chains = append(rs.Chains, closed)
 	if rs.Policy {
 		in := chain{name: "in", kind: hFlt, hook: "input", priority: 0, rules: []rule{
 			{{op: opIifLo}, {op: opMarkBit}, {op: opOwned}, {op: opAccept}},
@@ -686,10 +701,6 @@ func (s stmt) String() string {
 		return "tcp flags & (fin | syn | rst | ack) == syn"
 	case opLed:
 		return "ct status dnat"
-	case opRST:
-		return "tcp flags & rst == rst"
-	case opStray:
-		return "ct state invalid"
 	case opNotHome:
 		return "ip daddr != 127.0.0.1"
 	case opDportNot:
@@ -815,6 +826,11 @@ func (r Ruleset) Text() string {
 			writeChains(&b, t.chains)
 			b.WriteString("}\n")
 		}
+	}
+	if len(r.Kept) > 0 {
+		fmt.Fprintf(&b, "table inet %s {\n", keptTable)
+		writeChains(&b, r.Kept)
+		b.WriteString("}\n")
 	}
 	if !r.routed() {
 		return b.String()

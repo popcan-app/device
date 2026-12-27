@@ -285,7 +285,7 @@ func TestKernel(t *testing.T) {
 	if err := k.apply(Ruleset{}); err != nil {
 		t.Fatal(err)
 	}
-	if present, _ := tablePresent(); present {
+	if there, _ := tablesPresent(); there.routed {
 		t.Fatal("table left after an empty apply")
 	}
 	if rules, _ := ourRules(unix.AF_INET); len(rules) != 0 {
@@ -520,7 +520,7 @@ func TestKernelDNS(t *testing.T) {
 	if err := k.apply(Ruleset{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, dns, _ := tablesPresent(); dns {
+	if there, _ := tablesPresent(); there.dns {
 		t.Fatal("dns tables left after an empty apply")
 	}
 }

@@ -285,10 +285,14 @@ func TestKernelRouteOrderChanges(t *testing.T) {
 	}
 }
 
-func standing(t *testing.T) string {
+func standing(t *testing.T, steered bool) string {
 	t.Helper()
 	var blocks []string
-	for _, name := range []string{"ip popcan_dns", "ip6 popcan_dns", "inet popcan_route"} {
+	names := []string{"ip popcan_dns", "ip6 popcan_dns", "inet popcan_route"}
+	if steered {
+		names = append(names, "inet popcan_kept")
+	}
+	for _, name := range names {
 		out, err := exec.Command("sh", "-c", "nft list table "+name).Output()
 		if err != nil {
 			continue
@@ -336,7 +340,7 @@ func TestKernelRulesAfterAnyOthers(t *testing.T) {
 		all = append(all, compile(st, d.caps), compile(st, less))
 	}
 	clear := func() {
-		for _, name := range []string{"ip popcan_dns", "ip6 popcan_dns", "inet popcan_route"} {
+		for _, name := range []string{"ip popcan_dns", "ip6 popcan_dns", "inet popcan_route", "inet popcan_kept"} {
 			_ = exec.Command("sh", "-c", "nft delete table "+name).Run()
 		}
 	}
@@ -345,7 +349,7 @@ func TestKernelRulesAfterAnyOthers(t *testing.T) {
 		if err := (linuxKernel{}).apply(rs); err != nil {
 			t.Fatal(err)
 		}
-		return standing(t)
+		return standing(t, !rs.empty())
 	}
 	alone := make([]string, len(all))
 	for i, rs := range all {
@@ -482,7 +486,7 @@ func TestKernelRulesBesideOthers(t *testing.T) {
 		if err := (linuxKernel{}).apply(rs); err != nil {
 			t.Fatalf("change %d: %v", i, err)
 		}
-		got := standing(t)
+		got := standing(t, !rs.empty())
 		if i < 3 {
 			alone = append(alone, got)
 		} else if got != alone[i%3] {

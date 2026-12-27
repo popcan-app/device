@@ -68,7 +68,7 @@ func setting(path, want string) error {
 func forgetCut() error { return setting(cutTimeout, "0") }
 
 func (linuxKernel) repair(rs Ruleset) (bool, error) {
-	routed, dns, err := tablesPresent()
+	there, err := tablesPresent()
 	if err != nil {
 		return false, err
 	}
@@ -76,7 +76,7 @@ func (linuxKernel) repair(rs Ruleset) (bool, error) {
 		_ = reflectMarks()
 	}
 	fixed := false
-	if routed != rs.routed() || dns != (rs.DNS != nil) {
+	if there.routed != rs.routed() || there.dns != (rs.DNS != nil) || !there.kept && !rs.empty() {
 		if err := applyTable(rs); err != nil {
 			return false, err
 		}

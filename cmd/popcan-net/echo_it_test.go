@@ -498,3 +498,97 @@ func borrowing(t *testing.T, uid, fam, typ int, from unix.Sockaddr) int {
 	}
 	return fd
 }
+
+func TestKernelAnswersAfterTheRouteEnded(t *testing.T) {
+	_, apply := sharedPorts(t)
+	answering(t, "de", 7103)
+	for i, then := range []string{``, `"10130":{"dns":true}`} {
+		t.Run(then, func(t *testing.T) {
+			first := 51000 + 1000*i
+			apply(sharedUIDs)
+			u := watchUplink(t, first, first+999)
+			var open []int
+			for n := range 200 {
+				fam, to := sockAddr([]string{farAddr, farAddr6}[n%2], 7000)
+				fd := socketOf(t, []int{10123, 10124}[n/2%2], fam, unix.SOCK_STREAM, first+n)
+				if err := connect(fd, to); err != nil {
+					t.Fatal(err)
+				}
+				open = append(open, fd)
+			}
+			apply(then)
+			for n, fd := range open {
+				_, _ = unix.Write(fd, []byte("network"))
+				b := make([]byte, 16)
+				if n%3 > 0 {
+					if got, err := read(fd, b); err != nil || got == 0 {
+						t.Errorf("connection %d got no answer after its route ended: %d %v", n, got, err)
+					}
+				}
+				if n%3 > 1 {
+					_ = unix.SetsockoptLinger(fd, unix.SOL_SOCKET, unix.SO_LINGER, &unix.Linger{Onoff: 1})
+				}
+				unix.Close(fd)
+			}
+			for n, pair := range [][2]string{{farAddr, "198.51.100.1"}, {farAddr6, "fd99::1"}} {
+				from, to := net.ParseIP(pair[0]), net.ParseIP(pair[1])
+				if v := from.To4(); v != nil {
+					from, to = v, to.To4()
+				}
+				for f, flags := range []byte{0x11, 0x10, 0x18, 0x12} {
+					inject(t, tcpPacket(from, to, 7000, first+500+10*n+f, flags))
+				}
+			}
+			if n, what := u.took(); n > 0 {
+				t.Errorf("%d packets went past the route that ended:%s", n, what)
+			}
+		})
+	}
+}
+
+func TestKernelLongLivedConnections(t *testing.T) {
+	_, apply := sharedPorts(t)
+	answering(t, "de", 7103)
+	for _, name := range []string{"established", "close_wait", "fin_wait"} {
+		if err := os.WriteFile("/proc/sys/net/netfilter/nf_conntrack_tcp_timeout_"+name, []byte("1"), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const other = `"10123":{"route":"pl"},"10124":{"route":"de"},"10127":{"route":"de"}`
+	for i, way := range []string{"idle", "half closed", "rules changed", "route gone and back"} {
+		for j, ip := range []string{farAddr, farAddr6} {
+			t.Run(way+" "+ip, func(t *testing.T) {
+				apply(sharedUIDs)
+				port := 53000 + 10*i + j
+				u := watchUplink(t, port, port)
+				fam, to := sockAddr(ip, 7000)
+				fd := socketOf(t, 10124, fam, unix.SOCK_STREAM, port)
+				defer unix.Close(fd)
+				if err := connect(fd, to); err != nil {
+					t.Fatal(err)
+				}
+				switch way {
+				case "rules changed":
+					apply(other)
+				case "route gone and back":
+					apply(``)
+					apply(sharedUIDs)
+				}
+				time.Sleep(3 * time.Second)
+				_, werr := unix.Write(fd, []byte("network"))
+				if way == "half closed" {
+					_ = unix.Shutdown(fd, unix.SHUT_WR)
+				}
+				b := make([]byte, 16)
+				n, err := read(fd, b)
+				t.Logf("write %v, read %q %v", werr, b[:max(n, 0)], err)
+				if way != "route gone and back" && (werr != nil || string(b[:max(n, 0)]) != "de") {
+					t.Errorf("the connection broke: write %v, read %q %v", werr, b[:max(n, 0)], err)
+				}
+				if n, what := u.took(); n > 0 {
+					t.Errorf("%d packets went past the route:%s", n, what)
+				}
+			})
+		}
+	}
+}
