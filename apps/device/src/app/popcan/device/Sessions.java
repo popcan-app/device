@@ -203,7 +203,7 @@ final class Sessions {
 
     private static String named(JSONObject p) throws Server.Failure {
         Object v = p.opt("name");
-        if (!(v instanceof String) || !((String) v).isEmpty() && !SessionNames.known((String) v)) {
+        if (!(v instanceof String) || !((String) v).isEmpty() && !SessionNames.known((String) v) || v.equals(SessionNames.SHARED)) {
             throw new Server.Failure("bad_params", "name: a session of browser.sessions.list, empty for the shared one");
         }
         return (String) v;
@@ -251,11 +251,12 @@ final class Sessions {
                 Log.i(App.TAG, "closing a browser session: " + f.getMessage());
             }
             QuietWindow.drop(app, name);
-            Browser.closeSession(app, name);
-            synchronized (Sessions.class) {
-                names(app).remove(slot);
-                save(app);
-            }
+            Browser.retire(app, slot, () -> {
+                synchronized (Sessions.class) {
+                    names(app).remove(slot);
+                    save(app);
+                }
+            });
         }
         sweep(app);
         if (!removed(app).isEmpty()) Log.i(App.TAG, "browser sessions removed, their files go when Chromium stops: " + removed(app).size());
@@ -326,11 +327,13 @@ final class Sessions {
         }
         if (folders.contains(profile.optString("last_used"))) profile.remove("last_used");
         byte[] b = state.toString().getBytes(StandardCharsets.UTF_8);
-        try (DataHelper h = DataHelper.open(request("write").put("path", LOCAL_STATE).put("size", b.length), CALL_MS)) {
+        String written = LOCAL_STATE + ".popcan";
+        try (DataHelper h = DataHelper.open(request("write").put("path", written).put("size", b.length), CALL_MS)) {
             h.out.write(b);
             h.out.flush();
             h.next();
         }
+        DataHelper.call(request("move").put("from", written).put("to", LOCAL_STATE).put("overwrite", true), CALL_MS);
     }
 
     private static byte[] bytes(InputStream in, long size) throws IOException {

@@ -115,6 +115,9 @@ func TestBrowserSessions(t *testing.T) {
 		t.Errorf("a session named as a display: %v", err)
 	}
 
+	if _, err := dev.BrowserSessionsClear(owner, proto.BrowserSessionClear{Name: "display_0"}); !proto.IsCode(err, proto.CodeBadParams) {
+		t.Errorf("clearing the shared session by its inner name: %v", err)
+	}
 	if r, err := dev.BrowserSessionsClear(owner, proto.BrowserSessionClear{Name: "it-a", Site: "127.0.0.1"}); err != nil || r.Cookies != 1 {
 		t.Fatalf("clearing a site: %+v %v", r, err)
 	}
@@ -152,6 +155,17 @@ func TestBrowserSessions(t *testing.T) {
 		t.Fatalf("a window the owner did not open: %+v %v", l, err)
 	}
 	see(0, "", "/cleared", "nobody")
+
+	if _, err := dev.AppsStop(owner, proto.PackageRef{Package: chromiumPkg}); err != nil {
+		t.Fatalf("apps.stop: %v", err)
+	}
+	see(d.ID, "it-b", "/set/b", "nobody")
+	if l, err := dev.BrowserList(owner); err != nil || len(l.Windows) != 1 {
+		t.Fatalf("windows %+v %v", l, err)
+	}
+	if r, err := dev.WebCookies(owner, proto.WebCookiesRequest{WebSite: proto.WebSite{Site: web}}); !proto.IsCode(err, proto.CodeNotFound) {
+		t.Errorf("cookies of a site with only another session open: %+v %v", r, err)
+	}
 }
 
 func TestWebFetch(t *testing.T) {

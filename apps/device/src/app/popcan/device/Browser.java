@@ -124,19 +124,21 @@ final class Browser {
 
     static JSONObject open(Context c, int display, Intent src, String from, boolean newWindow, String session) throws Exception {
         Agents.app(CHROMIUM);
-        Intent i = intent(c, src, from, session);
+        String slot = Sessions.slot(c, session);
+        Intent i = intent(c, src, from, slot);
         boolean owners = !Agents.asking() && !newWindow && (from == null || display == Display.DEFAULT_DISPLAY);
-        Integer task = newWindow ? null : window(c, display, session);
+        Integer task = newWindow ? null : window(c, display, slot);
         boolean created = false;
         if (task == null) {
             synchronized (opening) {
-                task = newWindow ? null : window(c, display, session);
+                i.putExtra(EXTRA_SLOT, slot = Sessions.slot(c, session));
+                task = newWindow ? null : window(c, display, slot);
                 if (task == null) {
-                    task = create(c, display, i, !owners, session, true);
+                    task = create(c, display, i, !owners, slot, true);
                     created = task != null;
                 }
                 if (task == null) {
-                    task = BrowserWindows.newest(of(c, session), display, false);
+                    task = BrowserWindows.newest(of(c, slot), display, false);
                     if (task == null) throw new Server.Failure("too_many_windows", "Chromium takes no more windows and none of them may be closed");
                     if (mayClose(c, task)) {
                         windows.put(display, task);
@@ -147,7 +149,7 @@ final class Browser {
         }
         if (!created) {
             if (owners) disown(c, task);
-            i.setIdentifier(mark(mayClose(c, task), session));
+            i.setIdentifier(mark(mayClose(c, task), slot));
             ActivityOptions o = ActivityOptions.makeBasic();
             ActivityOptions.class.getMethod("setLaunchTaskId", int.class).invoke(o, task);
             c.startActivity(i, o.toBundle());
@@ -160,44 +162,46 @@ final class Browser {
         return r;
     }
 
-    private static Intent intent(Context c, Intent src, String from, String session) {
+    private static Intent intent(Context c, Intent src, String from, String slot) {
         Uri data = src.getData() != null ? src.getData() : Uri.parse("about:blank");
         Intent i = new Intent(Intent.ACTION_VIEW, data).setComponent(WINDOW);
         Bundle extras = src.getExtras();
         if (extras != null) i.putExtras(extras);
         i.putExtra(APP_ID, from != null ? from : c.getPackageName());
-        i.putExtra(EXTRA_SLOT, Sessions.slot(c, session));
+        i.putExtra(EXTRA_SLOT, slot);
         if (from != null) i.putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://" + from));
         i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         return i;
     }
 
-    // Android drops the extras of a task's intent and keeps the identifier, so that names the session of a window.
-    private static String mark(boolean ours, String session) {
-        if (session.isEmpty()) return ours ? OURS : null;
-        return (ours ? OURS : OWNERS) + "/" + session;
+    // Android drops the extras of a task's intent and keeps the identifier, so that names the profile of a window.
+    private static String mark(boolean ours, String slot) {
+        if (slot.equals(SessionNames.SHARED)) return ours ? OURS : null;
+        return (ours ? OURS : OWNERS) + "/" + slot;
     }
 
-    private static String session(TaskInfo t) {
+    private static String slot(TaskInfo t) {
         String id = t.baseIntent.getIdentifier();
-        return id != null && (id.startsWith(OURS + "/") || id.startsWith(OWNERS + "/")) ? id.substring(id.indexOf('/') + 1) : "";
+        return id != null && (id.startsWith(OURS + "/") || id.startsWith(OWNERS + "/")) ? id.substring(id.indexOf('/') + 1) : SessionNames.SHARED;
     }
 
-    private static List<BrowserWindows.Window> of(Context c, String session) {
+    @SuppressWarnings("deprecation")
+    private static List<BrowserWindows.Window> of(Context c, String slot) {
+        ActivityManager am = c.getSystemService(ActivityManager.class);
+        List<TaskInfo> tasks = new ArrayList<>(am.getRecentTasks(1000, ActivityManager.RECENT_WITH_EXCLUDED));
+        tasks.addAll(am.getRunningTasks(1000));
         Set<Integer> ids = new HashSet<>();
-        for (ActivityManager.RunningTaskInfo t : c.getSystemService(ActivityManager.class).getRunningTasks(1000)) {
-            if (isWindow(t) && session(t).equals(session)) ids.add(t.taskId);
-        }
+        for (TaskInfo t : tasks) if (isWindow(t) && slot(t).equals(slot)) ids.add(t.taskId);
         List<BrowserWindows.Window> out = all(c);
         out.removeIf(w -> !ids.contains(w.id));
         return out;
     }
 
-    private static Integer window(Context c, int display, String session) {
+    private static Integer window(Context c, int display, String slot) {
         Integer t = window(c, display);
-        List<BrowserWindows.Window> of = of(c, session);
+        List<BrowserWindows.Window> of = of(c, slot);
         if (t != null) for (BrowserWindows.Window w : of) if (w.id == t) return t;
-        if (t == null && session.isEmpty()) return null;
+        if (t == null && slot.equals(SessionNames.SHARED)) return null;
         t = BrowserWindows.newest(of, display, true);
         if (t == null) return null;
         windows.put(display, t);
@@ -206,9 +210,10 @@ final class Browser {
     }
 
     static int openQuiet(Context c, int display, String session) throws Exception {
-        Intent i = intent(c, new Intent(), null, session).addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         synchronized (opening) {
-            Integer task = create(c, display, i, true, session, false);
+            String slot = Sessions.slot(c, session);
+            Intent i = intent(c, new Intent(), null, slot).addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+            Integer task = create(c, display, i, true, slot, false);
             if (task == null) throw new Server.Failure("too_many_windows", "Chromium takes no more windows and none of them may be closed");
             return task;
         }
@@ -228,8 +233,12 @@ final class Browser {
         return false;
     }
 
-    static void closeSession(Context c, String session) {
-        for (BrowserWindows.Window w : of(c, session)) close(c, w.display, w.id);
+    /** Closes the windows of a profile once nothing can open another one in it. */
+    static void retire(Context c, String slot, Runnable retired) {
+        synchronized (opening) {
+            retired.run();
+            for (BrowserWindows.Window w : of(c, slot)) close(c, w.display, w.id);
+        }
     }
 
     /** Runs the job when Chromium has no window, with its waiting process ended first; does nothing otherwise. */
@@ -245,9 +254,9 @@ final class Browser {
         }
     }
 
-    private static Integer create(Context c, int display, Intent src, boolean ours, String session, boolean routed) throws Exception {
+    private static Integer create(Context c, int display, Intent src, boolean ours, String slot, boolean routed) throws Exception {
         Intent i = new Intent(src).addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK).putExtra(PREFER_NEW, true);
-        i.setIdentifier(mark(ours, session));
+        i.setIdentifier(mark(ours, slot));
         if (!started(c)) Sessions.delete(c);
         int limit = BrowserWindows.limit(memoryKb());
         if (ours) limit -= BrowserWindows.spare(limit);
