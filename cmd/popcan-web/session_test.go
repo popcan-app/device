@@ -85,3 +85,26 @@ func TestAPageIsFoundByTheNumberOfItsTab(t *testing.T) {
 		t.Fatalf("asked %d times, want once for each browser", asked)
 	}
 }
+
+func TestASiteIsNeverReadInAnotherSession(t *testing.T) {
+	o, f := newOps(t)
+	for _, m := range []string{"cookies", "cookies.clear", "storage", "storage.clear"} {
+		if r := call(t, o, `{"id":1,"method":"`+m+`","params":{"slot":"display_0","site":"https://shop.example"}}`); r["error"] != "not_found" {
+			t.Errorf("%s without a page of the session: %v", m, r)
+		}
+	}
+	if slices.ContainsFunc(f.calls, func(c string) bool { return strings.Contains(c, "Storage") || strings.HasPrefix(c, "Network.") }) {
+		t.Fatalf("asked another session: %v", f.calls)
+	}
+}
+
+func TestWithin(t *testing.T) {
+	for host, want := range map[string]bool{
+		"shop.example": true, ".shop.example": true, "www.shop.example": true, "shop.example:8443": true, "WWW.shop.example:1": true,
+		"myshop.example": false, "shop.example.org": false, "org:shop.example": false,
+	} {
+		if within(host, "shop.example") != want {
+			t.Errorf("within(%q) = %v", host, !want)
+		}
+	}
+}

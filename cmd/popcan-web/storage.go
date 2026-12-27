@@ -96,17 +96,18 @@ func (o *ops) scope(ctx context.Context, p *params, needPage bool) (*scope, erro
 	if browser == "" {
 		browser = chromeSocket
 	}
-	var bs *session
-	var err error
 	if browser == chromeSocket && p.Slot != "" {
-		if ps, t, err := o.slotPage(ctx, p.Slot); err == nil {
-			if needPage {
-				return &scope{page: ps, browser: ps, target: t, origin: org, host: host}, nil
-			}
-			return &scope{browser: ps, target: t, origin: org, host: host}, nil
+		ps, t, err := o.slotPage(ctx, p.Slot)
+		if err != nil {
+			return nil, err
 		}
+		sc := &scope{browser: ps, target: t, origin: org, host: host}
+		if needPage {
+			sc.page = ps
+		}
+		return sc, nil
 	}
-	bs, err = o.dt.browser(ctx, browser)
+	bs, err := o.dt.browser(ctx, browser)
 	if err != nil {
 		return nil, err
 	}

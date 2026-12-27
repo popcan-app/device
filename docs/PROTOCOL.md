@@ -1319,9 +1319,8 @@ lists lose their tail, and `truncated` says so.
 - `EvalState`: `{enabled, reason?, caller?, since?}`.
 
 A `site` is read in the shared session. It is reached through any open page of that browser (Chromium
-answers storage calls only on a page target); with none open, storage
-calls fail with `not_found`. Cookies of a site come from the browser
-target and need no page.
+answers storage calls only on a page target); with none open in
+that session, they fail with `not_found` instead of answering for another one.
 
 ### Requests without a page
 

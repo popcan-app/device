@@ -97,11 +97,10 @@ final class Web {
     }
 
     private static JSONObject fetch(App app, JSONObject p) throws Exception {
+        Agents.app(Browser.CHROMIUM);
         if (!fetches(app)) throw new Server.Failure("unsupported", "this browser sends no requests without a page");
         String session = Sessions.asked(p);
-        String slot = Sessions.existing(app, session);
-        if (slot == null) throw new Server.Failure("no_slot", "the browser has no session " + session + "; opening a page in it makes one");
-        JSONObject q = new JSONObject().put("slot", slot);
+        JSONObject q = new JSONObject();
         for (String k : new String[] {"url", "method", "headers", "body", "allowHosts", "denyHosts", "maxBytes"}) if (p.has(k) && !p.isNull(k)) q.put(k, p.get(k));
         int asked = p.optInt("timeoutMs", 0);
         long until = SystemClock.uptimeMillis() + (asked > 0 ? Math.min(asked, MAX_FETCH_MS) : FETCH_MS);
@@ -114,17 +113,23 @@ final class Web {
             boolean quiet = !Browser.shown(app);
             if (!quiet) {
                 try {
-                    return forward("fetch", q.put("timeoutMs", remaining(until)), caller);
+                    return send(app, q, session, until, caller);
                 } catch (Server.Failure f) {
                     if (!f.code.equals("no_slot") || !session.isEmpty()) throw f;
                 }
             }
             try (QuietWindow.Use w = QuietWindow.open(app, "")) {
-                return forward("fetch", q.put("timeoutMs", remaining(until)), caller);
+                return send(app, q, session, until, caller);
             }
         } finally {
             fetching.release();
         }
+    }
+
+    private static JSONObject send(App app, JSONObject q, String session, long until, LocalSocket caller) throws Exception {
+        String slot = Sessions.existing(app, session);
+        if (slot == null) throw new Server.Failure("no_slot", "the browser has no session " + session + "; opening a page in it makes one");
+        return forward("fetch", q.put("slot", slot).put("timeoutMs", remaining(until)), caller);
     }
 
     private static int remaining(long until) throws Server.Failure {
@@ -268,7 +273,7 @@ final class Web {
             if (pkg != null) o.put("package", pkg);
             if (display != null && Displays.hidden(display)) continue;
             if (display != null) o.put("display", display);
-            String slot = t.optString("slot"), session = slot.isEmpty() ? "" : Sessions.name(app, slot);
+            String slot = webview ? "" : t.optString("slot"), session = slot.isEmpty() ? "" : Sessions.name(app, slot);
             if (session == null) continue;
             if (!session.isEmpty()) o.put("session", session);
             if (t.has("attached")) o.put("attached", t.optBoolean("attached"));

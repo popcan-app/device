@@ -37,6 +37,9 @@ func (o *ops) up(context.Context) (any, error) {
 
 func within(host, site string) bool {
 	host = strings.ToLower(strings.TrimPrefix(host, "."))
+	if name, port, ok := strings.Cut(host, ":"); ok && !strings.Contains(port, ":") {
+		host = name
+	}
 	return host == site || strings.HasSuffix(host, "."+site)
 }
 
