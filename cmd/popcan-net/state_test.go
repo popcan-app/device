@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -129,4 +130,34 @@ func FuzzDecodeState(f *testing.F) {
 		}
 		_ = compile(s, Caps{Redirect: true, TProxy: true, IPv6: true}).Text()
 	})
+}
+
+func TestRouteNumbers(t *testing.T) {
+	state := func(from, to int) State {
+		var s State
+		for i := from; i < to; i++ {
+			s.Routes = append(s.Routes, Route{ID: "r" + strconv.Itoa(i)})
+		}
+		return s
+	}
+	check := func(s State) map[string]int {
+		t.Helper()
+		by, seen := map[string]int{}, map[int]bool{}
+		for _, r := range s.Routes {
+			if r.number < 1 || r.number > ctMarkMask/ctMarkStep || seen[r.number] {
+				t.Fatalf("numbers %+v", s.Routes)
+			}
+			by[r.ID], seen[r.number] = r.number, true
+		}
+		return by
+	}
+	first := numbered(state(0, 3))
+	was := check(first)
+	next := numbered(state(1, 5), first)
+	is := check(next)
+	if is["r1"] != was["r1"] || is["r2"] != was["r2"] || is["r3"] == was["r0"] || is["r4"] == was["r0"] {
+		t.Errorf("first %v, then %v", was, is)
+	}
+	check(numbered(state(100, 100+maxRoutes), numbered(state(0, maxRoutes))))
+	check(numbered(state(100, 100+maxRoutes), numbered(state(0, maxRoutes)), numbered(state(50, 50+maxRoutes))))
 }

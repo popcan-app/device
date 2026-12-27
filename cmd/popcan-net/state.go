@@ -40,6 +40,41 @@ type Route struct {
 	UDP   int    `json:"udp,omitempty"`
 	DNS   int    `json:"dns,omitempty"`
 	Proxy string `json:"proxy,omitempty"`
+
+	number int
+}
+
+// numbered gives each route the number that marks its packets on their way to
+// the listener. A route keeps its number, and a new one gets none that a
+// packet under way may still bear.
+func numbered(s State, before ...State) State {
+	s.Routes = slices.Clone(s.Routes)
+	numbers := map[string]int{}
+	seen := map[int]bool{}
+	for _, b := range before {
+		for _, r := range b.Routes {
+			if _, ok := numbers[r.ID]; !ok {
+				numbers[r.ID] = r.number
+			}
+			seen[r.number] = true
+		}
+	}
+	taken := map[int]bool{}
+	for i, r := range s.Routes {
+		if n := numbers[r.ID]; n > 0 && !taken[n] {
+			s.Routes[i].number, taken[n] = n, true
+		}
+	}
+	for i := range s.Routes {
+		for _, free := range []func(int) bool{func(n int) bool { return !taken[n] && !seen[n] }, func(n int) bool { return !taken[n] }} {
+			for n := 1; n <= ctMarkMask/ctMarkStep && s.Routes[i].number == 0; n++ {
+				if free(n) {
+					s.Routes[i].number, taken[n] = n, true
+				}
+			}
+		}
+	}
+	return s
 }
 
 type Mitm struct {

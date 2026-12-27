@@ -95,6 +95,11 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 				&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 1, Mask: []byte{0x17}, Xor: []byte{0}}, eq([]byte{0x02}))
 		case opLed:
 			out = append(out, &expr.Ct{Register: 1, Key: expr.CtKeySTATUS}, masked(ipsDstNAT, 0), eq(binaryutil.NativeEndian.PutUint32(ipsDstNAT)))
+		case opRST:
+			out = append(out, &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: 13, Len: 1},
+				&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 1, Mask: []byte{0x04}, Xor: []byte{0}}, eq([]byte{0x04}))
+		case opStray:
+			out = append(out, &expr.Ct{Register: 1, Key: expr.CtKeySTATE}, masked(expr.CtStateBitINVALID, 0), ne(binaryutil.NativeEndian.PutUint32(0)))
 		case opNotHome:
 			out = append(out, &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 16, Len: 4}, ne([]byte{127, 0, 0, 1}))
 		case opDportNot:
@@ -332,6 +337,7 @@ func applyTable(rs Ruleset) error {
 		c.AddTable(t)
 		c.DelTable(t)
 	}
+	keepTranslating(c, rs)
 	if err := addAll(c, rs, progs); err != nil {
 		return err
 	}
@@ -343,6 +349,23 @@ func applyTable(rs Ruleset) error {
 }
 
 func ourTables() []*nftables.Table { return append(dnsTables(), table()) }
+
+// Linux stops translating open connections when the last rule that needs it
+// goes, and what an app still sends on one it opened on a route would go
+// straight to its destination. This chain changes nothing and stays once
+// something was redirected.
+func keepTranslating(c *nftables.Conn, rs Ruleset) {
+	if !rs.redirects() {
+		return
+	}
+	t := c.AddTable(&nftables.Table{Name: natTable, Family: nftables.TableFamilyINet})
+	accept := nftables.ChainPolicyAccept
+	ch := c.AddChain(&nftables.Chain{Name: "out", Table: t, Type: nftables.ChainTypeNAT, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityNATDest, Policy: &accept})
+	c.FlushTable(t)
+	passAll(c, ch)
+	c.AddRule(&nftables.Rule{Table: t, Chain: ch, Exprs: []expr.Any{
+		&expr.Immediate{Register: 1, Data: binaryutil.BigEndian.PutUint16(9)}, &expr.Redir{RegisterProtoMin: 1, Flags: natRangeProtoSpecified}}})
+}
 
 func addAll(c *nftables.Conn, rs Ruleset, progs map[string]int) error {
 	if rs.routed() {
@@ -360,62 +383,87 @@ func addAll(c *nftables.Conn, rs Ruleset, progs map[string]int) error {
 
 // The chains of a deleted table keep their rules, but not the elements of their
 // maps, until the kernel has unhooked them one by one, and refuse connections
-// the new rules let through. So the chains with a hook stay, emptied and filled
-// in one step, and a table goes only once it holds no rules.
+// the new rules let through. So chains and maps that are still wanted stay and
+// are emptied and filled in one step: a packet that is among the old rules at
+// that moment finds its owner in the map all the same. The rest goes after it,
+// once it holds no rules.
 func changeInPlace(rs Ruleset, progs map[string]int) error {
 	c, err := netfilter()
 	if err != nil {
 		return err
 	}
-	var gone []*nftables.Table
+	wanted := map[nftables.TableFamily][]chain{nftables.TableFamilyINet: rs.Chains}
+	if rs.DNS != nil {
+		wanted[nftables.TableFamilyIPv4], wanted[nftables.TableFamilyIPv6] = rs.DNS.V4, rs.DNS.V6
+	}
+	var tables []*nftables.Table
+	var chains []*nftables.Chain
 	for _, t := range ourTables() {
-		there, err := empty(c, t)
+		there, idle, err := empty(c, t, wanted[t.Family], rs.Maps)
 		if err != nil {
 			return err
 		}
-		wanted := rs.DNS != nil
-		if t.Name == tableName {
-			wanted = rs.routed()
-		}
-		if there && !wanted {
-			gone = append(gone, t)
+		if there && len(wanted[t.Family]) == 0 {
+			tables = append(tables, t)
+		} else {
+			chains = append(chains, idle...)
 		}
 	}
+	keepTranslating(c, rs)
 	if err := addAll(c, rs, progs); err != nil {
 		return err
 	}
 	if err := c.Flush(); err != nil {
 		return err
 	}
-	for _, t := range gone {
+	for _, t := range tables {
 		c.DelTable(t)
 	}
-	return c.Flush()
+	for _, ch := range chains {
+		c.DelChain(ch)
+	}
+	if err := c.Flush(); err != nil {
+		log.Printf("the rules are in place, what they no longer need stays without rules: %v", err)
+	}
+	return nil
 }
 
-func empty(c *nftables.Conn, t *nftables.Table) (there bool, err error) {
+func empty(c *nftables.Conn, t *nftables.Table, wanted []chain, maps []vmap) (there bool, idle []*nftables.Chain, err error) {
 	tables, err := c.ListTablesOfFamily(t.Family)
 	if err != nil || !slices.ContainsFunc(tables, func(o *nftables.Table) bool { return o.Name == t.Name }) {
-		return false, err
+		return false, nil, err
 	}
 	sets, err := c.GetSets(t)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	chains, err := c.ListChainsOfTableFamily(t.Family)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	c.FlushTable(t)
 	for _, s := range sets {
-		c.DelSet(s)
+		if slices.ContainsFunc(maps, func(m vmap) bool { return m.name == s.Name }) {
+			c.FlushSet(s)
+		} else {
+			c.DelSet(s)
+		}
 	}
 	for _, ch := range chains {
-		if ch.Table.Name == t.Name && ch.Hooknum == nil {
+		if ch.Table.Name != t.Name {
+			continue
+		}
+		i := slices.IndexFunc(wanted, func(w chain) bool { return w.name == ch.Name })
+		switch {
+		case i >= 0 && ch.Hooknum != nil && wanted[i].hook == "":
+			return false, nil, fmt.Errorf("chain %s has a hook", ch.Name)
+		case i < 0 && ch.Hooknum != nil:
+			idle = append(idle, ch)
+		case i < 0:
 			c.DelChain(ch)
 		}
 	}
-	return true, nil
+	return true, idle, nil
 }
 
 func tablesPresent() (routed, dns bool, err error) {

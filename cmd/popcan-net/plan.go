@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 const (
 	tableName  = "popcan_route"
+	natTable   = "popcan_nat"
 	markBit    = 0x20000000
 	ctMarkMask = 0x1f000000
 	ctMarkStep = 0x01000000
@@ -74,6 +76,8 @@ const (
 	opSYN
 	opLed
 	opNotHome
+	opRST
+	opStray
 )
 
 const (
@@ -168,6 +172,18 @@ func (r Ruleset) prog(name string) (Prog, bool) {
 }
 
 func (r Ruleset) routed() bool { return len(r.Chains) > 0 }
+
+func (r Ruleset) redirects() bool {
+	chains := r.Chains
+	if r.DNS != nil {
+		chains = slices.Concat(chains, r.DNS.V4, r.DNS.V6)
+	}
+	return slices.ContainsFunc(chains, func(c chain) bool {
+		return slices.ContainsFunc(c.rules, func(rl rule) bool {
+			return slices.ContainsFunc(rl, func(s stmt) bool { return s.op == opRedirect })
+		})
+	})
+}
 
 func (r Ruleset) empty() bool { return !r.routed() && r.DNS == nil }
 
@@ -508,6 +524,12 @@ func compile(s State, caps Caps) Ruleset {
 		rs.Progs = append(rs.Progs, others)
 		closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
 	}
+	if routed && caps.Led {
+		// A reset for what still comes to a connection that is gone has neither an
+		// owner nor a translation, and would name the destination to the network.
+		stray := rule{{op: opL4proto, n: tcp}, {op: opRST}, {op: opStray}}
+		closed.rules = append(closed.rules, append(slices.Clone(stray), stmt{op: opOwned}, stmt{op: opAccept}), append(slices.Clone(stray), stmt{op: opDrop}))
+	}
 	starts := rule{{op: opL4proto, n: tcp}, {op: opSYN}, {op: opLed}}
 	led.rules = append(led.rules, append(slices.Clone(starts), stmt{op: opVmap, s: "led_policy"}))
 	if rest && !def.Reject {
@@ -517,7 +539,7 @@ func compile(s State, caps Caps) Ruleset {
 	pre := chain{name: "pre", kind: hFlt, hook: "prerouting", priority: -150}
 	var routes []chain
 	for i, r := range s.Routes {
-		mark := uint32(i+1) * ctMarkStep
+		mark := uint32(cmp.Or(r.number, i+1)) * ctMarkStep
 		var t chain
 		t.name, t.kind = routeChain(r.ID, "tcp"), hNat
 		mode := caps.udpMode(r)
@@ -649,6 +671,10 @@ func (s stmt) String() string {
 		return "tcp flags & (fin | syn | rst | ack) == syn"
 	case opLed:
 		return "ct status dnat"
+	case opRST:
+		return "tcp flags & rst == rst"
+	case opStray:
+		return "ct state invalid"
 	case opNotHome:
 		return "ip daddr != 127.0.0.1"
 	case opDportNot:

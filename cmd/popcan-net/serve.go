@@ -84,6 +84,7 @@ func (d *daemon) load() {
 	} else {
 		d.state = s
 	}
+	d.state = numbered(d.state)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.err = d.k.apply(compile(d.state, d.caps))
@@ -227,6 +228,7 @@ func (d *daemon) call(req request) (any, *failure) {
 		if err != nil {
 			return nil, &failure{"bad_params", err.Error()}
 		}
+		s = numbered(s, d.state, d.applied)
 		if err := d.save(s); err != nil {
 			return nil, &failure{"internal", "persist: " + err.Error()}
 		}

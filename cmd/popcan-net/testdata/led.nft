@@ -129,6 +129,8 @@ table inet popcan_route {
 		meta skuid 90000-99999 goto closed
 		meta skuid 1013 goto closed
 		xt match "bpf" @others goto closed
+		meta l4proto tcp tcp flags & rst == rst ct state invalid meta skuid >= 0 accept
+		meta l4proto tcp tcp flags & rst == rst ct state invalid drop
 	}
 	chain pre {
 		type filter hook prerouting priority -150; policy accept;
