@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
+import android.os.SystemProperties;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
@@ -30,6 +31,7 @@ final class Screen {
     private static final String MIME = "video/avc";
     private static App app;
     private static Handler events;
+    private static int browserFps;
     private static final Set<Stream> streams = ConcurrentHashMap.newKeySet();
     private static final Set<Integer> mirrors = ConcurrentHashMap.newKeySet();
 
@@ -60,7 +62,24 @@ final class Screen {
         HandlerThread t = new HandlerThread("popcan-screen-events");
         t.start();
         events = new Handler(t.getLooper());
+        events.post(Screen::paceBrowser);
         Ops.serve(SOCKET, MAX_STREAMS, Screen::session);
+    }
+
+    private static void streamsChanged() {
+        Hwc.streams(streams::size);
+        events.post(Screen::paceBrowser);
+    }
+
+    private static void paceBrowser() {
+        int fps = StreamCount.browserFps(streams.stream().mapToInt(s -> s.maxFps));
+        if (fps == browserFps) return;
+        try {
+            SystemProperties.set("debug.popcan.browser.fps", Integer.toString(fps));
+            browserFps = fps;
+        } catch (RuntimeException e) {
+            Log.w(App.TAG, "browser fps: " + e);
+        }
     }
 
     static boolean mirrors(int display) {
@@ -118,7 +137,7 @@ final class Screen {
             st = new Stream(id, range(h, "maxSize", 0, 0, 4096), range(h, "bitRate", 8_000_000, ScreenFrames.MIN_BIT_RATE, ScreenFrames.MAX_BIT_RATE),
                     range(h, "maxFps", 30, 1, 120), range(h, "iFrameInterval", 10, 1, 3600), h.has("framing"));
             streams.add(st);
-            Hwc.streams(streams::size);
+            streamsChanged();
             sock.setSoTimeout(0);
             Stream s = st;
             Thread reader = new Thread(() -> control(in, s), "popcan-screen-control");
@@ -159,7 +178,7 @@ final class Screen {
             if (st != null) {
                 st.stop = true;
                 streams.remove(st);
-                Hwc.streams(streams::size);
+                streamsChanged();
             }
         }
     }

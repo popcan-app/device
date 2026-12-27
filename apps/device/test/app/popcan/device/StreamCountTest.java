@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.IntStream;
 
 public final class StreamCountTest {
     private static int failures;
@@ -36,6 +37,12 @@ public final class StreamCountTest {
         sent.clear();
         StreamCount.notice(() -> -3, sent::add).run();
         check("a negative count is sent as none", sent, List.of("streams 0\n"));
+
+        check("the browser's own rate without a stream", StreamCount.browserFps(IntStream.empty()), 15);
+        check("a slow stream slows the browser", StreamCount.browserFps(IntStream.of(10)), 10);
+        check("the fastest stream counts", StreamCount.browserFps(IntStream.of(5, 12, 10)), 12);
+        check("a fast stream speeds nothing up", StreamCount.browserFps(IntStream.of(10, 60)), 15);
+        check("the slowest the browser goes", StreamCount.browserFps(IntStream.of(1)), 5);
 
         if (failures > 0) {
             System.out.println(failures + " failures");

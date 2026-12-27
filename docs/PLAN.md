@@ -18,5 +18,4 @@
 
 ## Next
 
-1. Lower what a watched phone renders ([QUESTIONS.md](QUESTIONS.md) 9).
-2. The other open questions in [QUESTIONS.md](QUESTIONS.md).
+The open questions in [QUESTIONS.md](QUESTIONS.md).
