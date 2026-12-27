@@ -833,7 +833,7 @@ func TestKernelRouteChangesOnOneSocket(t *testing.T) {
 				t.Fatal(err)
 			}
 			b := make([]byte, 64)
-			n, _, err := unix.Recvfrom(fd, b, 0)
+			n, err := read(fd, b)
 			if got := string(b[:max(n, 0)]); err != nil || got != step.want {
 				t.Errorf("%s with %s: %q %v, want %q", ip, step.state, got, err, step.want)
 			}
