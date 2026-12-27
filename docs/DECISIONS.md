@@ -1474,6 +1474,22 @@ None of it shows in the phone's total memory, whose spread between boots is abou
 
 **Verified** (the final image against the published one, three rounds each in turn, amd64; one boot and the whole suite on arm64): boot, memory at rest and in use, notifications (median of 16: 320 ms on both; after an hour without a viewer 329 ms, was 382), the first frame and tap of a stream at 30 a second and the sound of a call (median of 30: 62 ms on both) are the same within the spread. An agent that carries a code from one app into a form of the browser and goes round five apps lost nothing in 50 tasks on either image and took 5.9 s on both. A used phone went from the published image to this one and back with its data. The suite passes on both architectures but for tests that fail on the published image too: `TestAutofillPlainPage` (a tap in place of the click (164) brings no autofill request; alone 3 of 7 runs there, 1 of 7 here), and `TestBiometricPrompts`, which answered before the prompt was up and now waits for it. `TestNFC` failed once in the whole suite on amd64 and passed six times alone on either image. `dnsmasq` killed three times in a row: addresses, rules and an app's connection came back each time. **Not verified**: codes by SMS (the phone has no radio), and a stream on a phone with 2 processors.
 
+## 170. The first read waits until the apps have heard of the reader (2026-12-27, amends 131, 165)
+
+`TestOffEndsTheReadsThatRun` sometimes got no match for an element that was on the screen, always right after reading was turned off and on and the app had just started.
+
+Android gives a window its number for accessibility only while the app believes that somebody reads the screen, and every app hears of it in its own main thread. When the reader goes and comes back at once, an app that is busy still holds the old number. Android lists the window under it, its first element may even answer, then the app gives the number up: its elements are gone, then the window is missing, and it comes back under a new number. 131 waited until the list of the main display stayed the same for 50 ms, which the old list does too.
+
+The first read of a display with a new reader now looks until it saw the same windows three times in a row, each asked anew for its root, and every task that shows there has a window or is covered by others. Each question goes through the app's main thread, so after the third the app has handled the news from before the connection. After 3 s, not counting the time an app took for an answer that came, the read goes on without an app that is still busy, as before. A reader that names no display at all has lost its connection (165) and is looked at in the same way.
+
+| Option | Why not |
+|---|---|
+| Look again whenever nothing matches | `gone` and every honest "no" would pay for it, and a tree or a list of matches that lacks one window would still be wrong |
+| Wait a fixed time after connecting | a busy app takes longer, all others would wait for nothing |
+| Keep accessibility on for apps between two readers | `off` would not be off |
+
+**Verified** (amd64, Alpine guest): the log of a failed read shows the old window without a root, then no window, then the same window under a new number. `TestTheFirstReadAfterOffFindsWhatABusyAppShows` holds the app's main thread while reading goes off and on: the first read missed the element 42 of 100 times and 0 of 200 times now. `TestTheOwnerReadsBesideAKeptApp` missed one read in one of three whole runs before, on a display whose list was still empty. The first read after connecting takes about 50 ms longer, on the home screen, under the shade, over sheets, dialogs and on other displays alike.
+
 ## 171. The page of the autofill test lay under the probe's own title bar (2026-12-27, amends 164, 166)
 
 `TestAutofillPlainPage` failed now and then with `via:"tap"` and no `autofill.query`. It looked as if a tap brought no autofill request. It does: the tap never reached the page.

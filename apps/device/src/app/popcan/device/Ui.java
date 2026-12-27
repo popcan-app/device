@@ -2,12 +2,16 @@ package app.popcan.device;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.ActivityManager;
 import android.app.UiAutomation;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.content.Context;
+import android.graphics.Point;
 import android.graphics.Rect;
+import android.graphics.Region;
+import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -38,6 +42,8 @@ final class Ui {
     private static final int MAX_NODES = 5000;
     private static final int MAX_MATCHES = 50;
     private static final int MAX_ANCHORS = 200;
+    private static final long HEARD_MS = 3000;
+    private static final int HEARD_LOOKS = 2;
     private static final String CLICKABLE_SCORE = "AccessibilityNodeInfo.clickableScore";
     private static final String[] DIRECTIONS = {"near", "above", "below", "leftOf", "rightOf"};
 
@@ -57,6 +63,8 @@ final class Ui {
     private static int reads;
     private static boolean disconnectAfterRead, leaveListAfterRead;
     private static int cuts;
+    private static Object heardBy;
+    private static final java.util.Set<Integer> heardOn = new java.util.HashSet<>();
 
     private Ui() {}
 
@@ -423,11 +431,74 @@ final class Ui {
         if (d != null) Server.emit("ui.changed", d);
     }
 
+    // Apps hear one after another that somebody reads the screen, and before that that the reader before has gone. Until
+    // then Android leaves an app's window out of the list, or lists it under a number that is about to end (DECISIONS 170).
     private static SparseArray<List<AccessibilityWindowInfo>> allWindows(int display) throws Exception {
         dropOldCache(display);
-        ReachService r = Reach.bridge();
-        if (r != null) return r.getWindowsOnAllDisplays();
-        return ui().getWindowsOnAllDisplays();
+        long until = SystemClock.uptimeMillis() + HEARD_MS;
+        List<Integer> before = null;
+        for (int same = 0;;) {
+            ReachService s = Reach.bridge();
+            UiAutomation u = s == null ? ui() : null;
+            SparseArray<List<AccessibilityWindowInfo>> all = s != null ? s.getWindowsOnAllDisplays() : u.getWindowsOnAllDisplays();
+            Object reader = s != null ? s : u;
+            if (all.size() > 0 && heard(reader, display, false)) return all;
+            long looked = SystemClock.uptimeMillis();
+            List<Integer> ids = answering(all, display);
+            if (ids != null) until += SystemClock.uptimeMillis() - looked;
+            same = ids != null && ids.equals(before) ? same + 1 : 0;
+            before = ids;
+            if (same == HEARD_LOOKS || SystemClock.uptimeMillis() >= until) {
+                heard(reader, display, true);
+                return all;
+            }
+            if (same == 0) SystemClock.sleep(50);
+            clearCache();
+        }
+    }
+
+    private static synchronized boolean heard(Object reader, int display, boolean now) {
+        if (reader != heardBy) {
+            heardBy = reader;
+            heardOn.clear();
+        }
+        return now ? heardOn.add(display) : heardOn.contains(display);
+    }
+
+    /** The windows of a display (of all, when negative), or null while an app that shows something there is missing or silent. */
+    private static List<Integer> answering(SparseArray<List<AccessibilityWindowInfo>> all, int display) throws Exception {
+        List<Integer> ids = new ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            if (!asked(all.keyAt(i), display)) continue;
+            for (AccessibilityWindowInfo w : all.valueAt(i)) {
+                if (w.getRoot() == null) return null;
+                ids.add(w.getId());
+            }
+        }
+        for (ActivityManager.RunningTaskInfo t : context.getSystemService(ActivityManager.class).getRunningTasks(100)) {
+            int on = Browser.display(t);
+            if (t.isVisible() && asked(on, display) && !listed(t, on, all.get(on, List.of()))) return null;
+        }
+        return ids;
+    }
+
+    private static boolean asked(int id, int display) {
+        return display < 0 || id == display;
+    }
+
+    // Android leaves a window out for good when others cover it.
+    private static boolean listed(ActivityManager.RunningTaskInfo t, int display, List<AccessibilityWindowInfo> windows) throws Exception {
+        Display d = context.getSystemService(DisplayManager.class).getDisplay(display);
+        if (d == null) return true;
+        Point size = new Point();
+        d.getRealSize(size);
+        Region free = new Region(0, 0, size.x, size.y), taken = new Region();
+        for (AccessibilityWindowInfo w : windows) {
+            if ((int) AccessibilityWindowInfo.class.getMethod("getTaskId").invoke(w) == t.taskId) return true;
+            w.getRegionInScreen(taken);
+            free.op(taken, Region.Op.DIFFERENCE);
+        }
+        return free.isEmpty();
     }
 
     static void checkWindows(int display) throws Exception {

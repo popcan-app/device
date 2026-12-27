@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -51,8 +52,8 @@ func TestOffEndsTheReadsThatRun(t *testing.T) {
 		full, refused, half := 0, 0, 0
 		for i := range 20 {
 			setReading(t, mode)
-			if _, err := dev.UiFind(ctx, proto.UIFind{Selector: item}); err != nil {
-				t.Fatal(err)
+			if r, err := dev.UiFind(ctx, proto.UIFind{Selector: item}); err != nil || len(r.Matches) != 1 {
+				t.Fatalf("%s, round %d: the first read: %d matches, %v", mode, i, len(r.Matches), err)
 			}
 			done := make(chan struct{})
 			go func() {
@@ -80,6 +81,53 @@ func TestOffEndsTheReadsThatRun(t *testing.T) {
 		t.Logf("%s: %d full answers, %d refused, %d neither", mode, full, refused, half)
 		if half > 0 {
 			t.Errorf("%s: %d reads answered with less than the display shows", mode, half)
+		}
+	}
+}
+
+func TestTheFirstReadAfterOffFindsWhatABusyAppShows(t *testing.T) {
+	phase(t, "")
+	if err := dev.Hello().Require(proto.FeatureReadingModes); err != nil {
+		t.Skip(err)
+	}
+	ctx := ctxFor(t, 5*time.Minute)
+	t.Cleanup(func() {
+		ctx := ctxFor(t, time.Minute)
+		_, _ = dev.A11ySet(ctx, proto.A11yConfig{Mode: proto.ReadingHidden})
+		_, _ = dev.AppsStop(ctx, proto.PackageRef{Package: probePkg})
+	})
+	setReading(t, proto.ReadingHidden)
+	item := row(t, 0)
+	for _, mode := range []string{proto.ReadingHidden, proto.ReadingVisible} {
+		missed := 0
+		for i := range 10 {
+			setReading(t, mode)
+			if _, err := dev.UiFind(ctx, proto.UIFind{Selector: item}); err != nil {
+				t.Fatal(err)
+			}
+			since := time.Now().UnixMilli() - 1000
+			busy := "1"
+			if i == 0 {
+				busy = "4"
+			}
+			id := probe(t, 0, url.Values{"block": {busy}})
+			probeLog(t, since, func(s string) bool { return strings.HasPrefix(s, "PROBE block "+id+" pid=") }, 30*time.Second)
+			time.Sleep(time.Duration(40*i) * time.Millisecond)
+			setReading(t, proto.ReadingOff)
+			setReading(t, mode)
+			for look := range 3 {
+				r, err := dev.UiFind(ctx, proto.UIFind{Selector: item})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(r.Matches) != 1 {
+					t.Logf("%s, round %d, look %d: %d matches", mode, i, look, len(r.Matches))
+					missed++
+				}
+			}
+		}
+		if missed > 0 {
+			t.Errorf("%s: %d of 30 reads missed an element the display showed", mode, missed)
 		}
 	}
 }

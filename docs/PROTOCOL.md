@@ -1487,6 +1487,12 @@ for is left out. The first look of `ui.wait`, or of the wait before `ui.act` and
 `ui.capture`, that takes 5 s or more is not counted: the wait goes on for as
 much longer than `timeoutMs`, and `gone` does not take that look for a proof.
 
+Apps learn one after another that the screen is read. The first read after the
+reader connected, for example after `off`, therefore waits until every app that
+shows something on the displays asked about answers under a number that lasts:
+about 0.1 s, 3 s at most when an app is busy. An app that takes longer is left
+out.
+
 With `brief` (feature `uiBrief`) the nodes of `ui.tree` come without `nodeId`
 and without the node semantics of `uiBridge`, which the device then doesn't
 collect: for a client that only looks for texts, ids and places.
