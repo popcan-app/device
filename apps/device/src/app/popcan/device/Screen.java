@@ -62,12 +62,12 @@ final class Screen {
         HandlerThread t = new HandlerThread("popcan-screen-events");
         t.start();
         events = new Handler(t.getLooper());
-        events.post(Screen::paceBrowser);
+        streamsChanged();
         Ops.serve(SOCKET, MAX_STREAMS, Screen::session);
     }
 
     private static void streamsChanged() {
-        Hwc.streams(streams::size);
+        Hwc.streams(() -> streams.stream().mapToInt(s -> s.display));
         events.post(Screen::paceBrowser);
     }
 

@@ -127,8 +127,9 @@ final class Ui {
         boolean first = firstWeb();
         if (!first && SystemClock.uptimeMillis() < emptyUntil) return;
         long until = SystemClock.uptimeMillis() + (first ? EmptyPage.FIRST_MS : EmptyPage.WAIT_MS);
+        int display = displayOf(n);
         do {
-            Hwc.boost();
+            Hwc.boost(display);
             SystemClock.sleep(200);
             clearCache();
         } while (!Reach.off() && SystemClock.uptimeMillis() < until && (!n.refresh() || n.getChildCount() == 0));
@@ -178,14 +179,14 @@ final class Ui {
     private static void fresh(int display) throws Exception {
         if (!Screenshots.rendersWeb()) return;
         if (Reach.bridge() == null) ui();
-        if (Hwc.idle()) Hwc.wake();
+        if (Hwc.idle(display)) Hwc.wake(display);
         still(display);
         clearCache();
     }
 
     private static void still(int display) {
         long until = SystemClock.uptimeMillis() + SETTLE_MS;
-        for (long now; (now = SystemClock.uptimeMillis()) < until && !scrolls.still(display, now); SystemClock.sleep(50)) Hwc.boost();
+        for (long now; (now = SystemClock.uptimeMillis()) < until && !scrolls.still(display, now); SystemClock.sleep(50)) Hwc.boost(display);
     }
 
     static void listening() {
@@ -200,10 +201,10 @@ final class Ui {
         return scrolls.moving(display, start) ? r.put("moving", true) : r;
     }
 
-    private static void pause(long ms) {
+    private static void pause(int display, long ms) {
         endRead();
         try {
-            Hwc.boost();
+            Hwc.boost(display);
             SystemClock.sleep(ms);
         } finally {
             beginRead();
@@ -1305,6 +1306,15 @@ final class Ui {
         return w == null ? -1 : w.getDisplayId();
     }
 
+    private static int aimedAt(JSONObject p) throws Exception {
+        int window = -1;
+        if (p.has("nodeId")) window = UiIds.window(p.getString("nodeId"));
+        else if (p.has("ref")) window = UiIds.window(p.getString("ref") + ".");
+        else return p.optInt("display", -1);
+        if (window >= 0) for (AccessibilityWindowInfo w : windows(new JSONObject())) if (w.getId() == window) return w.getDisplayId();
+        return -1;
+    }
+
     private static Match walkTo(String id, int window) throws Exception {
         for (AccessibilityWindowInfo w : windows(new JSONObject())) {
             if (w.getId() != window) continue;
@@ -1338,7 +1348,7 @@ final class Ui {
 
     private static Match ready(JSONObject p, long deadline) throws Exception {
         if (p.has("nodeId")) return resolveId(p.getString("nodeId"));
-        fresh(p.has("ref") ? -1 : p.optInt("display", -1));
+        fresh(aimedAt(p));
         if (p.has("ref")) return resolve(p.getString("ref"));
         if (!selector(p)) throw new Server.Failure("bad_params", "give nodeId, ref or a selector");
         int index = p.optInt("index", 0);
@@ -1358,7 +1368,7 @@ final class Ui {
                 last = null;
             }
             if (limit.over(SystemClock.uptimeMillis())) throw new Server.Failure("timeout", "no visible, enabled and settled element matches");
-            pause(100);
+            pause(p.optInt("display", -1), 100);
         }
     }
 
@@ -1380,7 +1390,7 @@ final class Ui {
                 return moving(new JSONObject().put("match", describe(ms.get(0).node, ms.get(0).ref)), p.optInt("display", -1), start);
             }
             if (limit.over(SystemClock.uptimeMillis())) throw new Server.Failure("timeout", gone ? "the element is still there" : "nothing matches");
-            pause(100);
+            pause(p.optInt("display", -1), 100);
         }
     }
 
@@ -1389,11 +1399,12 @@ final class Ui {
     }
 
     private static JSONObject actOn(JSONObject p) throws Exception {
-        Hwc.boost();
+        Hwc.boost(aimedAt(p));
         String action = p.optString("action", "click");
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         Match m = ready(p, deadline);
         AccessibilityNodeInfo n = m.node;
+        Hwc.boost(displayOf(n));
         reachable(n);
         if ((action.equals("copy") || action.equals("cut")) && withheld(n)) {
             throw new Server.Failure("rejected", "the app marks this element as sensitive");
@@ -1521,7 +1532,7 @@ final class Ui {
         if (i < 0) throw new Server.Failure("bad_params", "action: " + String.join(", ", GLOBAL));
         int display = p.optInt("display", 0);
         if (display < 0) throw new Server.Failure("bad_params", "display must be a display id");
-        Hwc.boost();
+        Hwc.boost(display);
         ReachService r = Reach.bridge();
         if (r != null && display == 0) {
             if (!r.performGlobalAction(GLOBAL_ACTIONS[i])) throw new Server.Failure("rejected", "Android refused " + action);
@@ -1665,7 +1676,7 @@ final class Ui {
             AccessibilityNodeInfo container = p.has("container") ? resolve(p.getString("container")).node : scrollable(p);
             if (container != null) reachable(container);
             if (container == null || !container.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) break;
-            pause(300);
+            pause(displayOf(container), 300);
         }
         throw new Server.Failure("not_found", "scrolled to the end and nothing matches");
     }

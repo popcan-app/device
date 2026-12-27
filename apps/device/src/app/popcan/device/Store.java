@@ -152,7 +152,7 @@ final class Store {
             throw new Server.Failure("internal", "the store gave no screen of its own or of microG");
         }
         Browser.sawApp(screen.getCreatorPackage(), display);
-        Hwc.boost();
+        Hwc.boost(display);
         ActivityOptions o = ActivityOptions.makeBasic().setLaunchDisplayId(display)
                 .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS);
         try {

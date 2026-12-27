@@ -90,8 +90,8 @@ final class Screenshots {
             }
             throw new Server.Failure("not_found", "no display " + id);
         }
-        if (Hwc.idle() && rendersWeb()) Hwc.wake();
-        Hwc.boost();
+        if (Hwc.idle(id) && rendersWeb()) Hwc.wake(id);
+        Hwc.boost(id);
         try {
             initCapture();
             Object wms = wmsGet.invoke(null);

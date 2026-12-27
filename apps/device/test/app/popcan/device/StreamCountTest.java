@@ -1,9 +1,5 @@
 package app.popcan.device;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.IntStream;
 
 public final class StreamCountTest {
@@ -17,27 +13,6 @@ public final class StreamCountTest {
     }
 
     public static void main(String[] args) {
-        Set<String> streams = ConcurrentHashMap.newKeySet();
-        List<String> sent = new ArrayList<>();
-        streams.add("a");
-        StreamCount.notice(streams::size, sent::add).run();
-        check("one open stream", sent, List.of("streams 1\n"));
-
-        streams.add("b");
-        sent.clear();
-        streams.remove("a");
-        Runnable first = StreamCount.notice(streams::size, sent::add);
-        streams.remove("b");
-        Runnable second = StreamCount.notice(streams::size, sent::add);
-        second.run();
-        first.run();
-        check("notices run out of order still end at the current count", sent.get(sent.size() - 1), "streams 0\n");
-        check("every notice reports the count when it is sent", sent, List.of("streams 0\n", "streams 0\n"));
-
-        sent.clear();
-        StreamCount.notice(() -> -3, sent::add).run();
-        check("a negative count is sent as none", sent, List.of("streams 0\n"));
-
         check("the browser's own rate without a stream", StreamCount.browserFps(IntStream.empty()), 15);
         check("a slow stream slows the browser", StreamCount.browserFps(IntStream.of(10)), 10);
         check("the fastest stream counts", StreamCount.browserFps(IntStream.of(5, 12, 10)), 12);

@@ -82,8 +82,8 @@ struct device {
     pthread_t ctrl_thread;
     const hwc_procs_t* procs;
     int64_t base_ns;
-    int64_t boost_until_ns;
-    int streams;
+    struct popcan_active active;
+    char list[POPCAN_LIST_SIZE];
     int vsync_on;
     int stop;
     int listen_fd;
@@ -149,12 +149,23 @@ static int allowed_peer(int fd) {
     return app != (uid_t)-1 && cred.uid == app;
 }
 
-static void update_idle_prop(struct device* d, int64_t now) {
-    int idle = d->streams == 0 && now >= d->boost_until_ns;
+static void publish(struct device* d, int64_t now) {
+    popcan_end_boosts(&d->active, now);
+    char list[POPCAN_LIST_SIZE];
+    popcan_list(&d->active, list);
+    if (strcmp(list, d->list) == 0) return;
+    strcpy(d->list, list);
+    __system_property_set("debug.popcan.hwc.active", list);
+    int idle = strcmp(list, "-") == 0;
     if (d->idle_prop != idle) {
         d->idle_prop = idle;
         __system_property_set("debug.popcan.hwc.idle", idle ? "1" : "0");
     }
+}
+
+static void wait_until(struct device* d, int64_t at_ns) {
+    struct timespec ts = {.tv_sec = at_ns / 1000000000LL, .tv_nsec = at_ns % 1000000000LL};
+    pthread_cond_timedwait(&d->cond, &d->mu, &ts);
 }
 
 static void* vsync_main(void* arg) {
@@ -162,18 +173,19 @@ static void* vsync_main(void* arg) {
     int64_t next_ns = mono_ns();
     pthread_mutex_lock(&d->mu);
     while (!d->stop) {
+        int64_t now = mono_ns();
+        publish(d, now);
         if (!d->vsync_on || !d->procs || !d->procs->vsync) {
-            pthread_cond_wait(&d->cond, &d->mu);
+            int64_t end = popcan_next_end(&d->active);
+            if (end) wait_until(d, end);
+            else pthread_cond_wait(&d->cond, &d->mu);
             next_ns = mono_ns();
             continue;
         }
-        int64_t now = mono_ns();
-        update_idle_prop(d, now);
-        int64_t period = popcan_vsync_period(d->base_ns, d->streams, now, d->boost_until_ns);
+        int64_t period = popcan_vsync_period(d->base_ns, &d->active);
         if (next_ns > now + period) next_ns = now + period;
         if (now < next_ns) {
-            struct timespec ts = {.tv_sec = next_ns / 1000000000LL, .tv_nsec = next_ns % 1000000000LL};
-            pthread_cond_timedwait(&d->cond, &d->mu, &ts);
+            wait_until(d, next_ns);
             continue;
         }
         const hwc_procs_t* procs = d->procs;
@@ -188,25 +200,16 @@ static void* vsync_main(void* arg) {
 }
 
 static void handle_client(struct device* d, int fd) {
-    char buf[64];
+    char buf[512];
     ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
     if (n <= 0) return;
     buf[n] = 0;
+    int64_t now = mono_ns();
     pthread_mutex_lock(&d->mu);
-    if (strncmp(buf, "streams ", 8) == 0) {
-        int s = atoi(buf + 8);
-        if (s < 0) s = 0;
-        if (s > 64) s = 64;
-        d->streams = s;
-        update_idle_prop(d, mono_ns());
-        pthread_cond_broadcast(&d->cond);
-    } else if (strncmp(buf, "boost", 5) == 0) {
-        int64_t now = mono_ns();
-        int64_t until = now + POPCAN_BOOST_HOLD_NS;
-        if (until > d->boost_until_ns) d->boost_until_ns = until;
-        update_idle_prop(d, now);
-        pthread_cond_broadcast(&d->cond);
-    }
+    if (strncmp(buf, "streams ", 8) == 0) popcan_set_streams(&d->active, buf + 8);
+    else if (strncmp(buf, "boost ", 6) == 0) popcan_boost(&d->active, buf + 6, now);
+    publish(d, now);
+    pthread_cond_broadcast(&d->cond);
     pthread_mutex_unlock(&d->mu);
 }
 

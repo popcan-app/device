@@ -112,7 +112,7 @@ final class Input {
     }
 
     private static JSONObject schedule(JSONObject p, int display, FirstTouch first, long delay, boolean own, Gesture g) throws Exception {
-        Hwc.boost();
+        Hwc.boost(display);
         if (own && !Agents.asking()) Browser.touched(App.instance, display);
         Agents.Job job = Agents.carry(() -> {
             Agents.screen(display);
@@ -124,7 +124,7 @@ final class Input {
         try {
             Future<Void> f = lane.submit(first, () -> {
                 job.run();
-                if (Screenshots.rendersWeb()) Hwc.hold(AFTER_MS);
+                if (Screenshots.rendersWeb()) Hwc.hold(display, AFTER_MS);
                 return null;
             });
             if (!p.optBoolean("wait", true)) {
@@ -185,8 +185,8 @@ final class Input {
         }
     }
 
-    private static void step(Pointers.Stroke s, int action, Pointers.P[] ps, boolean wait, boolean settle, FirstTouch first) throws Exception {
-        Hwc.boost();
+    private static void step(Pointers.Stroke s, int display, int action, Pointers.P[] ps, boolean wait, boolean settle, FirstTouch first) throws Exception {
+        Hwc.boost(display);
         if (!settle || !Pointers.starts(action)) {
             if (!s.follow(CLOCK, action, ps, wait)) throw rejected();
             first.landed();
@@ -258,15 +258,15 @@ final class Input {
 
     private static void line(int d, float x1, float y1, float x2, float y2, long ms, boolean settle, FirstTouch first) throws Exception {
         gesture(d, settle, s -> {
-            step(s, MotionEvent.ACTION_DOWN, one(x1, y1), true, settle, first);
+            step(s, d, MotionEvent.ACTION_DOWN, one(x1, y1), true, settle, first);
             long steps = Math.max(1, ms / FRAME_MS);
             for (long i = 1; i <= steps; i++) {
                 float k = (float) i / steps;
                 SystemClock.sleep(FRAME_MS);
-                step(s, MotionEvent.ACTION_MOVE, one(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k), false, settle, first);
+                step(s, d, MotionEvent.ACTION_MOVE, one(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k), false, settle, first);
                 if (x1 != x2 || y1 != y2) Ui.dragged(d);
             }
-            step(s, MotionEvent.ACTION_UP, one(x2, y2), true, settle, first);
+            step(s, d, MotionEvent.ACTION_UP, one(x2, y2), true, settle, first);
         });
     }
 
@@ -317,7 +317,7 @@ final class Input {
                 } catch (IllegalArgumentException x) {
                     throw new Server.Failure("bad_params", x.getMessage());
                 }
-                step(s, action, ps, !type.equals("move"), settle, first);
+                step(s, d, action, ps, !type.equals("move"), settle, first);
                 if (type.equals("move")) Ui.dragged(d);
             }
         }));

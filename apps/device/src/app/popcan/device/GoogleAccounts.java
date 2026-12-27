@@ -40,7 +40,7 @@ final class GoogleAccounts {
         if (i == null) throw new Server.Failure("rejected", "microG has no sign-in screen");
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Browser.sawApp(Services.GMS, id);
-        Hwc.boost();
+        Hwc.boost(id);
         c.startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(id).toBundle());
         return new JSONObject().put("display", id).put("component", i.getComponent() == null ? "" : i.getComponent().flattenToShortString());
     }

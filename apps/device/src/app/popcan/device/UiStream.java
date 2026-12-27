@@ -219,7 +219,7 @@ final class UiStream {
         } catch (Exception ignored) {
         }
         if (dirties(e.getEventType())) {
-            Hwc.boost();
+            Hwc.boost(display);
             synchronized (UiStream.class) {
                 if (subs.get(display) == s) schedule(s, s.throttle);
             }
@@ -411,7 +411,7 @@ final class UiStream {
     private static void lookAgain(Sub s, boolean empty) {
         long wait = s.page.next(empty, empty && Ui.firstWeb(), SystemClock.uptimeMillis());
         if (wait < 0) return;
-        Hwc.boost();
+        Hwc.boost(s.display);
         s.anew = true;
         synchronized (UiStream.class) {
             if (subs.get(s.display) == s) schedule(s, wait);
