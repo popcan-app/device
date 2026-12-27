@@ -180,6 +180,8 @@ type listEntry struct {
 func (d *devtools) list(ctx context.Context, socket string) ([]Target, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
+	// Asked before the list, which alone tells the session: a page made in between must not come without it.
+	infos, infosErr := d.browserTargets(ctx, socket)
 	var entries []listEntry
 	if err := d.getJSON(ctx, socket, "/json/list", &entries); err != nil {
 		return nil, err
@@ -216,7 +218,7 @@ func (d *devtools) list(ctx context.Context, socket string) ([]Target, error) {
 		byID[t.ID] = t
 		out = append(out, t)
 	}
-	if infos, err := d.browserTargets(ctx, socket); err == nil {
+	if infosErr == nil {
 		out = out[:0]
 		for _, t := range infos {
 			if e, ok := byID[t.ID]; ok {
