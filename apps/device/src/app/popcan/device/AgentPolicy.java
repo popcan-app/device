@@ -9,7 +9,8 @@ import java.util.TreeSet;
 
 final class AgentPolicy {
     static final int NOWHERE = -2, ANYWHERE = -1;
-    private static final Set<String> OWNER = Set.of("a11y.set", "ui.subscribe", "ui.views", "ime.text", "autofill.offer", "autofill.respond", "passkey.respond");
+    private static final Set<String> OWNER = Set.of("a11y.set", "ui.subscribe", "ui.views", "ime.text", "autofill.offer", "autofill.respond", "passkey.respond",
+            "browser.sessions.list", "browser.sessions.clear", "browser.sessions.remove");
     private static final Set<String> ACTS = Set.of("ui.act", "ui.global");
 
     private AgentPolicy() {}

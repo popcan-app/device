@@ -574,7 +574,7 @@ final class Ui {
         boolean one = p.has("display");
         int want = p.optInt("display", 0);
         for (int i = 0; i < all.size(); i++) {
-            if (one && all.keyAt(i) != want) continue;
+            if (one ? all.keyAt(i) != want : Displays.hidden(all.keyAt(i))) continue;
             out.addAll(all.valueAt(i));
         }
         return out;

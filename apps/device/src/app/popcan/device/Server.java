@@ -35,8 +35,24 @@ final class Server {
         }
     }
 
+    /** A result that is a list instead of an object. */
+    static final class Rows extends JSONObject {
+        final JSONArray list;
+
+        Rows(JSONArray list) {
+            this.list = list;
+        }
+    }
+
     interface Handler {
         JSONObject handle(JSONObject params) throws Exception;
+    }
+
+    private static final ThreadLocal<LocalSocket> caller = new ThreadLocal<>();
+
+    /** The connection the call in progress came over. */
+    static LocalSocket caller() {
+        return caller.get();
     }
 
     private final App app;
@@ -120,6 +136,7 @@ final class Server {
         }
 
         void run() {
+            caller.set(socket);
             try {
                 JSONObject hello = new JSONObject();
                 hello.put("protocol", "popcan.device");
@@ -136,7 +153,8 @@ final class Server {
                 hello.getJSONArray("features").put("audioOut");
                 AppSettings.features(hello.getJSONArray("features"));
                 hello.getJSONArray("features").put("pendingChoices").put("guardedBinds").put("netHeld").put("downloadsByApp").put("downloadsRetry").put("netLog");
-                hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief").put("readingModes").put("calendarAccounts").put("calendarOccurrences").put("profileLogins").put("notificationUsers");
+                hello.getJSONArray("features").put("a11yMode").put("uiBridge").put("uiMoving").put("agentCalls").put("uiBrief").put("readingModes").put("calendarAccounts").put("calendarOccurrences").put("profileLogins").put("notificationUsers").put("browserSessions");
+                if (Web.fetches(app)) hello.getJSONArray("features").put("webFetch");
                 JSONObject msg = new JSONObject();
                 msg.put("event", "hello");
                 msg.put("data", hello);
@@ -181,7 +199,7 @@ final class Server {
             JSONObject result = as.isEmpty() ? Agents.owner(method, params, h) : Agents.handle(app, method, params, h);
             Reach.allow(method, !as.isEmpty(), params);
             res.put("ok", true);
-            res.put("result", result == null ? new JSONObject() : result);
+            res.put("result", result instanceof Rows ? ((Rows) result).list : result == null ? new JSONObject() : result);
         } catch (Failure f) {
             fail(res, f.code, f.getMessage());
             if (f.field != null) {
@@ -393,6 +411,10 @@ final class Server {
                 return p -> Browser.closeCall(app, p);
             case "browser.list":
                 return p -> Browser.list(app);
+            case "browser.sessions.list":
+            case "browser.sessions.clear":
+            case "browser.sessions.remove":
+                return p -> Sessions.call(app, method, p);
             case "tasks.list":
                 return p -> Browser.tasks(app, p);
             case "ui.capture":

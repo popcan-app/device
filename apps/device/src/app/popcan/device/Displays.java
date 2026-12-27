@@ -45,7 +45,7 @@ final class Displays {
         }
     }
 
-    private static final Map<Integer, Owned> owned = new ConcurrentHashMap<>();
+    private static final Map<Integer, Owned> owned = new ConcurrentHashMap<>(), hidden = new ConcurrentHashMap<>();
     private static final AtomicInteger names = new AtomicInteger();
     private static Handler sinks;
 
@@ -77,6 +77,10 @@ final class Displays {
         String name = p.has("name") ? Limits.text(p, "name") : "popcan-" + names.incrementAndGet();
         int flags = FLAG_PUBLIC | FLAG_OWN_CONTENT_ONLY | FLAG_SUPPORTS_TOUCH | FLAG_DESTROY_CONTENT_ON_REMOVAL | FLAG_TRUSTED | FLAG_OWN_FOCUS;
         if (p.optBoolean("decorations")) flags |= FLAG_SYSTEM_DECORATIONS;
+        return describe(create(c, name, w, h, dpi, flags, owned));
+    }
+
+    private static Display create(Context c, String name, int w, int h, int dpi, int flags, Map<Integer, Owned> into) throws Server.Failure {
         ImageReader sink = sink();
         VirtualDisplay vd = null;
         boolean kept = false;
@@ -84,9 +88,9 @@ final class Displays {
             vd = c.getSystemService(DisplayManager.class).createVirtualDisplay(name, w, h, dpi, sink.getSurface(), flags);
             if (vd == null) throw new Server.Failure("rejected", "the display was not created");
             Display d = vd.getDisplay();
-            owned.put(d.getDisplayId(), new Owned(vd, sink));
+            into.put(d.getDisplayId(), new Owned(vd, sink));
             kept = true;
-            return describe(d);
+            return d;
         } finally {
             if (!kept) {
                 if (vd != null) vd.release();
@@ -108,10 +112,27 @@ final class Displays {
         return new JSONObject();
     }
 
+    /** A display for Popcan's own work: no caller sees it, nothing on it takes the focus. */
+    static int createHidden(Context c) throws Server.Failure {
+        int flags = FLAG_PUBLIC | FLAG_OWN_CONTENT_ONLY | FLAG_DESTROY_CONTENT_ON_REMOVAL | FLAG_TRUSTED | FLAG_OWN_FOCUS;
+        return create(c, "popcan-hidden", 720, 1280, 320, flags, hidden).getDisplayId();
+    }
+
+    static void removeHidden(Context c, int id) {
+        Owned o = hidden.remove(id);
+        if (o == null) return;
+        o.display.release();
+        o.sink.close();
+    }
+
+    static boolean hidden(int id) {
+        return hidden.containsKey(id);
+    }
+
     static JSONObject list(Context c) throws Exception {
         JSONArray out = new JSONArray();
         for (Display d : c.getSystemService(DisplayManager.class).getDisplays()) {
-            if (!Screen.mirrors(d.getDisplayId())) out.put(describe(d));
+            if (!Screen.mirrors(d.getDisplayId()) && !hidden(d.getDisplayId())) out.put(describe(d));
         }
         return new JSONObject().put("displays", out);
     }
@@ -183,6 +204,6 @@ final class Displays {
     }
 
     static boolean exists(Context c, int id) {
-        return !Screen.mirrors(id) && c.getSystemService(DisplayManager.class).getDisplay(id) != null;
+        return !Screen.mirrors(id) && !hidden(id) && c.getSystemService(DisplayManager.class).getDisplay(id) != null;
     }
 }

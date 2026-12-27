@@ -75,6 +75,8 @@ const (
 	CodeNotOwned          = "not_owned"
 	CodeExcluded          = "excluded"
 	CodeReadingOff        = "reading_off"
+	CodeNoSlot            = "no_slot"
+	CodeHostRefused       = "host_refused"
 )
 
 type Error struct {

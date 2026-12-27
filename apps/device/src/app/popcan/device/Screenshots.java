@@ -82,7 +82,7 @@ final class Screenshots {
     }
 
     static Bitmap capture(int id) throws Exception {
-        if (Screen.mirrors(id)) throw new Server.Failure("not_found", "no display " + id);
+        if (Screen.mirrors(id) || Displays.hidden(id)) throw new Server.Failure("not_found", "no display " + id);
         if (!Displays.owns(id) && id != Display.DEFAULT_DISPLAY) {
             App a = App.instance;
             if (a != null && a.getSystemService(DisplayManager.class).getDisplay(id) != null) {

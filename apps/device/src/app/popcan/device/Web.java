@@ -8,6 +8,11 @@ import android.hardware.display.DisplayManager;
 import android.net.LocalSocket;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructPollfd;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import java.io.BufferedReader;
@@ -22,6 +27,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -30,6 +37,8 @@ final class Web {
     private static final int MAX_REPLY = 16 * 1024 * 1024;
     private static final int DEFAULT_TIMEOUT_MS = 10000;
     private static final int MAX_TIMEOUT_MS = 30000;
+    private static final int FETCH_MS = 30_000, MAX_FETCH_MS = 120_000, MAX_FETCHES = 4;
+    private static final Semaphore fetching = new Semaphore(MAX_FETCHES, true);
 
     private Web() {}
 
@@ -53,16 +62,18 @@ final class Web {
                 return p -> forward("dom", p);
             case "web.forms":
                 return p -> forward("forms", p);
+            case "web.fetch":
+                return p -> fetch(app, p);
             case "web.navigate":
                 return p -> forward("navigate", p);
             case "web.cookies":
-                return p -> forward("cookies", p);
+                return p -> forward("cookies", shared(p));
             case "web.cookies.clear":
-                return p -> forward("cookies.clear", p);
+                return p -> forward("cookies.clear", shared(p));
             case "web.storage":
-                return p -> forward("storage", p);
+                return p -> forward("storage", shared(p));
             case "web.storage.clear":
-                return p -> forward("storage.clear", p);
+                return p -> forward("storage.clear", shared(p));
             default:
                 return null;
         }
@@ -72,8 +83,90 @@ final class Web {
         return new JSONObject(p.toString()).put("format", format);
     }
 
+    private static JSONObject shared(JSONObject p) throws Exception {
+        return new JSONObject(p.toString()).put("slot", SessionNames.SHARED);
+    }
+
+    static boolean fetches(Context c) {
+        try {
+            ApplicationInfo ai = c.getPackageManager().getApplicationInfo(Browser.CHROMIUM, PackageManager.GET_META_DATA);
+            return ai.metaData != null && ai.metaData.getInt("app.popcan.browser.FETCH") == 1;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    private static JSONObject fetch(App app, JSONObject p) throws Exception {
+        if (!fetches(app)) throw new Server.Failure("unsupported", "this browser sends no requests without a page");
+        String session = Sessions.asked(p);
+        String slot = Sessions.existing(app, session);
+        if (slot == null) throw new Server.Failure("no_slot", "the browser has no session " + session + "; opening a page in it makes one");
+        JSONObject q = new JSONObject().put("slot", slot);
+        for (String k : new String[] {"url", "method", "headers", "body", "allowHosts", "denyHosts", "maxBytes"}) if (p.has(k) && !p.isNull(k)) q.put(k, p.get(k));
+        int asked = p.optInt("timeoutMs", 0);
+        long until = SystemClock.uptimeMillis() + (asked > 0 ? Math.min(asked, MAX_FETCH_MS) : FETCH_MS);
+        LocalSocket caller = Server.caller();
+        while (!fetching.tryAcquire(200, TimeUnit.MILLISECONDS)) {
+            if (left(caller)) throw new Server.Failure("timeout", "the caller left");
+            remaining(until);
+        }
+        try {
+            boolean quiet = !Browser.shown(app);
+            if (!quiet) {
+                try {
+                    return forward("fetch", q.put("timeoutMs", remaining(until)), caller);
+                } catch (Server.Failure f) {
+                    if (!f.code.equals("no_slot") || !session.isEmpty()) throw f;
+                }
+            }
+            try (QuietWindow.Use w = QuietWindow.open(app, "")) {
+                return forward("fetch", q.put("timeoutMs", remaining(until)), caller);
+            }
+        } finally {
+            fetching.release();
+        }
+    }
+
+    private static int remaining(long until) throws Server.Failure {
+        long left = until - SystemClock.uptimeMillis();
+        if (left <= 0) throw new Server.Failure("timeout", "the site did not answer in time");
+        return (int) left;
+    }
+
+    private static boolean left(LocalSocket caller) throws ErrnoException {
+        return caller != null && gone(poll(caller, 0));
+    }
+
+    private static boolean gone(StructPollfd p) {
+        return (p.revents & (OsConstants.POLLHUP | OsConstants.POLLERR | OsConstants.POLLNVAL)) != 0;
+    }
+
+    private static StructPollfd poll(LocalSocket caller, int ms) throws ErrnoException {
+        StructPollfd p = pollfd(caller, 0);
+        Os.poll(new StructPollfd[] {p}, ms);
+        return p;
+    }
+
+    private static StructPollfd pollfd(LocalSocket s, int events) {
+        StructPollfd p = new StructPollfd();
+        p.fd = s.getFileDescriptor();
+        p.events = (short) events;
+        return p;
+    }
+
+    private static void await(LocalSocket helper, LocalSocket caller, int ms) throws Exception {
+        StructPollfd h = pollfd(helper, OsConstants.POLLIN), c = pollfd(caller, 0);
+        if (Os.poll(new StructPollfd[] {h, c}, ms) == 0) throw new Server.Failure("timeout", "popcan-web did not answer");
+        if (h.revents == 0 && gone(c)) throw new Server.Failure("timeout", "the caller left");
+    }
+
     static JSONObject forward(String method, JSONObject params) throws Exception {
-        int timeout = Math.max(1000, Math.min(MAX_TIMEOUT_MS, params.optInt("timeoutMs", DEFAULT_TIMEOUT_MS)));
+        return forward(method, params, null);
+    }
+
+    /** With a caller, the helper is let go as soon as the caller leaves. */
+    private static JSONObject forward(String method, JSONObject params, LocalSocket caller) throws Exception {
+        int timeout = Math.max(1000, Math.min(caller == null ? MAX_TIMEOUT_MS : MAX_FETCH_MS, params.optInt("timeoutMs", DEFAULT_TIMEOUT_MS)));
         JSONObject req = new JSONObject().put("id", 1).put("method", method).put("params", params);
         String line;
         try (LocalSocket s = new LocalSocket()) {
@@ -86,6 +179,7 @@ final class Web {
             OutputStream out = s.getOutputStream();
             out.write((req.toString() + "\n").getBytes(StandardCharsets.UTF_8));
             out.flush();
+            if (caller != null) await(s, caller, timeout + 5000);
             line = readLine(new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)));
         } catch (java.net.SocketTimeoutException e) {
             throw new Server.Failure("timeout", "popcan-web did not answer");
@@ -127,7 +221,7 @@ final class Web {
         }
     }
 
-    private static JSONObject pages(App app, JSONObject p) throws Exception {
+    static JSONObject pages(App app, JSONObject p) throws Exception {
         JSONObject r = forward("targets", new JSONObject());
         JSONArray targets = r.optJSONArray("targets");
         if (targets == null) targets = new JSONArray();
@@ -172,8 +266,11 @@ final class Web {
                 }
             }
             if (pkg != null) o.put("package", pkg);
+            if (display != null && Displays.hidden(display)) continue;
             if (display != null) o.put("display", display);
-            if (!t.optString("slot").isEmpty()) o.put("slot", t.optString("slot"));
+            String slot = t.optString("slot"), session = slot.isEmpty() ? "" : Sessions.name(app, slot);
+            if (session == null) continue;
+            if (!session.isEmpty()) o.put("session", session);
             if (t.has("attached")) o.put("attached", t.optBoolean("attached"));
             if (t.has("visible")) o.put("visible", t.optBoolean("visible"));
             if (one && (display == null || display != want)) continue;

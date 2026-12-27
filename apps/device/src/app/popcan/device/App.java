@@ -59,6 +59,7 @@ public class App extends Application {
         Ui.start(this);
         Reach.start(this);
         Browser.start(this);
+        Sessions.start(this);
         Network.start(this);
         Packages.start(this);
         Store.start(this);

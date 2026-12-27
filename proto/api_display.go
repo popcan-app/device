@@ -133,7 +133,7 @@ type BrowserOpen struct {
 	Display   int    `json:"display"`
 	URL       string `json:"url,omitempty"`
 	NewWindow bool   `json:"newWindow,omitempty"`
-	Slot      string `json:"slot,omitempty"`
+	Session   string `json:"session,omitempty"`
 }
 
 type BrowserOpened struct {
@@ -142,7 +142,7 @@ type BrowserOpened struct {
 	Created bool   `json:"created"`
 	URL     string `json:"url,omitempty"`
 	From    string `json:"from,omitempty"`
-	Slot    string `json:"slot,omitempty"`
+	Session string `json:"session,omitempty"`
 }
 
 type BrowserClosed struct {
@@ -153,6 +153,34 @@ type BrowserClosed struct {
 
 type BrowserClose struct {
 	Display int `json:"display"`
+}
+
+// BrowserSession is a separate session of the browser, or the shared one with an empty name.
+type BrowserSession struct {
+	Name  string               `json:"name"`
+	Bytes int64                `json:"bytes"`
+	Sites []string             `json:"sites"`
+	Pages []BrowserSessionPage `json:"pages"`
+}
+
+type BrowserSessionPage struct {
+	ID      string `json:"id"`
+	URL     string `json:"url"`
+	Title   string `json:"title"`
+	Display *int   `json:"display,omitempty"`
+}
+
+type BrowserSessionClear struct {
+	Name string `json:"name"`
+	Site string `json:"site,omitempty"`
+}
+
+type BrowserSessionCleared struct {
+	Cookies int `json:"cookies"`
+}
+
+type BrowserSessionsRemove struct {
+	Names []string `json:"names"`
 }
 
 type BrowserWindow struct {
@@ -193,6 +221,20 @@ func (a API) BrowserClose(ctx context.Context, p BrowserClose) error {
 
 func (a API) BrowserList(ctx context.Context) (BrowserWindows, error) {
 	return call[BrowserWindows](ctx, a, "browser.list", nil)
+}
+
+const sessionsWait = 120000
+
+func (a API) BrowserSessionsList(ctx context.Context) ([]BrowserSession, error) {
+	return callWait[[]BrowserSession](ctx, a, "browser.sessions.list", nil, sessionsWait)
+}
+
+func (a API) BrowserSessionsClear(ctx context.Context, p BrowserSessionClear) (BrowserSessionCleared, error) {
+	return callWait[BrowserSessionCleared](ctx, a, "browser.sessions.clear", p, sessionsWait)
+}
+
+func (a API) BrowserSessionsRemove(ctx context.Context, p BrowserSessionsRemove) ([]string, error) {
+	return callWait[[]string](ctx, a, "browser.sessions.remove", p, sessionsWait)
 }
 
 func (a API) TasksList(ctx context.Context, p TasksList) (Tasks, error) {

@@ -23,7 +23,7 @@ type WebPage struct {
 	Display  *int   `json:"display,omitempty"`
 	Displays []int  `json:"displays,omitempty"`
 	WindowID int64  `json:"windowId,omitempty"`
-	Slot     string `json:"slot,omitempty"`
+	Session  string `json:"session,omitempty"`
 	Attached *bool  `json:"attached,omitempty"`
 	Visible  *bool  `json:"visible,omitempty"`
 }
@@ -177,6 +177,26 @@ type WebNavigated struct {
 	Loaded bool   `json:"loaded"`
 }
 
+type WebFetchRequest struct {
+	URL        string            `json:"url"`
+	Method     string            `json:"method,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Body       []byte            `json:"body,omitempty"`
+	Session    string            `json:"session,omitempty"`
+	AllowHosts []string          `json:"allowHosts"`
+	DenyHosts  []string          `json:"denyHosts,omitempty"`
+	MaxBytes   int               `json:"maxBytes,omitempty"`
+	TimeoutMs  int               `json:"timeoutMs,omitempty"`
+}
+
+type WebFetched struct {
+	Status    int               `json:"status"`
+	URL       string            `json:"url"`
+	Headers   map[string]string `json:"headers"`
+	Body      []byte            `json:"body"`
+	Truncated bool              `json:"truncated"`
+}
+
 type WebSite struct {
 	Page      string `json:"page,omitempty"`
 	Site      string `json:"site,omitempty"`
@@ -303,6 +323,10 @@ func (a API) WebForms(ctx context.Context, p WebFormsRequest) (WebForms, error) 
 
 func (a API) WebNavigate(ctx context.Context, p WebNavigate) (WebNavigated, error) {
 	return callWait[WebNavigated](ctx, a, "web.navigate", p, webWait(p.TimeoutMs))
+}
+
+func (a API) WebFetch(ctx context.Context, p WebFetchRequest) (WebFetched, error) {
+	return callWait[WebFetched](ctx, a, "web.fetch", p, timeoutOr(p.TimeoutMs, 30000))
 }
 
 func (a API) WebCookies(ctx context.Context, p WebCookiesRequest) (WebCookies, error) {

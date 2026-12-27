@@ -180,7 +180,7 @@ final class Agents {
     static void screen(int display) throws Exception {
         if (!guarded() || Reach.unread().isEmpty()) return;
         for (ActivityManager.RunningTaskInfo t : App.instance.getSystemService(ActivityManager.class).getRunningTasks(100)) {
-            if (!t.isVisible() || display >= 0 && Browser.display(t) != display) continue;
+            if (!t.isVisible() || (display >= 0 ? Browser.display(t) != display : Displays.hidden(Browser.display(t)))) continue;
             List<String> shown = new ArrayList<>();
             for (ComponentName c : new ComponentName[] {t.topActivity, t.baseActivity}) if (c != null) shown.add(c.getPackageName());
             apps(shown);

@@ -10,7 +10,7 @@ files() {
   case $1 in
     pages) echo scroll ui_place ui_watch ui_silent ui_unanswered anr ;;
     touch) echo input ui_wait device typing displays keyframe camera audio ;;
-    browser) echo chromium downloads reading_off agents agents_owner dns net routes clone_routes ;;
+    browser) echo chromium sessions downloads reading_off agents agents_owner dns net routes clone_routes ;;
     rest) ;;
     *) echo "it-shard: no part $1" >&2; return 2 ;;
   esac

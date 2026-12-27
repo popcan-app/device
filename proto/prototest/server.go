@@ -49,6 +49,8 @@ type State struct {
 	Notifications  []proto.Notification
 	Net            proto.NetState
 	Pages          []WebPage
+	Sessions       []proto.BrowserSession
+	Fetched        map[string]proto.WebFetched
 	Files          map[string][]byte
 	Logs           []proto.LogEntry
 	Clip           proto.Clip
@@ -1481,6 +1483,66 @@ func (s *Server) builtin() {
 			}
 		}
 		return proto.WebPages{Pages: out, Unreachable: []string{}, WebViews: "debuggable"}, nil
+	}
+	h["web.fetch"] = func(c *Call) (any, error) {
+		var p proto.WebFetchRequest
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if len(p.AllowHosts) == 0 {
+			return nil, &proto.Error{Code: proto.CodeBadRequest}
+		}
+		if p.Session != "" && !slices.ContainsFunc(s.st.Sessions, func(b proto.BrowserSession) bool { return b.Name == p.Session }) {
+			return nil, &proto.Error{Code: proto.CodeNoSlot}
+		}
+		r, ok := s.st.Fetched[p.URL]
+		if !ok {
+			return nil, &proto.Error{Code: proto.CodeNetwork}
+		}
+		return r, nil
+	}
+	h["browser.sessions.list"] = func(*Call) (any, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		out := []proto.BrowserSession{}
+		if !slices.ContainsFunc(s.st.Sessions, func(b proto.BrowserSession) bool { return b.Name == "" }) {
+			out = append(out, proto.BrowserSession{Sites: []string{}, Pages: []proto.BrowserSessionPage{}})
+		}
+		return append(out, s.st.Sessions...), nil
+	}
+	h["browser.sessions.clear"] = func(c *Call) (any, error) {
+		var p proto.BrowserSessionClear
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		i := slices.IndexFunc(s.st.Sessions, func(b proto.BrowserSession) bool { return b.Name == p.Name })
+		if i < 0 {
+			if p.Name == "" {
+				return proto.BrowserSessionCleared{}, nil
+			}
+			return nil, notFound()
+		}
+		sites := slices.DeleteFunc(slices.Clone(s.st.Sessions[i].Sites), func(h string) bool { return p.Site == "" || h == p.Site || strings.HasSuffix(h, "."+p.Site) })
+		r := proto.BrowserSessionCleared{Cookies: len(s.st.Sessions[i].Sites) - len(sites)}
+		s.st.Sessions[i].Sites = sites
+		return r, nil
+	}
+	h["browser.sessions.remove"] = func(c *Call) (any, error) {
+		var p proto.BrowserSessionsRemove
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		if slices.Contains(p.Names, "") {
+			return nil, bad()
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.st.Sessions = slices.DeleteFunc(s.st.Sessions, func(b proto.BrowserSession) bool { return slices.Contains(p.Names, b.Name) })
+		return p.Names, nil
 	}
 	snapshot := func(format string) Handler {
 		return func(c *Call) (any, error) {
