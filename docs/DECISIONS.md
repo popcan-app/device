@@ -1445,3 +1445,31 @@ A service taken off the list is now not asked again. Reads go through `UiAutomat
 Asking again whenever there are no windows was rejected: the service can also go in the middle of a read, between the windows and their content.
 
 **Verified**: the order of events in the log of the failed run. **Not verified**: a phone.
+
+## 166. Less work for a watched phone, a few processes less, and what was tried and left out (2026-12-27, amends 107, 113, 137)
+
+A set of about forty savings was built into one image and measured against the published one, three rounds each on amd64 (Alpine guest with 4 vCPUs and 8 GiB, zram, 4 apps and 3 pages). What had a measured or plain gain and next to no price stayed. Giving cold memory back to the host was part of that image too; it is not in this decision. Popcan's server does it from outside, through the cgroup of the container, and nothing in this image takes part (popcan-app/popcan `docs/DECISIONS.md` 447).
+
+**Kept**
+
+| Change | Gain |
+|---|---|
+| The browser draws at the rate of the fastest open screen stream, 5 to 15 a second (`debug.popcan.browser.fps`), 15 without one | scrolling a page for a viewer at 10 frames a second: the whole phone 122 % of a core before, 94 % after (six pairs, 116 to 128 and 87 to 99), as many frames arrive. Such a viewer sees the answer to a tap 30 ms later (223 ms, was 195) |
+| popcan-net lists connections only when its rules changed, not every 2 s | 0.33 % to 0.14 % of a core, always |
+| `LocalTransport` is gone; Android's backup service stays and has nowhere to write | a resident process, 10 to 12 MB (PSS) |
+| The Wi-Fi script becomes `dnsmasq` instead of waiting beside it with two `sleep` | three processes, 2.8 MB; when `dnsmasq` ends, init sets the network up again within about half a minute, where the addresses used to run out within the hour and stay away |
+| Fingerprint and face share one process | 1.5 MB |
+| Pictures the system app makes are freed when they are sent, a stream gives back a buffer over 128 KiB, and the timers of uploads and of the store run only while there is something to time | about 10 MB for each screenshot sooner than the collector would; two threads and two wake-ups a minute |
+
+None of it shows in the phone's total memory, whose spread between boots is about 16 MB at rest.
+
+**Tried and left out**
+
+- **What broke something.** A camera service that starts on request: `cameraserver` only looks whether it runs, so there was no camera. Eight cached processes instead of Android's 1024: opening six apps in a row ended the browser and the apps before. `skiavk`: SystemUI crashed in a loop. Without `usb.accessory` Android has no `UsbManager`, without `companion_device_setup` a request to pair is never answered, without `CameraExtensionsProxy` an app that asks for camera extensions waits 2 s for each kind: a real phone has all three, and so do `backup`, `controls`, `live_wallpaper`, `MmsService` and the CAS service for broadcast television (0.9 MB).
+- **The notification assistant stays on.** Without it notifications come about 150 ms sooner, but Android no longer hides one-time codes from apps that may read notifications. `android.ext.services` runs either way.
+- **What costs something else.** Browser flags: a still page seemed to take half the CPU, but that was the browser's component updater in the first minute after its start; from the third minute on the phone takes 3.2 to 3.5 % with them and without. Without component updates revoked certificates would age with the image. The other flags freed no memory with three pages open. Window animations off while nobody watches would show in the settings every app can read.
+- **What does nothing here.** A frame rate per uid in SurfaceFlinger (the recommendation of the former question 9) can't go under 30 a second in Android 16, which is all this phone has, so apps other than the browser still render at their own rate for a slow viewer. The AppSearch settings are refused as unknown. The buffers of `logd` are only read on cars and desktops. The task listener for browser windows is refused without another permission. The encoder's complexity, blur, `usbd`, `console` and most of the features listed as unavailable were already without effect. The sensors' one-second wake-up never comes, because Android always listens to the accelerometer.
+- **What had no measurable gain.** Smaller heap steps (within 30 MB, inside the spread), limits for the Go helpers, fewer threads for `dex2oat`, half the default bit rate (Popcan asks for its own).
+- **A smaller screen** needs no change: `androidboot.redroid_width`, `_height` and `_dpi` already set it. 720 × 1600 at 280 dpi took 98 % instead of 125 % of a core while scrolling and 110 MB less in use, in one run.
+
+**Verified** (the final image against the published one, three rounds each in turn, amd64; one boot and the whole suite on arm64): boot, memory at rest and in use, notifications (median of 16: 320 ms on both; after an hour without a viewer 329 ms, was 382), the first frame and tap of a stream at 30 a second and the sound of a call (median of 30: 62 ms on both) are the same within the spread. An agent that carries a code from one app into a form of the browser and goes round five apps lost nothing in 50 tasks on either image and took 5.9 s on both. A used phone went from the published image to this one and back with its data. The suite passes on both architectures but for tests that fail on the published image too: `TestAutofillPlainPage` (a tap in place of the click (164) brings no autofill request; alone 3 of 7 runs there, 1 of 7 here), and `TestBiometricPrompts`, which answered before the prompt was up and now waits for it. `TestNFC` failed once in the whole suite on amd64 and passed six times alone on either image. `dnsmasq` killed three times in a row: addresses, rules and an app's connection came back each time. **Not verified**: codes by SMS (the phone has no radio), and a stream on a phone with 2 processors.
