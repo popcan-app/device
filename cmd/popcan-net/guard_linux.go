@@ -33,16 +33,8 @@ func (linuxGuard) guardPresent() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	tables, err := c.ListTablesOfFamily(nftables.TableFamilyINet)
-	if err != nil {
-		return false, err
-	}
-	for _, t := range tables {
-		if t.Name == guardTableName {
-			return true, nil
-		}
-	}
-	return false, nil
+	tables, err := guardTables(c)
+	return len(tables) > 0, err
 }
 
 const (
@@ -320,7 +312,14 @@ func applyGuardTable(g Guard) error {
 	if err != nil {
 		return err
 	}
+	standing, err := guardTables(c)
+	if err != nil {
+		return err
+	}
 	t := &nftables.Table{Name: guardTableName, Family: nftables.TableFamilyINet}
+	if len(standing) == 1 && standing[0].Name == guardTableName {
+		t.Name = guardTurnName
+	}
 	c.AddTable(t)
 	c.DelTable(t)
 	c.AddTable(t)
@@ -401,5 +400,21 @@ func applyGuardTable(g Guard) error {
 	for _, r := range g.rules() {
 		c.AddRule(&nftables.Rule{Table: t, Chain: app, Exprs: guardExprs(r, sets)})
 	}
+	if err := c.Flush(); err != nil {
+		return err
+	}
+	for _, o := range standing {
+		if o.Name != t.Name {
+			c.DelTable(o)
+		}
+	}
 	return c.Flush()
+}
+
+// The kernel can start new rules a moment before their ranges, and drops the
+// ranges of a deleted table before its rules. So a changed guard stands beside
+// the old one, under the other of two names, before that goes.
+func guardTables(c *nftables.Conn) ([]*nftables.Table, error) {
+	tables, err := c.ListTablesOfFamily(nftables.TableFamilyINet)
+	return slices.DeleteFunc(tables, func(t *nftables.Table) bool { return t.Name != guardTableName && t.Name != guardTurnName }), err
 }

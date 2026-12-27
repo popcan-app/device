@@ -12,6 +12,7 @@ import (
 
 const (
 	guardTableName = "popcan_guard"
+	guardTurnName  = "popcan_guard2"
 	guardPriority  = -250
 	adbPort        = 5555
 	maxGuardPorts  = 64
