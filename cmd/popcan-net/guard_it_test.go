@@ -3,12 +3,15 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -137,4 +140,67 @@ func answered(t *testing.T, opener, owner int, addr string) bool {
 	_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 500000})
 	_, err = read(fd, make([]byte, 16))
 	return err == nil
+}
+
+// A chain added at the guard's priority runs before the guard that stands, so
+// it holds packets between a guard being replaced and the one that comes.
+func TestGuardKernelWhileItChanges(t *testing.T) {
+	for _, args := range [][]string{{"link", "set", "lo", "up"}, {"link", "add", "eth9", "type", "dummy"}, {"addr", "add", "10.99.0.1/24", "dev", "eth9"}, {"link", "set", "eth9", "up"}} {
+		if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil {
+			t.Fatalf("ip %v: %v %s", args, err, out)
+		}
+	}
+	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "eth9").Run() })
+	apply := func(n int) {
+		t.Helper()
+		g, err := buildGuard(Container{Interfaces: []Iface{{Name: "eth9", Prefixes: []string{"10.99.0.1/24"}}}}, GuardConfig{Ports: []int{9000 + n%2}}, nil)
+		if err == nil {
+			err = applyGuardTable(g)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(0)
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", guardTableName).Run() })
+	pc, err := net.ListenPacket("udp", "10.99.0.1:8081")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	var came atomic.Int64
+	go func() {
+		b := make([]byte, 16)
+		for {
+			if _, _, err := pc.ReadFrom(b); err != nil {
+				return
+			}
+			came.Add(1)
+		}
+	}()
+	slow := "add table inet slow; add chain inet slow many; add chain inet slow long; "
+	for range 2000 {
+		slow += "add rule inet slow many ip saddr 192.0.2.1 accept; "
+	}
+	nft(t, slow+strings.Repeat("add rule inet slow long jump many; ", 20))
+	t.Cleanup(func() { _ = exec.Command("nft", "delete table inet slow").Run() })
+	stop := hammer(t, runtime.NumCPU(), 10123, 54000, "10.99.0.1", 8081)
+	for n := range 40 {
+		nft(t, fmt.Sprintf("add chain inet slow wait%d { type filter hook output priority %d; }; add rule inet slow wait%d udp dport 8081 jump long", n, guardPriority, n))
+		apply(n)
+		nft(t, fmt.Sprintf("delete chain inet slow wait%d", n))
+	}
+	asked := stop()
+	time.Sleep(100 * time.Millisecond)
+	t.Logf("%d datagrams during 40 changes", asked)
+	if n := came.Load(); n > 0 {
+		t.Errorf("%d datagrams of an app passed the guard", n)
+	}
+	out, err := exec.Command("nft", "list", "sets", "inet").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "{ 5555, 9001 }") || strings.Count(string(out), "set ports_") != 1 {
+		t.Errorf("the guarded ports after the changes: %v %s", err, out)
+	}
+	if out, err := exec.Command("nft", "list", "chain", "inet", guardTableName, "app").CombinedOutput(); err != nil || strings.Count(string(out), "reject") != 6 {
+		t.Errorf("the guard's rules after the changes: %v %s", err, out)
+	}
 }

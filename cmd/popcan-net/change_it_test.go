@@ -216,11 +216,7 @@ func TestKernelGuardChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		for _, name := range []string{guardTableName, guardTurnName} {
-			_ = exec.Command("nft", "delete", "table", "inet", name).Run()
-		}
-	})
+	t.Cleanup(func() { _ = exec.Command("nft", "delete", "table", "inet", guardTableName).Run() })
 	if err := applyGuardTable(g); err != nil {
 		t.Fatal(err)
 	}

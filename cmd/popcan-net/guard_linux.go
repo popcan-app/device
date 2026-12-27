@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/binaryutil"
@@ -33,8 +36,8 @@ func (linuxGuard) guardPresent() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	tables, err := guardTables(c)
-	return len(tables) > 0, err
+	tables, err := c.ListTablesOfFamily(nftables.TableFamilyINet)
+	return slices.ContainsFunc(tables, func(t *nftables.Table) bool { return t.Name == guardTableName }), err
 }
 
 const (
@@ -307,24 +310,88 @@ func guardExprs(r grule, sets map[string]*nftables.Set) []expr.Any {
 	return out
 }
 
+// A chain with a hook that is replaced by another lets a packet through that
+// has passed the new one before it held rules and comes to the old one after it
+// was unhooked. So the guard's chain stays and only its rules are exchanged. The
+// kernel can also start rules a moment before the ranges of a set that came with
+// them, and drop the ranges before the rules. So the new sets are there before
+// the exchange, and the old ones go after it.
 func applyGuardTable(g Guard) error {
+	refusal := changeGuard(g)
+	if refusal == nil {
+		return nil
+	}
 	c, err := netfilter()
 	if err != nil {
 		return err
 	}
-	standing, err := guardTables(c)
-	if err != nil {
-		return err
-	}
-	t := &nftables.Table{Name: guardTableName, Family: nftables.TableFamilyINet}
-	if len(standing) == 1 && standing[0].Name == guardTableName {
-		t.Name = guardTurnName
-	}
+	t := guardTable()
 	c.AddTable(t)
 	c.DelTable(t)
 	c.AddTable(t)
+	sets, err := guardSets(c, t, g, "")
+	if err != nil {
+		return err
+	}
+	guardRules(c, t, g, sets)
+	if err := c.Flush(); err != nil {
+		return err
+	}
+	log.Printf("guard replaced as a whole, a change in place failed: %v", refusal)
+	return nil
+}
+
+func guardTable() *nftables.Table {
+	return &nftables.Table{Name: guardTableName, Family: nftables.TableFamilyINet}
+}
+
+func changeGuard(g Guard) error {
+	c, err := netfilter()
+	if err != nil {
+		return err
+	}
+	t := guardTable()
+	c.AddTable(t)
+	if err := c.Flush(); err != nil {
+		return err
+	}
+	old, err := c.GetSets(t)
+	if err != nil {
+		return err
+	}
+	turn := 0
+	for _, s := range old {
+		if _, n, ok := strings.Cut(s.Name, "_"); ok {
+			i, _ := strconv.Atoi(n)
+			turn = max(turn, i)
+		}
+	}
+	sets, err := guardSets(c, t, g, fmt.Sprintf("_%d", turn+1))
+	if err != nil {
+		return err
+	}
+	if err := c.Flush(); err != nil {
+		return err
+	}
+	c.FlushTable(t)
+	guardRules(c, t, g, sets)
+	if err := c.Flush(); err != nil {
+		return err
+	}
+	for _, s := range old {
+		c.DelSet(s)
+	}
+	if err := c.Flush(); err != nil {
+		log.Printf("the guard is in place, sets it no longer needs stay: %v", err)
+	}
+	return nil
+}
+
+func guardSets(c *nftables.Conn, t *nftables.Table, g Guard, turn string) (map[string]*nftables.Set, error) {
 	sets := map[string]*nftables.Set{}
 	add := func(s *nftables.Set, els []nftables.SetElement) error {
+		name := s.Name
+		s.Name += turn
 		const chunk = 400
 		first := els
 		if len(first) > chunk {
@@ -338,7 +405,7 @@ func applyGuardTable(g Guard) error {
 				return fmt.Errorf("set %s: %w", s.Name, err)
 			}
 		}
-		sets[s.Name] = s
+		sets[name] = s
 		return nil
 	}
 	var uids [][2][]byte
@@ -346,23 +413,23 @@ func applyGuardTable(g Guard) error {
 		uids = append(uids, [2][]byte{binaryutil.BigEndian.PutUint32(r[0]), binaryutil.BigEndian.PutUint32(r[1] + 1)})
 	}
 	if err := add(&nftables.Set{Table: t, Name: "apps", KeyType: nftables.TypeUID, Interval: true, KeyByteOrder: binaryutil.BigEndian}, intervals(uids)); err != nil {
-		return err
+		return nil, err
 	}
 	var ports []nftables.SetElement
 	for _, p := range g.Ports {
 		ports = append(ports, nftables.SetElement{Key: binaryutil.BigEndian.PutUint16(uint16(p))})
 	}
 	if err := add(&nftables.Set{Table: t, Name: "ports", KeyType: nftables.TypeInetService}, ports); err != nil {
-		return err
+		return nil, err
 	}
 	if len(g.Nets4) > 0 {
 		if err := add(&nftables.Set{Table: t, Name: "nets4", KeyType: nftables.TypeIPAddr, Interval: true}, prefixElements(g.Nets4)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if len(g.Nets6) > 0 {
 		if err := add(&nftables.Set{Table: t, Name: "nets6", KeyType: nftables.TypeIP6Addr, Interval: true}, prefixElements(g.Nets6)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	addrSet := func(name string, typ nftables.SetDatatype, as []netip.Addr) error {
@@ -376,11 +443,15 @@ func applyGuardTable(g Guard) error {
 		return add(&nftables.Set{Table: t, Name: name, KeyType: typ}, els)
 	}
 	if err := addrSet("dns4", nftables.TypeIPAddr, g.DNS4); err != nil {
-		return err
+		return nil, err
 	}
 	if err := addrSet("dns6", nftables.TypeIP6Addr, g.DNS6); err != nil {
-		return err
+		return nil, err
 	}
+	return sets, nil
+}
+
+func guardRules(c *nftables.Conn, t *nftables.Table, g Guard, sets map[string]*nftables.Set) {
 	accept := nftables.ChainPolicyAccept
 	out := c.AddChain(&nftables.Chain{Name: "out", Table: t, Type: nftables.ChainTypeFilter, Hooknum: nftables.ChainHookOutput,
 		Priority: nftables.ChainPriorityRef(nftables.ChainPriority(guardPriority)), Policy: &accept})
@@ -400,21 +471,4 @@ func applyGuardTable(g Guard) error {
 	for _, r := range g.rules() {
 		c.AddRule(&nftables.Rule{Table: t, Chain: app, Exprs: guardExprs(r, sets)})
 	}
-	if err := c.Flush(); err != nil {
-		return err
-	}
-	for _, o := range standing {
-		if o.Name != t.Name {
-			c.DelTable(o)
-		}
-	}
-	return c.Flush()
-}
-
-// The kernel can start new rules a moment before their ranges, and drops the
-// ranges of a deleted table before its rules. So a changed guard stands beside
-// the old one, under the other of two names, before that goes.
-func guardTables(c *nftables.Conn) ([]*nftables.Table, error) {
-	tables, err := c.ListTablesOfFamily(nftables.TableFamilyINet)
-	return slices.DeleteFunc(tables, func(t *nftables.Table) bool { return t.Name != guardTableName && t.Name != guardTurnName }), err
 }

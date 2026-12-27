@@ -1541,3 +1541,35 @@ Which of the three was the one failure in 166 is not known, its log is gone.
 The path of a refused connection was read from the kernel's own trace: accepted by the new `led_out`, reset by the old one. The other failure is the kernel's: a UDP packet that reaches a socket which listens is answered with "port unreachable", once in 21 million exchanges on a loopback without a single rule. The test does not make up for it.
 
 **Not verified**: a phone with these rules, a restart of popcan-net on one, arm64, and the MITM's part of the refusals, which follows from the rules and was not measured.
+
+## 174. What the kernel answers for an app stays on the app's route, and a guard is never swapped (2026-12-27, amends 28, 155, 172)
+
+172 counted the packets past a route without the resets. They do leave, and not only resets do.
+
+- **A socket that is gone.** What a listener sends an app comes over `lo` in the name of the far end. When the app has closed its socket, the kernel answers the packet itself. No app owns that answer, so no rule about owners meets it. Only conntrack could send it to the listener, and there the connection is often forgotten: the app's own reset ends the entry at once (155), and the kernel's answer to the FIN that was under way comes some 20 µs later. It left for the real destination. The answers of a TPROXY listener have no translation at all: each datagram that met a closed socket was answered with an ICMP error to the real destination that quotes the datagram. So were lookups in a zone (150), because that ICMP error is not in the zone.
+- **An address an app borrows.** An app may bind an address the phone does not have (`IPV6_FREEBIND`) and send to a closed port of the phone. The kernel's answer, with what the app sent, then went to that address.
+- **The mend.** A packet that comes over `lo` from an address that is not the phone's own gets a mark (`0x40000000`). The kernel's answer takes over the mark of what it answers (`fwmark_reflect`, for a SYN `tcp_fwmark_accept`), as Android uses it for its own networks; popcan-net sets both. A packet with the mark that is about to leave is dropped. One that conntrack still translates goes to the listener as before, so a listener's FIN is acknowledged. Answers to packets from the network carry no such mark and leave.
+- **A sender that is held** (152) was refused by the element of a map alone, and a packet between the rule and its map at the moment of an exchange (172) went out, with its content. The program `@others`, which needs no map of the table, now refuses these owners too.
+- **The guard** was still deleted and built again. The new chain is on its hook before it holds rules, and the old one becomes a rule that lets everything pass when it is unhooked. A packet held up between the two for the length of that change met neither. The guard is now changed in place, as the rules are since 172.
+
+| Option | Why not |
+|---|---|
+| Keep the entry of a reset connection for a while | the next connection from the port is refused (155), and TPROXY has no translation to keep |
+| Drop every reset without an entry | the phone's answers to the network's own stray packets would stop, and ICMP errors would still leave |
+| Drop what has no owner | direct apps' last packets have none either |
+| Send the answer over `lo` with a rule of its own | nobody there wants it, and netd removes such rules when it starts |
+
+**Verified** (Debian 13, Linux 6.12.95, amd64, every run in a container of its own, packets counted on the uplink):
+
+| | Before | After |
+|---|---|---|
+| 8,000 connections of routed apps that close in five ways, IPv4 and IPv6 | 410 to 487 resets, 5 runs | none, 20 runs |
+| The same while the app's route changes | 48,526 for 747,000 connections | none for 749,000 |
+| 400 datagrams whose socket closes before the answer | 300 ICMP errors with the answer in them, each of 5 runs | none, 20 runs |
+| Answers to an address an app borrowed (IPv6; IPv4 sent none) | 3 of 3, 10 runs | none, 10 runs |
+| Datagrams of a held sender during 100 changes of the rules | 75 to 99, 5 runs | none, 20 runs |
+| Datagrams of an app past the guard during 40 changes, with a slow chain put between the old and the new | 40 to 68, 5 runs | none, 20 runs |
+
+Without the slow chain none of 49 million datagrams passed the old guard in 400 changes, so on a phone it was a matter of a packet held up at the wrong moment. The path of a reset was read from conntrack's events and the kernel's own trace. Connections refused while the rules change are as rare as before.
+
+**Not verified**: a phone with these rules, an Alpine kernel, arm64.
