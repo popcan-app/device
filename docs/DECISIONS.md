@@ -404,7 +404,7 @@ Extends 34 and 64. Routes promised that a steered app never goes direct, and fiv
 
 - **New apps.** The rules listed every installed uid, and a new one was added 300 ms after the last package broadcast, so a busy device kept postponing it. The helper now gets the default itself and applies it to app uids it has no entry for, so there is nothing to race. Pushing the rules before the install reply alone would leave installs that don't go through `packages.install`, and the launcher doesn't wait for the reply. The 300 ms delay is gone, and `packages.install` applies the new uid before it reports success. The system app's own uid is listed as direct like any other app with a choice.
 - **Choices for absent apps.** A stored choice may be stricter than the default, and the kernel can't know which package a new uid will be. While one is, unknown uids get no network until they are listed, which takes milliseconds; that costs nothing otherwise, as no installed app is unknown. Storing uids instead doesn't work, since a reinstall gets a new one. `net.apps.set` accepts absent packages, so the server can tighten or clear what an uninstall left. A package that joins an installed shared uid can't have its own path, so the uid gets the stricter of the two; taking the uid's looser choice would undo what the server asked for.
-- **Old connections.** Conntrack keeps the NAT decision made at the first packet. Flushing conntrack entries would leave TCP sockets that hang instead of reconnecting, so the uid's sockets are closed through sock_diag, as Android's own firewall does, and only for uids whose route or MITM changed. A filter chain behind nat also refuses their packets, for sockets that slip past the close and kernels without `SOCK_DESTROY`. Moving to direct closes nothing: an old connection through the route is the stricter path.
+- **Old connections.** Conntrack keeps the NAT decision made at the first packet. Flushing conntrack entries would leave TCP sockets that hang instead of reconnecting, so the uid's sockets are closed through sock_diag, as Android's own firewall does, and only for uids whose route or MITM changed. A filter chain behind nat also refuses their packets, for sockets that slip past the close and kernels without `SOCK_DESTROY`. Moving to direct closes nothing: an old connection through the route is the stricter path. (Changed by 175: it closes them too.)
 - **Other protocols.** A route carries TCP and UDP only, so the same chain refuses the rest. Isolated processes have no package, hence no choice, and normally no network; while anything is routed they get none.
 - **Listener ports.** The guard table stopped apps from connecting to listener ports but not from listening there, and REDIRECT delivers to whoever listens. A cgroup BPF program refuses the bind. An alternative, the helper holding the ports while the sidecar is down, would keep the sidecar from binding them, and a check after the fact races. Killing an app that already holds a UDP port would need `CAP_KILL` and `CAP_SYS_PTRACE` in the helper for a case that only exists when the server names a port apps already use; it is documented instead.
 
@@ -1622,7 +1622,43 @@ The join of 172 and this, also in a guest with Alpine's Linux 7.3.11 and on a ph
 Without the slow chain none of 49 million datagrams passed the old guard in 400 changes, so on a phone it was a matter of a packet held up at the wrong moment. The path of a reset was read from conntrack's events and the kernel's own trace. Connections refused while the rules change are as rare as before.
 
 **Not verified**: IPv6 on a phone, arm64.
-**Verified** (amd64, Alpine guest): the log of a failed read shows the old window without a root, then no window, then the same window under a new number. `TestTheFirstReadAfterOffFindsWhatABusyAppShows` holds the app's main thread while reading goes off and on: the first read missed the element 42 of 100 times with 167 and 168 and 48 of 90 times without them, so they are not the cause, and 0 of 200 times now. `TestTheOwnerReadsBesideAKeptApp` missed one read in one of three whole runs before, on a display whose list was still empty. The first read after connecting takes about 50 ms longer, on the home screen, under the shade, over sheets, dialogs and on other displays alike.
+
+## 175. A route that ends closes its connections (2026-12-28, amends 69, 151, 155, 172, 174)
+
+69 left the connections of an app open when it became direct, because the old path was the stricter one. It is stricter only for as long as conntrack knows the connection. Decided by the owner: when an app's route ends, its open TCP connections and connected UDP sockets are closed, as when it moves to another route. Apps connect again by themselves.
+
+- **What the open connections did.** Once conntrack had forgotten one (60 s after one side closed, by default), what the app wrote next went to the real destination. A connected UDP socket on a TPROXY listener has no translation at all: every datagram after the change went there directly.
+- **Refused, closed, direct.** Closing after the new rules would leave the time in between, and closing before them would miss what is opened meanwhile. So the change has two steps: rules that refuse the app everything, the close, and the rules that let it go direct. The reset of a closed connection goes to the listener, or is refused. Nothing the app opens as a direct one is closed. The change takes 0.1 to 0.2 s, and the app is refused for a part of it. An app sees a reset or `ECONNABORTED`, for UDP also `EPERM`.
+- **What stays open.** Other apps' connections, those to the phone itself (loopback, and now also its own addresses, which were never steered but were closed when an app moved), and those of a direct app that goes off the MITM.
+
+Found with it, and mended:
+
+- **Owners before netd.** The programs that match a socket's owner were used only once netd's tag map was there, though only the DNS listener's `resolver: all` reads it. Before that, the rest of a connection an app had closed just before its route began had no owner for the rules, and a ping could pass while the rules were replaced as a whole. The programs are now used from the start.
+- **Multicast groups.** The kernel reports a joined group to the network in a packet without an owner, so the group a routed app joined was named there. While an app is on a route, only the groups of mDNS and of neighbour discovery are reported. IGMPv3 and MLDv2 put several groups in one report; the phone now speaks IGMPv2 and MLDv1, with one group in each.
+- **A lost address.** A listener's answer to an address the phone has just lost went out to the network with its content: UDP of a TPROXY listener over IPv4 and IPv6, and TCP over IPv6 (IPv4 refuses to send from 127.0.0.1). These answers are now dropped.
+
+174 left a doubt: whether the last acknowledgement of a closed connection, which bears the mark, is lost when the phone has no default network. It is not. The accepted connection has the mark of the app's network (`tcp_fwmark_accept`), so the acknowledgement has both and takes that network.
+
+| Option | Why not |
+|---|---|
+| Keep the connections and make conntrack remember for longer | UDP on TPROXY has nothing to remember |
+| Refuse a routed app's joins in a cgroup program | Android may want the same hook for a program of its own, and the two could exclude each other |
+| Report nothing at all | a switch that listens to reports would stop sending the phone mDNS and neighbours' questions |
+
+**Verified** (Debian 13, Linux 6.12.95, amd64, every run in a container of its own, packets counted on the uplink):
+
+| | Before | After |
+|---|---|---|
+| 6 TCP connections and 2 UDP sockets of routed apps when the route ends, with conntrack's times cut to 1 s so that it has forgotten them | 8 packets with content left, every time | none, all closed, 8 runs |
+| 8 connections written to without a pause while the route ends, 60 times | 36,000 to 81,000 datagrams each time the app became direct, twice also a TCP segment, of up to 1,996 bytes | none, 8 runs |
+| A direct app's connections meanwhile, 60 changes | none lost of 168,276 | none lost of 231,998 |
+| 500 bytes each of two connections closed just before the route began, before netd | both left, 4 runs | none, 8 runs |
+| Pings during 200 full replacements, before netd | 45 to 61, 4 runs | none, 8 runs |
+| Reports that name a group a routed app joined or left (5 groups) | 18, each of 4 runs | none, 8 runs; mDNS and neighbours' groups still reported |
+| Answers of a listener after the phone lost its address | UDP over IPv4 1, UDP and TCP over IPv6 9 or 10, each run | none, 8 runs |
+| Connections whose end the listener still waits for without a default network (400) | 0 | 0 |
+
+**Not verified**: a phone with these rules, arm64, other kernels.
 
 ## 176. What the first trial with browser 1.1 changed (2026-12-27, amends 88, 168, 169)
 
