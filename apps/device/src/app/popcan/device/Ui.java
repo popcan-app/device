@@ -1347,8 +1347,10 @@ final class Ui {
     }
 
     private static Match ready(JSONObject p, long deadline) throws Exception {
+        int display = aimedAt(p);
+        if (!p.has("nodeId")) fresh(display);
+        Hwc.boost(display);
         if (p.has("nodeId")) return resolveId(p.getString("nodeId"));
-        fresh(aimedAt(p));
         if (p.has("ref")) return resolve(p.getString("ref"));
         if (!selector(p)) throw new Server.Failure("bad_params", "give nodeId, ref or a selector");
         int index = p.optInt("index", 0);
@@ -1368,7 +1370,7 @@ final class Ui {
                 last = null;
             }
             if (limit.over(SystemClock.uptimeMillis())) throw new Server.Failure("timeout", "no visible, enabled and settled element matches");
-            pause(p.optInt("display", -1), 100);
+            pause(display, 100);
         }
     }
 
@@ -1399,7 +1401,6 @@ final class Ui {
     }
 
     private static JSONObject actOn(JSONObject p) throws Exception {
-        Hwc.boost(aimedAt(p));
         String action = p.optString("action", "click");
         long deadline = SystemClock.uptimeMillis() + Math.min(p.optLong("timeoutMs", 5000), 60000);
         Match m = ready(p, deadline);
