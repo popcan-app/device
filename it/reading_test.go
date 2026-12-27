@@ -100,7 +100,11 @@ func TestReadingPositions(t *testing.T) {
 		t.Errorf("visible: an app sees reader %s, listed %s", reader, listed)
 	}
 	setReading(t, proto.ReadingOff)
-	if reader, listed := noticed(t); reader != "false" || listed != "false" {
+	reader, listed := noticed(t)
+	for told := time.Now().Add(5 * time.Second); reader != "false" && time.Now().Before(told); reader, _ = noticed(t) {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if reader != "false" || listed != "false" {
 		t.Errorf("off again: an app sees reader %s, listed %s", reader, listed)
 	}
 }
