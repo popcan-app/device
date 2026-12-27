@@ -191,7 +191,7 @@ func TestKernelPingsWhileRulesChange(t *testing.T) {
 	for _, dns := range []bool{true, false} {
 		t.Run(fmt.Sprintf("dns %t", dns), func(t *testing.T) {
 			caps := d.caps
-			caps.DNS = dns
+			caps.DNS, caps.Owners = dns, dns
 			changing(t, caps, 1)
 			left := sniff(t)
 			var stop atomic.Bool

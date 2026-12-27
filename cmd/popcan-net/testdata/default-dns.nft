@@ -43,6 +43,9 @@ table inet popcan_kept {
 		oifname "lo" accept
 		fib daddr type local accept
 		meta mark & 0x40000000 == 0x40000000 drop
+		ip saddr 127.0.0.0/8 drop
+		ip6 saddr ::1 drop
+		fib saddr type != local ct direction reply ct mark & 0x1f000000 != 0 drop
 		meta l4proto tcp tcp flags & rst == rst ct state invalid meta skuid >= 10000 drop
 	}
 	chain out {

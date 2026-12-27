@@ -23,13 +23,21 @@ const (
 	cutTimeout = "/proc/sys/net/netfilter/nf_conntrack_tcp_timeout_close"
 )
 
-var markSettings = []string{"/proc/sys/net/ipv4/fwmark_reflect", "/proc/sys/net/ipv6/fwmark_reflect", "/proc/sys/net/ipv4/tcp_fwmark_accept"}
+// The kernel's answers take over the mark of what they answer, and it reports
+// each group it has joined in a packet of its own.
+var answerSettings = map[string]string{
+	"/proc/sys/net/ipv4/fwmark_reflect":              "1",
+	"/proc/sys/net/ipv6/fwmark_reflect":              "1",
+	"/proc/sys/net/ipv4/tcp_fwmark_accept":           "1",
+	"/proc/sys/net/ipv4/conf/all/force_igmp_version": "2",
+	"/proc/sys/net/ipv6/conf/all/force_mld_version":  "1",
+}
 
 type linuxKernel struct{}
 
 func (linuxKernel) apply(rs Ruleset) error {
 	if !rs.empty() {
-		if err := reflectMarks(); err != nil {
+		if err := setAnswers(); err != nil {
 			log.Printf("answers of the kernel: %v", err)
 		}
 	}
@@ -45,10 +53,10 @@ func (linuxKernel) apply(rs Ruleset) error {
 	return err
 }
 
-func reflectMarks() error {
+func setAnswers() error {
 	var errs []error
-	for _, path := range markSettings {
-		if err := setting(path, "1"); !errors.Is(err, os.ErrNotExist) {
+	for path, want := range answerSettings {
+		if err := setting(path, want); !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}
@@ -73,7 +81,7 @@ func (linuxKernel) repair(rs Ruleset) (bool, error) {
 		return false, err
 	}
 	if !rs.empty() {
-		_ = reflectMarks()
+		_ = setAnswers()
 	}
 	fixed := false
 	if there.routed != rs.routed() || there.dns != (rs.DNS != nil) || !there.kept && !rs.empty() {
@@ -130,7 +138,7 @@ func main() {
 	d := &daemon{k: linuxKernel{}, path: *statePath, logf: log.Printf}
 	log.SetOutput(io.MultiWriter(&d.log, os.Stderr, androidLog(logdSocket)))
 	d.caps = probe()
-	log.Printf("available: redirect=%t tproxy=%t ipv6=%t dns=%t zones=%t led=%t timeout=%t", d.caps.Redirect, d.caps.TProxy, d.caps.IPv6, d.caps.DNS, d.caps.Zones, d.caps.Led, d.caps.Timeout)
+	log.Printf("available: redirect=%t tproxy=%t ipv6=%t dns=%t owners=%t zones=%t led=%t timeout=%t", d.caps.Redirect, d.caps.TProxy, d.caps.IPv6, d.caps.DNS, d.caps.Owners, d.caps.Zones, d.caps.Led, d.caps.Timeout)
 	d.load()
 	d.g = &guardian{k: linuxGuard{}, path: *guardConfig, container: loadContainer(*containerPath, *resolvConf, log.Printf), logf: log.Printf}
 	if cfg, err := loadGuardConfig(*guardConfig); err != nil {

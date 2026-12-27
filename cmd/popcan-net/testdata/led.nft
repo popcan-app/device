@@ -48,6 +48,9 @@ table inet popcan_kept {
 		oifname "lo" accept
 		fib daddr type local accept
 		meta mark & 0x40000000 == 0x40000000 drop
+		ip saddr 127.0.0.0/8 drop
+		ip6 saddr ::1 drop
+		fib saddr type != local ct direction reply ct mark & 0x1f000000 != 0 drop
 		meta l4proto tcp tcp flags & rst == rst ct state invalid meta skuid >= 10000 drop
 	}
 	chain out {
@@ -138,6 +141,11 @@ table inet popcan_route {
 	chain closed_out {
 		type filter hook output priority -90; policy accept;
 		oifname "lo" accept
+		meta l4proto igmp @th,32,32 != 0xe00000fb drop
+		meta l4proto ipv6-icmp icmpv6 type 143 drop
+		meta l4proto ipv6-icmp icmpv6 type 131-132 @th,64,128 0xff0200000000000000000000000000fb accept
+		meta l4proto ipv6-icmp icmpv6 type 131-132 @th,64,104 0xff0200000000000000000001ff accept
+		meta l4proto ipv6-icmp icmpv6 type 131-132 drop
 		meta mark & 0x20000000 == 0x20000000 accept
 		fib daddr type local accept
 		xt match "bpf" @route_pl goto closed

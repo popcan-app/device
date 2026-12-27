@@ -221,6 +221,19 @@ const resolverState = `{
   }
 }`
 
+func TestOwnersWithoutTags(t *testing.T) {
+	s, err := decodeState([]byte(resolverState))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps := Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}
+	want := compile(s, caps).Text()
+	caps.DNS, caps.Owners = false, true
+	if got := compile(s, caps).Text(); got != want {
+		t.Error("before netd's map of tags is there the owners of routes are matched otherwise")
+	}
+}
+
 func TestCompileResolverRoutes(t *testing.T) {
 	s, err := decodeState([]byte(resolverState))
 	if err != nil {

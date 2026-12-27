@@ -36,9 +36,14 @@ type Caps struct {
 	IPv6     bool `json:"ipv6"`
 	DNS      bool `json:"dns"`
 	Zones    bool `json:"-"`
+	Owners   bool `json:"-"`
 	Led      bool `json:"led"`
 	Timeout  bool `json:"timeout"`
 }
+
+// owners tells whether a program may match the owner of a packet. DNS also
+// needs netd's map of tags, which is there only once netd has started.
+func (c Caps) owners() bool { return c.DNS || c.Owners }
 
 type op int
 
@@ -83,6 +88,15 @@ const (
 	opEcho
 	opStrayReset
 	opAnyApp
+	opGroup4Not
+	opGroup6
+	opNeighbours
+	opMLD2
+	opMLD1
+	opFromLoop4
+	opFromLoop6
+	opReply
+	opAnyRoute
 )
 
 const (
@@ -92,6 +106,7 @@ const (
 	udp  = 17
 	icmp = 1
 	icm6 = 58
+	igmp = 2
 	hNat = "nat"
 	hMgl = "route"
 	hFlt = "filter"
@@ -288,6 +303,9 @@ func dnsChains(port int, caps Caps, six bool) []chain {
 // (fwmark_reflect), so it is known where it is about to leave. A reset an app
 // sends when its connection has no entry any more tells the far end nothing it
 // could use, and may be about a connection of a route.
+//
+// A listener's own answer goes to the address the app had. When the phone has
+// lost it, that is an address of the network.
 func kept(rs Ruleset) []chain {
 	if rs.empty() {
 		return nil
@@ -298,6 +316,9 @@ func kept(rs Ruleset) []chain {
 			{{op: opOifLo}, {op: opAccept}},
 			{{op: opLocal}, {op: opAccept}},
 			{{op: opEcho}, {op: opDrop}},
+			{{op: opFromLoop4}, {op: opDrop}},
+			{{op: opFromLoop6}, {op: opDrop}},
+			{{op: opForeign}, {op: opReply}, {op: opAnyRoute}, {op: opDrop}},
 			{{op: opL4proto, n: tcp}, {op: opStrayReset}, {op: opAnyApp}, {op: opDrop}},
 		}},
 	}
@@ -334,6 +355,21 @@ func answersZone(port int, fams ...uint32) []rule {
 // So a connection may only begin at a listener of its owner.
 func ledTo(port int, then ...stmt) rule {
 	return append(rule{{op: opL4proto, n: tcp}, {op: opSYN}, {op: opLed}, {op: opDport, n: uint32(port)}}, then...)
+}
+
+// reports refuses the kernel's word to the network of which groups have been
+// joined: it has no owner, and names the group an app on a route has joined.
+// The phone itself needs mDNS and the groups in which its neighbours look for
+// its IPv6 addresses. Each group is in a report of its own (answerSettings).
+func reports() []rule {
+	mld := rule{{op: opL4proto, n: icm6}, {op: opMLD1}}
+	return []rule{
+		{{op: opL4proto, n: igmp}, {op: opGroup4Not}, {op: opDrop}},
+		{{op: opL4proto, n: icm6}, {op: opMLD2}, {op: opDrop}},
+		append(slices.Clone(mld), stmt{op: opGroup6}, stmt{op: opAccept}),
+		append(slices.Clone(mld), stmt{op: opNeighbours}, stmt{op: opAccept}),
+		append(slices.Clone(mld), stmt{op: opDrop}),
+	}
 }
 
 func ledChain(c Choice) string {
@@ -448,6 +484,9 @@ func steer(s State, caps Caps) Ruleset {
 		{{op: opMarkBit}, {op: opAccept}},
 		{{op: opLocal}, {op: opAccept}},
 	}}
+	if routed || def.Reject {
+		closed.rules = slices.Insert(closed.rules, 1, reports()...)
+	}
 	zone := chain{name: "zone_out", kind: hFlt, hook: "output", priority: zonePrio}
 	led := chain{name: "led_out", kind: hFlt, hook: "output", priority: ledPrio, rules: []rule{{{op: opNfproto, n: v4}, {op: opNotHome}, {op: opAccept}}}}
 	if rs.DNS != nil {
@@ -457,7 +496,7 @@ func steer(s State, caps Caps) Ruleset {
 	zoned := map[int]bool{}
 	for _, r := range s.Routes {
 		uids := routeUIDs[r.ID]
-		if len(uids) == 0 && def.Route != r.ID || !caps.DNS {
+		if len(uids) == 0 && def.Route != r.ID || !caps.owners() {
 			continue
 		}
 		name := routeProg(r.ID)
@@ -490,7 +529,7 @@ func steer(s State, caps Caps) Ruleset {
 		closed.rules = append(closed.rules, rule{match, {op: opGoto, s: closedAll}})
 		mangleOut.rules = append(mangleOut.rules, rule{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opJump, s: routeChain(r.ID, "udp")}})
 	}
-	if (routed || def.Reject) && caps.DNS {
+	if (routed || def.Reject) && caps.owners() {
 		prog := others
 		prog.Name, prog.Isolated, prog.UIDs = progLeak, true, append([]uint32{aidMedia}, held...)
 		if !resolver {
@@ -560,7 +599,7 @@ func steer(s State, caps Caps) Ruleset {
 	if routed || def.Reject {
 		closed.rules = append(closed.rules, rule{{op: opIsolated}, {op: opGoto, s: closedAll}}, rule{{op: opSkuid, n: aidMedia}, {op: opGoto, s: closedAll}})
 	}
-	if (routed || def.Reject || def.Mitm) && caps.DNS {
+	if (routed || def.Reject || def.Mitm) && caps.owners() {
 		others.Rest, others.UIDs = def.Reject, held
 		rs.Progs = append(rs.Progs, others)
 		closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
@@ -677,6 +716,18 @@ func steer(s State, caps Caps) Ruleset {
 	return rs
 }
 
+var (
+	mdns4      = []byte{224, 0, 0, 251}
+	mdns6      = []byte{0xff, 0x02, 15: 0xfb}
+	neighbours = []byte{0xff, 0x02, 11: 1, 12: 0xff}
+)
+
+const (
+	mldReport1 = 131
+	mldDone    = 132
+	mldReport2 = 143
+)
+
 // Where an ICMP error names the port its packet was sent to.
 const (
 	about4 = 8 + 20 + 2
@@ -691,7 +742,7 @@ func (s stmt) String() string {
 		}
 		return "meta nfproto ipv4"
 	case opL4proto:
-		return "meta l4proto " + map[uint32]string{tcp: "tcp", udp: "udp", icmp: "icmp", icm6: "ipv6-icmp"}[s.n]
+		return "meta l4proto " + map[uint32]string{tcp: "tcp", udp: "udp", icmp: "icmp", icm6: "ipv6-icmp", igmp: "igmp"}[s.n]
 	case opDport:
 		return fmt.Sprintf("th dport %d", s.n)
 	case opSport:
@@ -771,6 +822,24 @@ func (s stmt) String() string {
 		return fmt.Sprintf("meta mark & 0x%08x == 0x%08x", echoBit, echoBit)
 	case opGoto:
 		return "goto " + s.s
+	case opFromLoop4:
+		return "ip saddr 127.0.0.0/8"
+	case opFromLoop6:
+		return "ip6 saddr ::1"
+	case opReply:
+		return "ct direction reply"
+	case opAnyRoute:
+		return fmt.Sprintf("ct mark & 0x%08x != 0", ctMarkMask)
+	case opGroup4Not:
+		return fmt.Sprintf("@th,32,32 != 0x%x", mdns4)
+	case opGroup6:
+		return fmt.Sprintf("@th,64,128 0x%x", mdns6)
+	case opNeighbours:
+		return fmt.Sprintf("@th,64,104 0x%x", neighbours)
+	case opMLD2:
+		return fmt.Sprintf("icmpv6 type %d", mldReport2)
+	case opMLD1:
+		return fmt.Sprintf("icmpv6 type %d-%d", mldReport1, mldDone)
 	}
 	return "?"
 }

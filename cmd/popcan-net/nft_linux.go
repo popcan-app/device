@@ -22,6 +22,7 @@ import (
 const (
 	natRangeProtoSpecified = 0x2
 	ipsDstNAT              = 0x20
+	ctReply                = 1
 	elementsPart           = 500
 	changeSize             = 8 << 20
 )
@@ -47,8 +48,10 @@ func ne(data []byte) *expr.Cmp { return &expr.Cmp{Op: expr.CmpOpNeq, Register: 1
 
 func dport() *expr.Payload { return portAt(2) }
 
-func portAt(offset uint32) *expr.Payload {
-	return &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: offset, Len: 2}
+func portAt(offset uint32) *expr.Payload { return bytesAt(offset, 2) }
+
+func bytesAt(offset uint32, n int) *expr.Payload {
+	return &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: offset, Len: uint32(n)}
 }
 
 func masked(mask, xor uint32) *expr.Bitwise {
@@ -147,6 +150,26 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 			out = append(out, uidRange(firstAppUID, ^uint32(0))...)
 		case opEcho:
 			out = append(out, load(expr.MetaKeyMARK), masked(echoBit, 0), eq(binaryutil.NativeEndian.PutUint32(echoBit)))
+		case opFromLoop4:
+			out = append(out, load(expr.MetaKeyNFPROTO), eq([]byte{unix.NFPROTO_IPV4}),
+				&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 12, Len: 1}, eq([]byte{127}))
+		case opFromLoop6:
+			out = append(out, load(expr.MetaKeyNFPROTO), eq([]byte{unix.NFPROTO_IPV6}),
+				&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 8, Len: 16}, eq(net.IPv6loopback))
+		case opReply:
+			out = append(out, &expr.Ct{Register: 1, Key: expr.CtKeyDIRECTION}, eq([]byte{ctReply}))
+		case opAnyRoute:
+			out = append(out, &expr.Ct{Register: 1, Key: expr.CtKeyMARK}, masked(ctMarkMask, 0), ne(binaryutil.NativeEndian.PutUint32(0)))
+		case opGroup4Not:
+			out = append(out, bytesAt(4, len(mdns4)), ne(mdns4))
+		case opGroup6:
+			out = append(out, bytesAt(8, len(mdns6)), eq(mdns6))
+		case opNeighbours:
+			out = append(out, bytesAt(8, len(neighbours)), eq(neighbours))
+		case opMLD2:
+			out = append(out, bytesAt(0, 1), eq([]byte{mldReport2}))
+		case opMLD1:
+			out = append(out, bytesAt(0, 1), &expr.Cmp{Op: expr.CmpOpGte, Register: 1, Data: []byte{mldReport1}}, &expr.Cmp{Op: expr.CmpOpLte, Register: 1, Data: []byte{mldDone}})
 		case opReject:
 			out = append(out, &expr.Reject{Type: unix.NFT_REJECT_ICMPX_UNREACH, Code: unix.NFT_REJECT_ICMPX_PORT_UNREACH})
 		case opRejectTCP:
@@ -548,6 +571,7 @@ func probe() Caps {
 	c.Zones = probeRule(answersZone(9, v4, v6)...)
 	c.Led = probeRule(ledTo(9, stmt{op: opRejectTCP}))
 	c.DNS = c.Redirect && probeDNS() == nil
+	c.Owners = c.DNS || c.Redirect && probeOwners() == nil
 	if f, err := os.OpenFile(cutTimeout, os.O_WRONLY, 0); err == nil {
 		f.Close()
 		c.Timeout = true
@@ -561,6 +585,10 @@ func probeDNS() error {
 		return fmt.Errorf("%s: %w", cookieTagMap, err)
 	}
 	unix.Close(tags)
+	return probeOwners()
+}
+
+func probeOwners() error {
 	rules := dnsRules(9, Caps{Redirect: true}, false)
 	prog, err := loadUIDProgram(Prog{UIDs: []uint32{firstAppUID}, Rest: true, Isolated: true, Tagged: true})
 	if err != nil {
