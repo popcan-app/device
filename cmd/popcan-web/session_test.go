@@ -65,3 +65,23 @@ func TestASiteIsReadInTheSessionAskedFor(t *testing.T) {
 		t.Fatalf("asked the browser's own profile: %v", f.calls)
 	}
 }
+
+func TestAPageIsFoundByTheNumberOfItsTab(t *testing.T) {
+	o, f := newOps(t)
+	f.tabs = true
+	for range 2 {
+		first := call(t, o, `{"id":1,"method":"targets"}`)["targets"].([]any)[0].(map[string]any)
+		if first["page"] != "chrome_devtools_remote/AB12" || first["slot"] != "agent_a" || first["displayId"] != 3.0 {
+			t.Fatalf("target %v", first)
+		}
+	}
+	asked := 0
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "Target.getTargetInfo") {
+			asked++
+		}
+	}
+	if asked != 2 {
+		t.Fatalf("asked %d times, want once for each browser", asked)
+	}
+}

@@ -131,6 +131,8 @@ func readProcNetUnix() ([]byte, error) {
 type devtools struct {
 	dial    dialFunc
 	sockets func() ([]string, error)
+	mu      sync.Mutex
+	tabs    map[string]string
 }
 
 func (d *devtools) httpClient(socket string) *http.Client {
@@ -219,6 +221,7 @@ func (d *devtools) list(ctx context.Context, socket string) ([]Target, error) {
 		out = append(out, t)
 	}
 	if infosErr == nil {
+		d.matchTabs(ctx, socket, infos, byID)
 		out = out[:0]
 		for _, t := range infos {
 			if e, ok := byID[t.ID]; ok {
@@ -229,6 +232,74 @@ func (d *devtools) list(ctx context.Context, socket string) ([]Target, error) {
 		}
 	}
 	return out, nil
+}
+
+// matchTabs finds the targets of list entries that Chromium names by the number of their tab: only the list
+// tells a page's session and display, and only its target id can be used for anything else.
+func (d *devtools) matchTabs(ctx context.Context, socket string, infos []Target, byID map[string]Target) {
+	live := map[string]bool{}
+	for _, t := range infos {
+		live[t.ID] = true
+	}
+	found := map[string]string{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	dials := make(chan struct{}, maxDials)
+	d.mu.Lock()
+	known := d.tabs
+	d.mu.Unlock()
+	for id, t := range byID {
+		if live[id] || t.Type != "page" || t.DisplayID == nil && t.Slot == "" {
+			continue
+		}
+		if target := known[socket+"/"+id]; live[target] {
+			found[id] = target
+			continue
+		}
+		wg.Go(func() {
+			dials <- struct{}{}
+			defer func() { <-dials }()
+			if target := d.targetOf(ctx, socket, id); live[target] {
+				mu.Lock()
+				found[id] = target
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if len(found) == 0 {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	next := map[string]string{}
+	for k, v := range d.tabs {
+		if !strings.HasPrefix(k, socket+"/") {
+			next[k] = v
+		}
+	}
+	for id, target := range found {
+		byID[target] = byID[id]
+		next[socket+"/"+id] = target
+	}
+	d.tabs = next
+}
+
+func (d *devtools) targetOf(ctx context.Context, socket, id string) string {
+	s, err := d.open(ctx, socket, "/devtools/page/"+id, maxBrowserMsg)
+	if err != nil {
+		return ""
+	}
+	defer s.close()
+	var r struct {
+		Info struct {
+			ID string `json:"targetId"`
+		} `json:"targetInfo"`
+	}
+	if s.call(ctx, "Target.getTargetInfo", nil, &r) != nil {
+		return ""
+	}
+	return r.Info.ID
 }
 
 func (d *devtools) browserTargets(ctx context.Context, socket string) ([]Target, error) {

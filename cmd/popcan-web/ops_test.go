@@ -21,6 +21,7 @@ type fakeBrowser struct {
 	calls    []string
 	browser  []string
 	cookies  []cdpCookie
+	tabs     bool
 }
 
 func (f *fakeBrowser) answer(path, method string, params json.RawMessage) (any, *cdpError) {
@@ -73,13 +74,20 @@ func (f *fakeBrowser) answer(path, method string, params json.RawMessage) (any, 
 	case "DOM.getOuterHTML":
 		return map[string]any{"outerHTML": "<html><body><script>x</script>hi</body></html>"}, nil
 	}
+	if method == "Target.getTargetInfo" && path == "/devtools/page/0" {
+		return map[string]any{"targetInfo": map[string]any{"targetId": "AB12"}}, nil
+	}
 	return nil, &cdpError{Code: -32601, Message: "'" + method + "' wasn't found"}
 }
 
 func (f *fakeBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/json/list":
-		_, _ = w.Write([]byte(`[{"id":"AB12","type":"page","title":"Shop","url":"https://shop.example/a/b.html","description":"{\"attached\":true,\"visible\":true,\"screenX\":0,\"screenY\":100,\"width\":1080,\"height\":2000,\"displayId\":3,\"slot\":\"agent_a\"}"},{"id":"bad id","type":"page"}]`))
+		id := "AB12"
+		if f.tabs {
+			id = "0"
+		}
+		_, _ = w.Write([]byte(`[{"id":"` + id + `","type":"page","title":"Shop","url":"https://shop.example/a/b.html","description":"{\"attached\":true,\"visible\":true,\"screenX\":0,\"screenY\":100,\"width\":1080,\"height\":2000,\"displayId\":3,\"slot\":\"agent_a\"}"},{"id":"bad id","type":"page"}]`))
 		return
 	case "/json/version":
 		_, _ = w.Write([]byte(`{"webSocketDebuggerUrl":"ws://localhost:9222/devtools/browser"}`))

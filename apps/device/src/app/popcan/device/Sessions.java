@@ -241,9 +241,10 @@ final class Sessions {
             }
             want.add((String) n);
         }
+        Set<String> there = profiles().keySet();
         for (String name : want) {
             String slot = existing(app, name);
-            if (slot == null) continue;
+            if (slot == null || !there.contains(slot)) continue;
             try {
                 Web.forward("session.close", new JSONObject().put("slot", slot));
             } catch (Server.Failure f) {
