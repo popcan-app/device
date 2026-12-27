@@ -3,6 +3,7 @@ package app.popcan.device;
 import android.content.Context;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
+import android.os.Handler;
 import android.os.Process;
 import android.util.Log;
 import java.io.BufferedInputStream;
@@ -18,8 +19,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -52,6 +51,8 @@ final class Uploads {
     }
 
     private static final Map<String, Upload> uploads = new LinkedHashMap<>();
+    private static final long SWEEP_MS = 60_000L;
+    private static final Runnable SWEEP = Bg.quiet("uploads", Uploads::sweep);
     private static File dir;
 
     private Uploads() {}
@@ -63,7 +64,6 @@ final class Uploads {
         Thread t = new Thread(Uploads::serve, "popcan-packages-in");
         t.setDaemon(true);
         t.start();
-        Executors.newSingleThreadScheduledExecutor().scheduleWithFixedDelay(Uploads::sweep, 1, 1, TimeUnit.MINUTES);
     }
 
     static File dir() {
@@ -95,6 +95,7 @@ final class Uploads {
                     u.file.delete();
                 }
             }
+            scheduleSweepLocked();
         }
     }
 
@@ -119,8 +120,22 @@ final class Uploads {
             if (u.busy) throw new Server.Failure("busy", "upload " + id + " is in use");
             uploads.remove(id);
             u.file.delete();
+            scheduleSweepLocked();
         }
         return new JSONObject().put("upload", id);
+    }
+
+    private static void scheduleSweepLocked() {
+        Handler h = Bg.handler();
+        h.removeCallbacks(SWEEP);
+        long now = System.currentTimeMillis();
+        long delay = -1L;
+        for (Upload u : uploads.values()) {
+            if (!u.complete) continue;
+            long wait = u.busy ? SWEEP_MS : Math.max(1_000L, (u.touched + EXPIRE_MS) - now);
+            if (delay < 0 || wait < delay) delay = wait;
+        }
+        if (delay >= 0) h.postDelayed(SWEEP, delay);
     }
 
     private static void sweep() {
@@ -131,6 +146,7 @@ final class Uploads {
                 u.file.delete();
                 return true;
             });
+            scheduleSweepLocked();
         }
     }
 
@@ -197,6 +213,7 @@ final class Uploads {
             synchronized (uploads) {
                 u.complete = true;
                 u.touched = System.currentTimeMillis();
+                scheduleSweepLocked();
             }
             done = true;
             reply(out, new JSONObject().put("ok", true).put("id", u.id).put("size", u.size).put("sha256", hex(sha.digest())));

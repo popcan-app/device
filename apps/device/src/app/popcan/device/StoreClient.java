@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
@@ -17,7 +18,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
@@ -86,7 +86,10 @@ final class StoreClient {
 
     private static final Object BINDING = new Object();
     private static final ThreadPoolExecutor calls = new ThreadPoolExecutor(0, THREADS, 30, TimeUnit.SECONDS, new SynchronousQueue<>());
+    private static final long CHECK_MS = 60_000L;
+    private static final Runnable IDLE_CHECK = Bg.quiet("store idle", StoreClient::checkIdle);
     private static Context ctx;
+    private static BooleanSupplier busyCheck = () -> false;
     private static volatile Link link;
     private static volatile long until;
 
@@ -94,13 +97,29 @@ final class StoreClient {
 
     static void start(Context c, BooleanSupplier busy) {
         ctx = c;
-        Executors.newSingleThreadScheduledExecutor().scheduleWithFixedDelay(() -> {
-            if (link != null && SystemClock.elapsedRealtime() > until && !busy.getAsBoolean()) drop();
-        }, 1, 1, TimeUnit.MINUTES);
+        busyCheck = busy;
+    }
+
+    private static void armIdleCheck() {
+        Handler h = Bg.handler();
+        h.removeCallbacks(IDLE_CHECK);
+        if (link == null) return;
+        long left = until - SystemClock.elapsedRealtime();
+        h.postDelayed(IDLE_CHECK, Math.max(CHECK_MS, left));
+    }
+
+    private static void checkIdle() {
+        if (link == null) return;
+        if (SystemClock.elapsedRealtime() > until && !busyCheck.getAsBoolean()) {
+            drop();
+            return;
+        }
+        armIdleCheck();
     }
 
     static synchronized void keep(long ms) {
         until = Math.max(until, SystemClock.elapsedRealtime() + ms);
+        if (link != null) armIdleCheck();
     }
 
     static void drop() {
@@ -193,7 +212,10 @@ final class StoreClient {
             }
             boolean answered = bound && l.ready.await(BIND_SECONDS, TimeUnit.SECONDS);
             IBinder b = l.binder;
-            if (b != null && link == l) return b;
+            if (b != null && link == l) {
+                armIdleCheck();
+                return b;
+            }
             if (link == l) link = null;
             unbind(l);
             throw answered || !bound ? new Server.Failure("aborted", "the store does not start") : new Server.Failure("timeout", "the store does not start");
