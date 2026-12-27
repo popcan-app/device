@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"io"
 	"log"
@@ -22,9 +23,16 @@ const (
 	cutTimeout = "/proc/sys/net/netfilter/nf_conntrack_tcp_timeout_close"
 )
 
+var markSettings = []string{"/proc/sys/net/ipv4/fwmark_reflect", "/proc/sys/net/ipv6/fwmark_reflect", "/proc/sys/net/ipv4/tcp_fwmark_accept"}
+
 type linuxKernel struct{}
 
 func (linuxKernel) apply(rs Ruleset) error {
+	if !rs.empty() {
+		if err := reflectMarks(); err != nil {
+			log.Printf("answers of the kernel: %v", err)
+		}
+	}
 	if err := applyTable(rs); err != nil {
 		return err
 	}
@@ -37,20 +45,35 @@ func (linuxKernel) apply(rs Ruleset) error {
 	return err
 }
 
-// Linux keeps the entry of a connection that was cut for 10 s, and the next
-// one from its port may be taken for a part of it.
-func forgetCut() error {
-	b, err := os.ReadFile(cutTimeout)
-	if err != nil || strings.TrimSpace(string(b)) == "0" {
+func reflectMarks() error {
+	var errs []error
+	for _, path := range markSettings {
+		if err := setting(path, "1"); !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func setting(path, want string) error {
+	b, err := os.ReadFile(path)
+	if err != nil || strings.TrimSpace(string(b)) == want {
 		return err
 	}
-	return os.WriteFile(cutTimeout, []byte("0"), 0)
+	return os.WriteFile(path, []byte(want), 0)
 }
+
+// Linux keeps the entry of a connection that was cut for 10 s, and the next
+// one from its port may be taken for a part of it.
+func forgetCut() error { return setting(cutTimeout, "0") }
 
 func (linuxKernel) repair(rs Ruleset) (bool, error) {
 	routed, dns, err := tablesPresent()
 	if err != nil {
 		return false, err
+	}
+	if !rs.empty() {
+		_ = reflectMarks()
 	}
 	fixed := false
 	if routed != rs.routed() || dns != (rs.DNS != nil) {

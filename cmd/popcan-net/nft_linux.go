@@ -139,6 +139,13 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 		case opSetMarkBit:
 			out = append(out, load(expr.MetaKeyMARK), masked(^uint32(markBit), markBit),
 				&expr.Meta{Key: expr.MetaKeyMARK, Register: 1, SourceRegister: true})
+		case opForeign:
+			out = append(out, &expr.Fib{Register: 1, FlagSADDR: true, ResultADDRTYPE: true}, ne(binaryutil.NativeEndian.PutUint32(unix.RTN_LOCAL)))
+		case opSetEcho:
+			out = append(out, load(expr.MetaKeyMARK), masked(^uint32(echoBit), echoBit),
+				&expr.Meta{Key: expr.MetaKeyMARK, Register: 1, SourceRegister: true})
+		case opEcho:
+			out = append(out, load(expr.MetaKeyMARK), masked(echoBit, 0), eq(binaryutil.NativeEndian.PutUint32(echoBit)))
 		case opReject:
 			out = append(out, &expr.Reject{Type: unix.NFT_REJECT_ICMPX_UNREACH, Code: unix.NFT_REJECT_ICMPX_PORT_UNREACH})
 		case opRejectTCP:

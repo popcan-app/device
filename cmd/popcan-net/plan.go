@@ -11,6 +11,7 @@ const (
 	tableName  = "popcan_route"
 	natTable   = "popcan_nat"
 	markBit    = 0x20000000
+	echoBit    = 0x40000000
 	ctMarkMask = 0x1f000000
 	ctMarkStep = 0x01000000
 	rulePref   = 9600
@@ -20,6 +21,7 @@ const (
 	closedPrio = -90
 	zonePrio   = -210
 	ledPrio    = -95
+	echoPrio   = -150
 	dotPort    = 853
 	closedAll  = "closed"
 	closedMitm = "closed_mitm"
@@ -78,6 +80,9 @@ const (
 	opNotHome
 	opRST
 	opStray
+	opForeign
+	opSetEcho
+	opEcho
 )
 
 const (
@@ -264,12 +269,21 @@ func dnsChains(port int, caps Caps, six bool) []chain {
 		rules := append(answersZone(port, fam), rule{{op: opOifLo}, {op: opAccept}}, lookupZone(match, port))
 		out = append(out, chain{name: "zone", kind: hFlt, hook: "output", priority: zonePrio, rules: rules})
 	}
-	return append(out, chain{name: "closed", kind: hFlt, hook: "output", priority: closedPrio, rules: []rule{
+	return append(out, echoChain(), chain{name: "closed", kind: hFlt, hook: "output", priority: closedPrio, rules: []rule{
 		{{op: opOifLo}, {op: opAccept}},
 		{{op: opLocal}, {op: opAccept}},
+		{{op: opEcho}, {op: opDrop}},
 		{{op: opL4proto, n: tcp}, {op: opDport, n: 53}, match, {op: opRejectTCP}},
 		{{op: opL4proto, n: udp}, {op: opDport, n: 53}, match, {op: opRejectPort, n: fam}},
 	}})
+}
+
+// What a listener sends an app arrives on lo in the name of the far end. When
+// the app's socket is gone the kernel answers it, with a packet no app owns and
+// often no conntrack entry translates. The answer takes over the mark
+// (fwmark_reflect), so it is known where it is about to leave.
+func echoChain() chain {
+	return chain{name: "echo", kind: hFlt, hook: "prerouting", priority: echoPrio, rules: []rule{{{op: opIifLo}, {op: opForeign}, {op: opSetEcho}}}}
 }
 
 // A lookup redirected to a listener is tracked in a conntrack zone numbered as
@@ -406,6 +420,7 @@ func compile(s State, caps Caps) Ruleset {
 		{{op: opOifLo}, {op: opAccept}},
 		{{op: opMarkBit}, {op: opAccept}},
 		{{op: opLocal}, {op: opAccept}},
+		{{op: opEcho}, {op: opDrop}},
 	}}
 	zone := chain{name: "zone_out", kind: hFlt, hook: "output", priority: zonePrio}
 	led := chain{name: "led_out", kind: hFlt, hook: "output", priority: ledPrio, rules: []rule{{{op: opNfproto, n: v4}, {op: opNotHome}, {op: opAccept}}}}
@@ -520,7 +535,7 @@ func compile(s State, caps Caps) Ruleset {
 		closed.rules = append(closed.rules, rule{{op: opIsolated}, {op: opGoto, s: closedAll}}, rule{{op: opSkuid, n: aidMedia}, {op: opGoto, s: closedAll}})
 	}
 	if (routed || def.Reject || def.Mitm) && caps.DNS {
-		others.Rest = def.Reject
+		others.Rest, others.UIDs = def.Reject, held
 		rs.Progs = append(rs.Progs, others)
 		closed.rules = append(closed.rules, rule{{op: opBPF, s: progOthers}, {op: opGoto, s: closedAll}})
 	}
@@ -627,7 +642,7 @@ func compile(s State, caps Caps) Ruleset {
 		rs.Chains = append(rs.Chains, led)
 		routes = append(routes, ledChains(s, caps)...)
 	}
-	rs.Chains = append(rs.Chains, closed)
+	rs.Chains = append(rs.Chains, echoChain(), closed)
 	if rs.Policy {
 		in := chain{name: "in", kind: hFlt, hook: "input", priority: 0, rules: []rule{
 			{{op: opIifLo}, {op: opMarkBit}, {op: opOwned}, {op: opAccept}},
@@ -728,6 +743,12 @@ func (s stmt) String() string {
 		return "fib daddr type local"
 	case opOwned:
 		return "meta skuid >= 0"
+	case opForeign:
+		return "fib saddr type != local"
+	case opSetEcho:
+		return fmt.Sprintf("meta mark set meta mark | 0x%08x", echoBit)
+	case opEcho:
+		return fmt.Sprintf("meta mark & 0x%08x == 0x%08x", echoBit, echoBit)
 	case opGoto:
 		return "goto " + s.s
 	}

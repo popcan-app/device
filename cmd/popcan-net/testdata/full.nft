@@ -53,11 +53,16 @@ table inet popcan_route {
 		oifname "lo" accept
 		meta l4proto udp meta skuid vmap @udp_policy
 	}
+	chain echo {
+		type filter hook prerouting priority -150; policy accept;
+		iifname "lo" fib saddr type != local meta mark set meta mark | 0x40000000
+	}
 	chain closed_out {
 		type filter hook output priority -90; policy accept;
 		oifname "lo" accept
 		meta mark & 0x20000000 == 0x20000000 accept
 		fib daddr type local accept
+		meta mark & 0x40000000 == 0x40000000 drop
 		meta skuid vmap @closed_policy
 		meta skuid 90000-99999 goto closed
 		meta skuid 1013 goto closed
