@@ -139,6 +139,12 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 		case opSetEcho:
 			out = append(out, load(expr.MetaKeyMARK), masked(^uint32(echoBit), echoBit),
 				&expr.Meta{Key: expr.MetaKeyMARK, Register: 1, SourceRegister: true})
+		case opStrayReset:
+			out = append(out, &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: 13, Len: 1},
+				&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 1, Mask: []byte{0x04}, Xor: []byte{0}}, eq([]byte{0x04}),
+				&expr.Ct{Register: 1, Key: expr.CtKeySTATE}, masked(expr.CtStateBitINVALID, 0), ne(binaryutil.NativeEndian.PutUint32(0)))
+		case opAnyApp:
+			out = append(out, uidRange(firstAppUID, ^uint32(0))...)
 		case opEcho:
 			out = append(out, load(expr.MetaKeyMARK), masked(echoBit, 0), eq(binaryutil.NativeEndian.PutUint32(echoBit)))
 		case opReject:

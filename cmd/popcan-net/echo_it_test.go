@@ -508,7 +508,7 @@ func TestKernelAnswersAfterTheRouteEnded(t *testing.T) {
 			apply(sharedUIDs)
 			u := watchUplink(t, first, first+999)
 			var open []int
-			for n := range 200 {
+			for n := range 480 {
 				fam, to := sockAddr([]string{farAddr, farAddr6}[n%2], 7000)
 				fd := socketOf(t, []int{10123, 10124}[n/2%2], fam, unix.SOCK_STREAM, first+n)
 				if err := connect(fd, to); err != nil {

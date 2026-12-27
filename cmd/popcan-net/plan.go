@@ -81,6 +81,8 @@ const (
 	opForeign
 	opSetEcho
 	opEcho
+	opStrayReset
+	opAnyApp
 )
 
 const (
@@ -283,7 +285,9 @@ func dnsChains(port int, caps Caps, six bool) []chain {
 // What a listener sends an app arrives on lo in the name of the far end. When
 // the app's socket is gone the kernel answers it, with a packet no app owns and
 // often no conntrack entry translates. The answer takes over the mark
-// (fwmark_reflect), so it is known where it is about to leave.
+// (fwmark_reflect), so it is known where it is about to leave. A reset an app
+// sends when its connection has no entry any more tells the far end nothing it
+// could use, and may be about a connection of a route.
 func kept(rs Ruleset) []chain {
 	if rs.empty() {
 		return nil
@@ -294,6 +298,7 @@ func kept(rs Ruleset) []chain {
 			{{op: opOifLo}, {op: opAccept}},
 			{{op: opLocal}, {op: opAccept}},
 			{{op: opEcho}, {op: opDrop}},
+			{{op: opL4proto, n: tcp}, {op: opStrayReset}, {op: opAnyApp}, {op: opDrop}},
 		}},
 	}
 	if rs.redirects() {
@@ -758,6 +763,10 @@ func (s stmt) String() string {
 		return "fib saddr type != local"
 	case opSetEcho:
 		return fmt.Sprintf("meta mark set meta mark | 0x%08x", echoBit)
+	case opStrayReset:
+		return "tcp flags & rst == rst ct state invalid"
+	case opAnyApp:
+		return fmt.Sprintf("meta skuid >= %d", firstAppUID)
 	case opEcho:
 		return fmt.Sprintf("meta mark & 0x%08x == 0x%08x", echoBit, echoBit)
 	case opGoto:

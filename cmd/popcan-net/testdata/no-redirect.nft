@@ -8,6 +8,7 @@ table inet popcan_kept {
 		oifname "lo" accept
 		fib daddr type local accept
 		meta mark & 0x40000000 == 0x40000000 drop
+		meta l4proto tcp tcp flags & rst == rst ct state invalid meta skuid >= 10000 drop
 	}
 }
 table inet popcan_route {
