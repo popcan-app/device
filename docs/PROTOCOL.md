@@ -285,7 +285,7 @@ may change.
 | `browser.close` | `{display?=0}` | closes that display's Chromium window, or without one the newest there that [may be closed](#browser-per-display) |
 | `browser.list` | | `{windows:[{display, taskId, routed}]}`: every Chromium window; `routed` for the one Popcan opened for its display |
 | `browser.sessions.list` | | `[{name, bytes, sites:[host], pages:[{id, url, title, display?}]}]`: the browser's sessions, the shared one first with the name `""` ([Browser sessions](#browser-sessions)) |
-| `browser.sessions.clear` | `{name, site?}` | `{cookies}`: signs a session out of a site and its subdomains, or of every site |
+| `browser.sessions.clear` | `{name, site?}` | `{cookies}`: signs a session out of a site and its subdomains, or of every site, and deletes what they stored; `site` is a host name, a port in it is ignored |
 | `browser.sessions.remove` | `{names:[name]}` | `[name]`: closes their pages, deletes them and answers which are gone; never the shared one |
 | `tasks.list` | `{display?}` | `{tasks:[{taskId, display, package?, component?, top?}]}`: running tasks and the display each is on |
 | `display.screenshot` | `{id, format?="png"\|"jpeg", quality?=80, maxSide?}` | `{id, width, height, format, png\|jpeg}`: the screen of display 0 or the last frame of a Popcan display, base64 under the key named by `format`; `quality` (1 to 100) is JPEG's, `maxSide` (or `maxSize`, as in `ui.capture`; at most 4096) scales the longer side down. `unsupported` for Android's other displays. Feature `screenshots` for display 0 and the options |

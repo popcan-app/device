@@ -1504,8 +1504,6 @@ On a phone whose browser always has a window, the sign-ins of a removed session 
 - **Without the mark** everything stays as in 168. `scripts/bump-browser.sh` refuses a release after 1.0 that lacks it.
 - **The default of the browser.** From 1.1 on a window, a Custom Tab or a link that names no profile uses the shared one, which 168 had left open.
 
-**Not verified**: a phone with browser 1.1.
-
 ## 170. The first read waits until the apps have heard of the reader (2026-12-27, amends 131, 165)
 
 `TestOffEndsTheReadsThatRun` sometimes got no match for an element that was on the screen, always right after reading was turned off and on and the app had just started.
@@ -1624,3 +1622,15 @@ The join of 172 and this, also in a guest with Alpine's Linux 7.3.11 and on a ph
 Without the slow chain none of 49 million datagrams passed the old guard in 400 changes, so on a phone it was a matter of a packet held up at the wrong moment. The path of a reset was read from conntrack's events and the kernel's own trace. Connections refused while the rules change are as rare as before.
 
 **Not verified**: IPv6 on a phone, arm64.
+**Verified** (amd64, Alpine guest): the log of a failed read shows the old window without a root, then no window, then the same window under a new number. `TestTheFirstReadAfterOffFindsWhatABusyAppShows` holds the app's main thread while reading goes off and on: the first read missed the element 42 of 100 times with 167 and 168 and 48 of 90 times without them, so they are not the cause, and 0 of 200 times now. `TestTheOwnerReadsBesideAKeptApp` missed one read in one of three whole runs before, on a display whose list was still empty. The first read after connecting takes about 50 ms longer, on the home screen, under the shade, over sheets, dialogs and on other displays alike.
+
+## 176. What the first trial with browser 1.1 changed (2026-12-27, amends 88, 168, 169)
+
+- **A page is navigated in front.** Several sessions can have a window on one display, and a tap goes to the one in front. `web.navigate` therefore first puts the window of its page before the window of another session. An app of another kind in front stays there. `visible` of a page now comes from the browser, so it is true for the window in front only.
+- **The shared window on the phone's own screen is not closed to make room.** On a server with little memory a few separate sessions closed the page a person had left behind them. It counts as one of the windows in use now, also behind another session.
+- **Chromium finds what a session stored.** `browser.sessions.clear` asks `POST /json/popcan/clear` of browser 1.1, which knows every origin, also those with a port. The list of hosts made from cookies and history stays for 1.0. `site` may name a port, which is ignored: cookies do not know ports.
+- **A hidden window whose browser ended is opened once more.** Before, the call waited its whole time for a page of a process that was gone.
+- **`web.pages` reads no screen when the browser told the display of each page.** It looked at the address bar of every display of the same size, 0.8 s each. A tab that does not answer in 0.5 s is listed without its display.
+- **`KILL_BACKGROUND_PROCESSES`** is in the manifest: ending a Chromium without windows (168) failed without it, and so did the removal that asked for it. If it fails again, the files wait for the next start and the removal still answers.
+
+**Verified** (amd64, Alpine guest, browser 1.1): the four new tests in `it/sessions_test.go` pass and fail on the image before; six windows are listed in 0.01 s instead of 4 s; removing the session of the last window takes 0.2 s and leaves no folder.

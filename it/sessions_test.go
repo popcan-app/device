@@ -15,6 +15,32 @@ import (
 )
 
 // serveCookies titles every page with the cookie it was asked with and sets one below /set/.
+var storagePages = map[string]string{
+	"/store":      `<!doctype html><title>wait</title><script>localStorage.k="v";const q=indexedDB.open("kept",1);q.onupgradeneeded=()=>q.result.createObjectStore("s");q.onsuccess=()=>{q.result.close();document.title="stored"}</script>`,
+	"/stored":     `<!doctype html><title>wait</title><script>indexedDB.databases().then(d=>{document.title=localStorage.k||d.length?"kept "+localStorage.k+" "+d.length:"empty"})</script>`,
+	"/transition": `<!doctype html><title>old</title><p>old</p><script>setTimeout(()=>document.startViewTransition(()=>{document.title="new"}),6000)</script>`,
+}
+
+func waitTitle(t *testing.T, page, want string, limit time.Duration) {
+	t.Helper()
+	title := ""
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		p, err := dev.WebPages(ctxFor(t, 20*time.Second), proto.WebPagesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pg := range p.Pages {
+			if pg.Page == page {
+				title = pg.Title
+			}
+		}
+		if title == want {
+			return
+		}
+	}
+	t.Fatalf("the title is %q, want %q", title, want)
+}
+
 func serveCookies(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:"+webPort)
@@ -30,6 +56,10 @@ func serveCookies(t *testing.T) string {
 			who = c.Value
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if page := storagePages[r.URL.Path]; page != "" {
+			fmt.Fprint(w, page)
+			return
+		}
 		fmt.Fprintf(w, `<!doctype html><title>who=%s</title><p>%s</p>`, who, r.URL.Path)
 	})}
 	go func() { _ = srv.Serve(l) }()
@@ -166,6 +196,131 @@ func TestBrowserSessions(t *testing.T) {
 	if r, err := dev.WebCookies(owner, proto.WebCookiesRequest{WebSite: proto.WebSite{Site: web}}); !proto.IsCode(err, proto.CodeNotFound) {
 		t.Errorf("cookies of a site with only another session open: %+v %v", r, err)
 	}
+}
+
+func TestStorageOfASessionIsCleared(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 4*time.Minute)
+	if !dev.Hello().Has(proto.FeatureWebFetch) {
+		t.Skip("this browser finds no storage by itself")
+	}
+	web := serveCookies(t)
+	open := func(path, want string) {
+		t.Helper()
+		if _, err := dev.BrowserOpen(ctx, proto.BrowserOpen{URL: web + path, Session: "it-store"}); err != nil {
+			t.Fatal(err)
+		}
+		waitTitle(t, waitPage(t, 0, path).Page, want, 20*time.Second)
+	}
+	for _, site := range []string{"", "127.0.0.1"} {
+		open("/store", "stored")
+		if _, err := dev.BrowserSessionsClear(ctx, proto.BrowserSessionClear{Name: "it-store", Site: site}); err != nil {
+			t.Fatalf("clearing %q: %v", site, err)
+		}
+		open("/stored", "empty")
+	}
+	if _, err := dev.AppsStop(ctx, proto.PackageRef{Package: chromiumPkg}); err != nil {
+		t.Fatal(err)
+	}
+	open("/store", "stored")
+	if gone, err := dev.BrowserSessionsRemove(ctx, proto.BrowserSessionsRemove{Names: []string{"it-store"}}); err != nil || !slices.Equal(gone, []string{"it-store"}) {
+		t.Fatalf("removing the session of the last window: %v %v", gone, err)
+	}
+	open("/stored", "empty")
+	if _, err := dev.BrowserSessionsRemove(ctx, proto.BrowserSessionsRemove{Names: []string{"it-store"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheWindowOfTheSessionAskedForIsInFront(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 4*time.Minute)
+	web := serveCookies(t)
+	d, err := dev.DisplayCreate(ctx, proto.DisplayCreate{Width: 720, Height: 1280, DPI: 320})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = dev.BrowserSessionsRemove(ctxFor(t, time.Minute), proto.BrowserSessionsRemove{Names: []string{"it-front"}})
+		_ = dev.DisplayRemove(ctxFor(t, 30*time.Second), proto.DisplayRef{ID: d.ID})
+	})
+	pages := map[string]string{}
+	for _, session := range []string{"", "it-front"} {
+		if _, err := dev.BrowserOpen(ctx, proto.BrowserOpen{Display: d.ID, URL: web + "/of" + session, Session: session}); err != nil {
+			t.Fatal(err)
+		}
+		pages[session] = waitPage(t, d.ID, "/of"+session).Page
+	}
+	for i := range 3 {
+		for _, session := range []string{"", "it-front"} {
+			path := fmt.Sprintf("/turn%d%s", i, session)
+			if _, err := dev.WebNavigate(ctx, proto.WebNavigate{Page: pages[session], URL: web + path}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := dev.UiWait(proto.AsAgent(ctx), proto.UIWait{Selector: proto.Selector{Display: &d.ID, Text: path}, TimeoutMs: 10000}); err != nil {
+				t.Fatalf("%s is not on the screen: %v", path, err)
+			}
+			if !dev.Hello().Has(proto.FeatureWebFetch) {
+				continue
+			}
+			p, err := dev.WebPages(ctx, proto.WebPagesRequest{Display: &d.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, pg := range p.Pages {
+				if pg.Visible == nil || *pg.Visible != (pg.Page == pages[session]) {
+					t.Fatalf("after %s: %+v", path, p.Pages)
+				}
+			}
+		}
+	}
+}
+
+func TestPagesOfManyDisplaysAreListedAtOnce(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 4*time.Minute)
+	web := serveCookies(t)
+	for i := range 4 {
+		d, err := dev.DisplayCreate(ctx, proto.DisplayCreate{Width: 720, Height: 1280, DPI: 320})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = dev.DisplayRemove(ctxFor(t, 30*time.Second), proto.DisplayRef{ID: d.ID}) })
+		path := fmt.Sprintf("/many%d", i)
+		if _, err := dev.BrowserOpen(ctx, proto.BrowserOpen{Display: d.ID, URL: web + path}); err != nil {
+			t.Fatal(err)
+		}
+		waitPage(t, d.ID, path)
+	}
+	took := time.Hour
+	for range 3 {
+		began := time.Now()
+		if _, err := dev.WebPages(ctx, proto.WebPagesRequest{}); err != nil {
+			t.Fatal(err)
+		}
+		took = min(took, time.Since(began))
+	}
+	if took > time.Second {
+		t.Fatalf("listing the pages took %s", took)
+	}
+}
+
+func TestAViewTransitionEndsOnADisplayNobodyWatches(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 2*time.Minute)
+	if !dev.Hello().Has(proto.FeatureWebFetch) {
+		t.Skip("this browser waits for a drawn frame")
+	}
+	web := serveCookies(t)
+	d, err := dev.DisplayCreate(ctx, proto.DisplayCreate{Width: 720, Height: 1280, DPI: 320})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dev.DisplayRemove(ctxFor(t, 30*time.Second), proto.DisplayRef{ID: d.ID}) })
+	if _, err := dev.BrowserOpen(ctx, proto.BrowserOpen{Display: d.ID, URL: web + "/transition"}); err != nil {
+		t.Fatal(err)
+	}
+	waitTitle(t, waitPage(t, d.ID, "/transition").Page, "new", 12*time.Second)
 }
 
 func TestWebFetch(t *testing.T) {
