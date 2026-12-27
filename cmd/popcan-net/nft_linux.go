@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/netip"
 	"os"
@@ -314,34 +315,107 @@ func loadProgs(ps []Prog) (map[string]int, func(), error) {
 }
 
 func applyTable(rs Ruleset) error {
-	c, err := netfilter()
-	if err != nil {
-		return err
-	}
-	t := table()
-	c.AddTable(t)
-	c.DelTable(t)
-	for _, dt := range dnsTables() {
-		c.AddTable(dt)
-		c.DelTable(dt)
-	}
 	progs, closeProgs, err := loadProgs(rs.Progs)
 	if err != nil {
 		return err
 	}
 	defer closeProgs()
+	refusal := changeInPlace(rs, progs)
+	if refusal == nil {
+		return nil
+	}
+	c, err := netfilter()
+	if err != nil {
+		return err
+	}
+	for _, t := range ourTables() {
+		c.AddTable(t)
+		c.DelTable(t)
+	}
+	if err := addAll(c, rs, progs); err != nil {
+		return err
+	}
+	if err := c.Flush(); err != nil {
+		return err
+	}
+	log.Printf("rules replaced as a whole, a change in place failed: %v", refusal)
+	return nil
+}
+
+func ourTables() []*nftables.Table { return append(dnsTables(), table()) }
+
+func addAll(c *nftables.Conn, rs Ruleset, progs map[string]int) error {
 	if rs.routed() {
+		t := table()
 		c.AddTable(t)
 		if err := batch(c, t, rs, progs); err != nil {
 			return err
 		}
 	}
 	if rs.DNS != nil {
-		if err := dnsBatch(c, rs.DNS, progs); err != nil {
+		return dnsBatch(c, rs.DNS, progs)
+	}
+	return nil
+}
+
+// The chains of a deleted table keep their rules, but not the elements of their
+// maps, until the kernel has unhooked them one by one, and refuse connections
+// the new rules let through. So the chains with a hook stay, emptied and filled
+// in one step, and a table goes only once it holds no rules.
+func changeInPlace(rs Ruleset, progs map[string]int) error {
+	c, err := netfilter()
+	if err != nil {
+		return err
+	}
+	var gone []*nftables.Table
+	for _, t := range ourTables() {
+		there, err := empty(c, t)
+		if err != nil {
 			return err
 		}
+		wanted := rs.DNS != nil
+		if t.Name == tableName {
+			wanted = rs.routed()
+		}
+		if there && !wanted {
+			gone = append(gone, t)
+		}
+	}
+	if err := addAll(c, rs, progs); err != nil {
+		return err
+	}
+	if err := c.Flush(); err != nil {
+		return err
+	}
+	for _, t := range gone {
+		c.DelTable(t)
 	}
 	return c.Flush()
+}
+
+func empty(c *nftables.Conn, t *nftables.Table) (there bool, err error) {
+	tables, err := c.ListTablesOfFamily(t.Family)
+	if err != nil || !slices.ContainsFunc(tables, func(o *nftables.Table) bool { return o.Name == t.Name }) {
+		return false, err
+	}
+	sets, err := c.GetSets(t)
+	if err != nil {
+		return false, err
+	}
+	chains, err := c.ListChainsOfTableFamily(t.Family)
+	if err != nil {
+		return false, err
+	}
+	c.FlushTable(t)
+	for _, s := range sets {
+		c.DelSet(s)
+	}
+	for _, ch := range chains {
+		if ch.Table.Name == t.Name && ch.Hooknum == nil {
+			c.DelChain(ch)
+		}
+	}
+	return true, nil
 }
 
 func tablesPresent() (routed, dns bool, err error) {
@@ -372,6 +446,11 @@ func tablePresent() (bool, error) {
 	return routed, err
 }
 
+// The kernel checks the rules behind this one, but no packet of an app meets them.
+func passAll(c *nftables.Conn, ch *nftables.Chain) {
+	c.AddRule(&nftables.Rule{Table: ch.Table, Chain: ch, Exprs: []expr.Any{&expr.Verdict{Kind: expr.VerdictAccept}}})
+}
+
 func probeRule(rs ...rule) bool {
 	c, err := netfilter()
 	if err != nil {
@@ -385,6 +464,9 @@ func probeRule(rs ...rule) bool {
 	nat := c.AddChain(&nftables.Chain{Name: "nat", Table: t, Type: nftables.ChainTypeNAT, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityNATDest, Policy: &accept})
 	pre := c.AddChain(&nftables.Chain{Name: "pre", Table: t, Type: nftables.ChainTypeFilter, Hooknum: nftables.ChainHookPrerouting, Priority: nftables.ChainPriorityMangle, Policy: &accept})
 	raw := c.AddChain(&nftables.Chain{Name: "raw", Table: t, Type: nftables.ChainTypeFilter, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityRef(zonePrio), Policy: &accept})
+	for _, ch := range []*nftables.Chain{nat, pre, raw} {
+		passAll(c, ch)
+	}
 	for _, r := range rs {
 		ch := nat
 		for _, s := range r {
@@ -450,6 +532,7 @@ func probeDNS() error {
 	c.AddTable(t)
 	accept := nftables.ChainPolicyAccept
 	ch := c.AddChain(&nftables.Chain{Name: "nat", Table: t, Type: nftables.ChainTypeNAT, Hooknum: nftables.ChainHookOutput, Priority: nftables.ChainPriorityNATDest, Policy: &accept})
+	passAll(c, ch)
 	ex, err := exprs(rules[len(rules)-1], env{progs: map[string]int{progDNS: prog}})
 	if err != nil {
 		return err

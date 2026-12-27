@@ -967,6 +967,74 @@ func TestKernelSharedPortWhileRulesChange(t *testing.T) {
 	}
 }
 
+func TestKernelConnectsWhileRulesChange(t *testing.T) {
+	_, apply := sharedPorts(t)
+	answering(t, "de", 7103)
+	answering(t, "fr", 7105)
+	apply(sharedUIDs)
+	const changes = 150
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		caps := probe()
+		for n := range changes {
+			s, err := decodeState([]byte(`{"routes":[{"id":"pl","tcp":7102,"udp":7222},{"id":"de","tcp":7103,"dns":7303},{"id":"fr","tcp":7105,"dns":7305}],"dns":{"port":7053},"uids":{"` + strconv.Itoa(10140+n%2) + `":{"route":"de"},` + sharedUIDs + `}}`))
+			if err == nil {
+				err = linuxKernel{}.apply(compile(s, caps))
+			}
+			if err != nil {
+				t.Errorf("change %d: %v", n, err)
+				return
+			}
+		}
+	}()
+	turned := 0
+	for i := 0; ; i++ {
+		select {
+		case <-done:
+			t.Logf("%d of %d connections refused during %d changes", turned, i, changes)
+			if turned > changes/20 {
+				t.Errorf("a change of the rules refuses apps whose route stays")
+			}
+			return
+		default:
+		}
+		uid, ip := 10124+i%2, []string{farAddr, farAddr6}[i/2%2]
+		if err := connectAs(t, uid, 38000+i%20000, ip, unix.Timeval{Sec: synRepeated}); err != nil {
+			turned++
+			if !refused(err.Error()) {
+				t.Errorf("connection %d of uid %d to %s: %v", i, uid, ip, err)
+			}
+		}
+	}
+}
+
+func TestKernelProbeMeetsNobody(t *testing.T) {
+	_, apply := sharedPorts(t)
+	apply(sharedUIDs)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 10 {
+			probe()
+		}
+	}()
+	for i := 0; ; i++ {
+		select {
+		case <-done:
+			t.Logf("%d lookups", i)
+			return
+		default:
+		}
+		o := sharedOwners[i%len(sharedOwners)]
+		kind := i / len(sharedOwners) % 4
+		typ, ip := []int{unix.SOCK_DGRAM, unix.SOCK_STREAM}[kind/2], []string{farAddr, farAddr6}[kind%2]
+		if got := askFrom(t, o.uid, 38000+i%20000, typ, ip); got != o.want {
+			t.Errorf("lookup %d of uid %d, type %d, to %s: %q, want %q", i, o.uid, typ, ip, got, o.want)
+		}
+	}
+}
+
 func TestKernelMostRoutes(t *testing.T) {
 	sharedPorts(t)
 	s := State{DNS: &DNS{Port: 7053, Resolver: true}, Mitm: &Mitm{TCP: 8181, Ports: []int{80, 443}}, UIDs: map[uint32]Choice{10130: {Route: direct, DNS: true}}}
@@ -978,8 +1046,17 @@ func TestKernelMostRoutes(t *testing.T) {
 		}
 	}
 	answering(t, "last", 7430+maxRoutes-1)
-	if err := (linuxKernel{}).apply(compile(s, probe())); err != nil {
+	rs := compile(s, probe())
+	if err := (linuxKernel{}).apply(rs); err != nil {
 		t.Fatal(err)
+	}
+	progs, closeProgs, err := loadProgs(rs.Progs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeProgs()
+	if err := changeInPlace(rs, progs); err != nil {
+		t.Fatalf("the same rules once more, in place: %v", err)
 	}
 	for _, typ := range []int{unix.SOCK_DGRAM, unix.SOCK_STREAM} {
 		if got := askFrom(t, 11000+200*maxRoutes-1, 37000, typ, farAddr); got != "last" {

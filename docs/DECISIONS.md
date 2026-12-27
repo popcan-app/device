@@ -1508,3 +1508,30 @@ The first read of a display with a new reader now looks until it saw the same wi
 Which of the three was the one failure in 166 is not known, its log is gone.
 
 **Verified** (amd64, two to three phones side by side in a guest with 6 processors): the test 30 times before, 6 failed: each of the 6 taps on the first field, none of the 5 on the second, none of the 79 clicks. 60 times after, none failed, with 93 taps. 40 taps in Chromium and 12 on a page that focuses its field itself: a request each time. A tag shown up to 100 ms after the start of the probe was missed 5 of 5 times. `TestNFC` with all of this: 39 of 40, the one failure the write above. **Not verified**: arm64.
+
+## 172. A change of the rules and the probe at start leave other traffic alone (2026-12-27, amends 28, 126, 155)
+
+`TestKernelSharedPortWhileRulesChange` failed once in CI: a lookup of the system was refused, and one of an app on route `fr` came to the listener of route `pl`. Both were real, not faults of the test.
+
+- **The probe at start was live.** popcan-net asks what the kernel can do by adding real rules in chains with a hook. For as long as they stood they applied to everybody: each new connection got the mark of the first route, TCP over IPv6 and the lookups of apps were sent to port 9. On a phone with rules this happens when popcan-net is started again after a crash: direct apps and the system are refused, and a lookup meant for one route can reach the listener of the first one. Nothing left the device directly. The chains now begin with a rule that lets everything pass. The kernel checks the rules behind it all the same.
+- **A deleted table goes on refusing.** The table was deleted and built again in one transaction. The kernel keeps the rules of deleted chains until it has unhooked them one by one, about 0.2 ms, but the elements of their maps are gone at once. The old `led_out` found no owner for a connection the new rules had just redirected, and reset it. An app on a route with a `dns` port, or behind the MITM, then got "connection refused" for a connection it began in that moment, at every change of anybody's rules. The chains with a hook now stay, and their rules, maps and other chains are exchanged in one step.
+- **What stays.** A packet that is between two chains, or between a chain and its map, at the very moment of the exchange may still be refused. It is never sent on: `closed_out` is asked last. Keeping the elements that do not change would narrow this further and needs a comparison with what the kernel holds; not worth it for this rate.
+
+| Option | Why not |
+|---|---|
+| Let `led_out` pass a connection whose owner it does not find | a connection could end at the listener of another route |
+| Probe in chains without a hook | the kernel does not check there whether a rule may stand on its hook |
+| Probe in a network namespace of its own | needs `CAP_SYS_ADMIN`, which popcan-net does not have |
+
+**Verified** (Debian 13, Linux 6.12.95, amd64, every run in a container of its own):
+
+| | Before | After |
+|---|---|---|
+| The test that failed in CI | 1 of 200 runs, a lookup of route `de` lost to the listener of `pl` with "address already in use" as in CI | 1 of 400 runs, for another reason, see below |
+| Exchanges not as they should be while the probe runs again and again | refusals in all 10 runs, also 26 lookups at the wrong listener in 67 probes | none in 620,000 |
+| A routed app that connects without a pause, refused | 456 times in 600 changes | 26 times in 6000 changes |
+| Packets of routed apps past their route (sniffed on the uplink, resets not counted) | none | none, also while routes come and go |
+
+The path of a refused connection was read from the kernel's own trace: accepted by the new `led_out`, reset by the old one. The other failure is the kernel's: a UDP packet that reaches a socket which listens is answered with "port unreachable", once in 21 million exchanges on a loopback without a single rule. The test does not make up for it.
+
+**Not verified**: a phone with these rules, a restart of popcan-net on one, an Alpine kernel, arm64, and the MITM's part, which follows from the rules and was not measured. That the last 26 refusals are packets caught in the exchange is concluded, not traced.
