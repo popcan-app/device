@@ -1533,9 +1533,11 @@ Which of the three was the one failure in 166 is not known, its log is gone.
 |---|---|---|
 | The test that failed in CI | 1 of 200 runs, a lookup of route `de` lost to the listener of `pl` with "address already in use" as in CI | 1 of 400 runs, for another reason, see below |
 | Exchanges not as they should be while the probe runs again and again | refusals in all 10 runs, also 26 lookups at the wrong listener in 67 probes | none in 620,000 |
-| A routed app that connects without a pause, refused | 456 times in 600 changes | 26 times in 6000 changes |
-| Packets of routed apps past their route (sniffed on the uplink, resets not counted) | none | none, also while routes come and go |
+| A routed app that connects without a pause, refused | 456 times in 600 changes | never in 6000 changes, 779,000 connections |
+| Datagrams of one route at the listener of another while the order of routes changes (Linux 6.18) | 263 in 300 changes | none |
+
+`change_it_test.go` sniffs the uplink: nothing of a routed app left it while the rules changed, after its route ended, or from connections reset by either side. All kernel tests also passed in a guest with Alpine's Linux 6.18.71 (amd64), and there the probe answers as before with each of eight kernel modules missing.
 
 The path of a refused connection was read from the kernel's own trace: accepted by the new `led_out`, reset by the old one. The other failure is the kernel's: a UDP packet that reaches a socket which listens is answered with "port unreachable", once in 21 million exchanges on a loopback without a single rule. The test does not make up for it.
 
-**Not verified**: a phone with these rules, a restart of popcan-net on one, an Alpine kernel, arm64, and the MITM's part, which follows from the rules and was not measured. That the last 26 refusals are packets caught in the exchange is concluded, not traced.
+**Not verified**: a phone with these rules, a restart of popcan-net on one, arm64, and the MITM's part of the refusals, which follows from the rules and was not measured.
