@@ -248,4 +248,7 @@ class Bridge {
     int client_ = -1;
 };
 
+bool registerFingerprint();
+bool registerFace();
+
 }  // namespace popcan

@@ -206,17 +206,18 @@ class Face : public BnFace {
 
 }  // namespace
 
-int main() {
-    ABinderProcess_setThreadPoolMaxThreadCount(2);
-    ABinderProcess_startThreadPool();
+namespace popcan {
+
+bool registerFace() {
     gBridge.start();
-    auto f = ndk::SharedRefBase::make<Face>();
+    static auto f = ndk::SharedRefBase::make<Face>();
     binder_status_t s = AServiceManager_addService(f->asBinder().get(), kInstance);
     if (s != STATUS_OK) {
         ERR("register %s: %d", kInstance, s);
-        return 1;
+        return false;
     }
     LOG("registered %s", kInstance);
-    ABinderProcess_joinThreadPool();
-    return 0;
+    return true;
 }
+
+}  // namespace popcan

@@ -210,17 +210,26 @@ class Fingerprint : public BnFingerprint {
 
 }  // namespace
 
-int main() {
-    ABinderProcess_setThreadPoolMaxThreadCount(2);
-    ABinderProcess_startThreadPool();
+namespace popcan {
+
+bool registerFingerprint() {
     gBridge.start();
-    auto f = ndk::SharedRefBase::make<Fingerprint>();
+    static auto f = ndk::SharedRefBase::make<Fingerprint>();
     binder_status_t s = AServiceManager_addService(f->asBinder().get(), kInstance);
     if (s != STATUS_OK) {
         ERR("register %s: %d", kInstance, s);
-        return 1;
+        return false;
     }
     LOG("registered %s", kInstance);
+    return true;
+}
+
+}  // namespace popcan
+
+int main() {
+    ABinderProcess_setThreadPoolMaxThreadCount(4);
+    ABinderProcess_startThreadPool();
+    if (!popcan::registerFingerprint() || !popcan::registerFace()) return 1;
     ABinderProcess_joinThreadPool();
     return 0;
 }
