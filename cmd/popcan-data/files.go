@@ -254,6 +254,61 @@ func listAppFiles(l layout, pkg, part, rawPath string, offset, limit int) (listF
 	return listFilesResult{Part: part, Path: rel, Entries: entries, Total: len(names)}, nil
 }
 
+// appUsage says how much disk each folder directly in a folder takes, without crossing links.
+func appUsage(l layout, pkg, part, rawPath string) (listFilesResult, *failure) {
+	segs, rel, err := normAppPath(rawPath)
+	if err != nil {
+		return listFilesResult{}, fail("bad_params", "%v", err)
+	}
+	rootFD, f := openPartRoot(l, pkg, part)
+	if f != nil {
+		return listFilesResult{}, f
+	}
+	defer unix.Close(rootFD)
+	dfd, f := openRelDir(rootFD, segs, rel)
+	if f != nil {
+		return listFilesResult{}, f
+	}
+	defer unix.Close(dfd)
+	names, err := readNames(dfd)
+	if err != nil {
+		return listFilesResult{}, mapFSFailure(err, rel)
+	}
+	entries := []fileEntry{}
+	for _, name := range names {
+		var s unix.Stat_t
+		if unix.Fstatat(dfd, name, &s, unix.AT_SYMLINK_NOFOLLOW) != nil || uint32(s.Mode)&unix.S_IFMT != unix.S_IFDIR || len(entries) == maxAppList {
+			continue
+		}
+		entries = append(entries, fileEntry{Name: name, Type: "dir", Size: diskUse(dfd, name, 0), Mtime: mtime(&s).UnixMilli()})
+	}
+	return listFilesResult{Part: part, Path: rel, Entries: entries, Total: len(entries)}, nil
+}
+
+func diskUse(dirfd int, name string, depth int) int64 {
+	var s unix.Stat_t
+	if depth >= maxDepth || unix.Fstatat(dirfd, name, &s, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		return 0
+	}
+	n := s.Blocks * 512
+	if uint32(s.Mode)&unix.S_IFMT != unix.S_IFDIR {
+		return n
+	}
+	fd, err := openDir(dirfd, name)
+	if err != nil {
+		return n
+	}
+	defer unix.Close(fd)
+	names, err := readNames(fd)
+	if err != nil {
+		return n
+	}
+	for _, child := range names {
+		n += diskUse(fd, child, depth+1)
+	}
+	return n
+}
+
 func statAppFile(l layout, pkg, part, rawPath string) (statFileResult, *failure) {
 	segs, rel, err := normAppPath(rawPath)
 	if err != nil {

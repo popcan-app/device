@@ -45,6 +45,14 @@ func TestAppFilesLifecycle(t *testing.T) {
 		t.Fatalf("list: %+v %v", ls, f)
 	}
 
+	us, f := appUsage(l, pkg, "data", "/")
+	if f != nil || len(us.Entries) != 1 || us.Entries[0].Name != "prefs" || us.Entries[0].Size < 11 {
+		t.Fatalf("usage: %+v %v", us, f)
+	}
+	if _, f := appUsage(l, pkg, "data", "/nothing"); f == nil || f.Code != "not_found" {
+		t.Fatalf("usage of a missing folder: %v", f)
+	}
+
 	var buf bytes.Buffer
 	sz := int64(5)
 	if f := readAppFile(&buf, l, pkg, "data", "/prefs/sub/token.txt", 6, &sz); f != nil {

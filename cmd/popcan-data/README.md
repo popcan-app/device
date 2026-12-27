@@ -15,6 +15,7 @@ Abstract `@popcan.data`. A connection is accepted only from uid 0 or the uid `/d
 | `import` | `{package, user?=0, parts?, size}` | `{ok}`; then it reads exactly `size` bytes of tar and replies `{ok, entries, bytes, skipped}` |
 | `clone` | `{package, user?=0, toUser, parts?=["data","user_de","keystore"], cache?=false}` | `{ok, entries, bytes, skipped}` |
 | `list` | `{package, user?=0, part?="data", path?="/", offset?=0, limit?=500}` | `{ok, part, path, entries, total}` |
+| `usage` | `{package, user?=0, part?="data", path?="/"}` | `{ok, part, path, entries, total}`: the folders directly in it, `size` is the disk each one takes |
 | `stat` | `{package, user?=0, part?="data", path}` | `{ok, part, path, type, size, mtime}` |
 | `mkdir` | `{package, user?=0, part?="data", path}` | `{ok, part, path, created}` |
 | `move` | `{package, user?=0, part?="data", from, to, overwrite?=false}` | `{ok, part, from, to}` |

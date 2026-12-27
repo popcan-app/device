@@ -91,13 +91,13 @@ func decodeRequest(line []byte) (request, *failure) {
 		return r, nil
 	case "mcs_events":
 		return r, nil
-	case "list", "stat", "mkdir", "delete", "read", "write":
+	case "list", "usage", "stat", "mkdir", "delete", "read", "write":
 		part, err := normAppPart(r.Part)
 		if err != nil {
 			return r, fail("bad_params", "%v", err)
 		}
 		r.Part = part
-		if r.Op != "list" && raw.Path == nil {
+		if r.Op != "list" && r.Op != "usage" && raw.Path == nil {
 			return r, fail("bad_params", "path must be a string")
 		}
 		if _, _, err := normAppPath(r.Path); err != nil {
@@ -188,6 +188,12 @@ func runJob(ctx context.Context, j job, l layout, in io.Reader, out io.Writer) (
 		return res, nil, f
 	case "list":
 		res, f := listAppFiles(l, a.Package, j.Req.Part, j.Req.Path, int(j.Req.Offset), j.Req.Limit)
+		if f != nil {
+			return nil, nil, f
+		}
+		return res, nil, nil
+	case "usage":
+		res, f := appUsage(l, a.Package, j.Req.Part, j.Req.Path)
 		if f != nil {
 			return nil, nil, f
 		}
