@@ -25,6 +25,8 @@ type uplink struct {
 	mu   sync.Mutex
 	seen map[string]int
 	raw  map[string]string
+
+	packets [][]byte
 }
 
 func describe(p []byte) (kind string, port int) {
@@ -103,6 +105,9 @@ func watchUplink(t *testing.T, first, last int) *uplink {
 				u.mu.Lock()
 				u.seen[kind]++
 				u.raw[kind] = fmt.Sprintf("port %d: %x", port, b[:min(n, 80)])
+				if port == 0 {
+					u.packets = append(u.packets, slices.Clone(b[:n]))
+				}
 				u.mu.Unlock()
 			}
 		}
@@ -519,10 +524,9 @@ func TestKernelAnswersAfterTheRouteEnded(t *testing.T) {
 			apply(then)
 			for n, fd := range open {
 				_, _ = unix.Write(fd, []byte("network"))
-				b := make([]byte, 16)
 				if n%3 > 0 {
-					if got, err := read(fd, b); err != nil || got == 0 {
-						t.Errorf("connection %d got no answer after its route ended: %d %v", n, got, err)
+					if got, err := read(fd, make([]byte, 16)); err == nil && got > 0 {
+						t.Errorf("connection %d is open after its route ended: %d bytes", n, got)
 					}
 				}
 				if n%3 > 1 {

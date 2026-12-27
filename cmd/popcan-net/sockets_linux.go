@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 
 	"github.com/vishvananda/netlink"
@@ -56,6 +57,16 @@ func destroySocket(s *netlink.Socket, proto byte) error {
 func (linuxKernel) destroy(match func(sock) bool) (int, error) {
 	n := 0
 	var errs []error
+	own, err := net.InterfaceAddrs()
+	if err != nil {
+		errs = append(errs, err)
+	}
+	home := map[netip.Addr]bool{}
+	for _, a := range own {
+		if p, err := netip.ParsePrefix(a.String()); err == nil {
+			home[p.Addr().Unmap()] = true
+		}
+	}
 	for _, fam := range []uint8{unix.AF_INET, unix.AF_INET6} {
 		for _, d := range []struct {
 			proto byte
@@ -66,8 +77,9 @@ func (linuxKernel) destroy(match func(sock) bool) (int, error) {
 				errs = append(errs, fmt.Errorf("list sockets: family %d, protocol %d: %w", fam, d.proto, err))
 			}
 			for _, s := range socks {
+				remote := addrPort(s.ID.Destination, s.ID.DestinationPort)
 				if s.State == tcpTimeWait || !match(sock{uid: s.UID, proto: d.proto, listen: d.proto == tcp && s.State == tcpListen,
-					local: addrPort(s.ID.Source, s.ID.SourcePort), remote: addrPort(s.ID.Destination, s.ID.DestinationPort)}) {
+					local: addrPort(s.ID.Source, s.ID.SourcePort), remote: remote, home: home[remote.Addr()]}) {
 					continue
 				}
 				if err := destroySocket(s, d.proto); err != nil {

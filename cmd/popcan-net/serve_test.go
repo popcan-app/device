@@ -24,10 +24,14 @@ type fakeKernel struct {
 	socks    []sock
 	killed   []sock
 	destroys int
+	closing  func()
 }
 
 func (k *fakeKernel) destroy(match func(sock) bool) (int, error) {
 	k.destroys++
+	if k.closing != nil {
+		k.closing()
+	}
 	before := len(k.killed)
 	for _, s := range k.socks {
 		if match(s) {
@@ -365,6 +369,9 @@ func TestEveryPartOfTheStateClosesMovedConnections(t *testing.T) {
 		"Senders": {Senders: []uint32{10123}},
 	}
 	for i := range reflect.TypeFor[State]().NumField() {
+		if !reflect.TypeFor[State]().Field(i).IsExported() {
+			continue
+		}
 		name := reflect.TypeFor[State]().Field(i).Name
 		next, ok := changed[name]
 		if !ok {

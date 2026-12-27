@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -108,6 +109,8 @@ type State struct {
 	Default *Default          `json:"default,omitempty"`
 	UIDs    map[uint32]Choice `json:"uids"`
 	Senders []uint32          `json:"senders,omitempty"`
+
+	ending []uint32
 }
 
 func (s State) steers(uid uint32) bool {
@@ -279,6 +282,9 @@ func (s *State) normalize() error {
 }
 
 func (s State) routed() bool {
+	if len(s.ending) > 0 {
+		return true
+	}
 	if s.Default != nil && s.Default.Route != direct {
 		return true
 	}
@@ -296,7 +302,37 @@ func (s State) held() []uint32 {
 	if !s.routed() && (s.Default == nil || !s.Default.Reject) {
 		return nil
 	}
-	return slices.Clone(s.Senders)
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(s.Senders, s.ending))))
+}
+
+// leaving is now with every app whose route has ended since old refused
+// everything, for as long as it takes to close what is open on that route.
+func leaving(old, now State) (State, bool) {
+	uids := maps.Clone(now.UIDs)
+	if uids == nil {
+		uids = map[uint32]Choice{}
+	}
+	steps := now
+	for uid := range old.UIDs {
+		if _, ok := uids[uid]; !ok {
+			uids[uid], _ = now.choice(uid)
+		}
+	}
+	for uid := range uids {
+		was, _ := old.choice(uid)
+		if is, _ := now.choice(uid); was.Route != direct && is.Route == direct {
+			steps.ending = append(steps.ending, uid)
+		}
+	}
+	unlisted := old.Default != nil && old.Default.Route != direct && (now.Default == nil || now.Default.Route == direct)
+	if !unlisted && len(steps.ending) == 0 {
+		return now, false
+	}
+	slices.Sort(steps.ending)
+	if unlisted && (now.Default == nil || !now.Default.Reject) {
+		steps.UIDs, steps.Default = uids, &Default{Choice: Choice{Route: direct}, Reject: true}
+	}
+	return steps, true
 }
 
 func (s State) choice(uid uint32) (c Choice, rejected bool) {

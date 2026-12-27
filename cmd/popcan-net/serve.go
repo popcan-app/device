@@ -177,12 +177,11 @@ func (d *daemon) reconcile() {
 		d.caps.DNS, retry = true, true
 		d.logf("available: dns=true")
 	}
-	rs := compile(d.state, d.caps)
 	fixed, err := retry, error(nil)
 	if retry {
-		err = d.k.apply(rs)
+		err = d.change()
 	} else {
-		fixed, err = d.k.repair(rs)
+		fixed, err = d.k.repair(compile(d.state, d.caps))
 	}
 	switch {
 	case err == nil && fixed:
@@ -191,9 +190,6 @@ func (d *daemon) reconcile() {
 		d.logf("reconcile: %v", err)
 	}
 	d.err = err
-	if err == nil {
-		d.closeMoved()
-	}
 	d.syncGuard()
 }
 
@@ -223,6 +219,20 @@ func (d *daemon) listen() (changed chan struct{}, stop func()) {
 		delete(d.clients, changed)
 		close(changed)
 	}
+}
+
+func (d *daemon) change() error {
+	if s, ends := leaving(d.applied, d.state); ends {
+		if err := d.k.apply(compile(s, d.caps)); err != nil {
+			return err
+		}
+		d.closeMoved()
+	}
+	if err := d.k.apply(compile(d.state, d.caps)); err != nil {
+		return err
+	}
+	d.closeMoved()
+	return nil
 }
 
 func (d *daemon) closeMoved() {
@@ -270,11 +280,8 @@ func (d *daemon) call(req request) (any, *failure) {
 			d.g.sync(s, false)
 		}
 		d.state = s
-		d.err = d.k.apply(compile(s, d.caps))
-		if d.err != nil {
+		if d.err = d.change(); d.err != nil {
 			d.logf("apply: %v", d.err)
-		} else {
-			d.closeMoved()
 		}
 		d.syncGuard()
 		return d.status(), nil
