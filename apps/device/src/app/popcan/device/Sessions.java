@@ -215,12 +215,12 @@ final class Sessions {
     private static JSONObject clear(App app, JSONObject p) throws Exception {
         String name = named(p), site = "";
         if (p.has("site") && !p.isNull("site")) {
-            site = Limits.text(p, "site").toLowerCase(Locale.ROOT);
+            site = Limits.text(p, "site").toLowerCase(Locale.ROOT).replaceFirst(":[0-9]{1,5}$", "");
             if (!site.matches("[a-z0-9.-]{1,253}")) throw new Server.Failure("bad_params", "site: a host name");
         }
         String slot = existing(app, name);
         if (slot == null || !name.isEmpty() && !profiles().containsKey(slot)) throw new Server.Failure("not_found", "no session " + name);
-        JSONObject q = new JSONObject().put("slot", slot).put("hosts", new JSONArray(visited(slot, site))).put("timeoutMs", CALL_MS);
+        JSONObject q = new JSONObject().put("slot", slot).put("hosts", Web.deletes(app) ? new JSONArray() : new JSONArray(visited(slot, site))).put("timeoutMs", CALL_MS);
         if (!site.isEmpty()) q.put("site", site);
         JSONObject r;
         if (!QuietWindow.has(name) && QuietWindow.hasPage(slot)) {
@@ -277,7 +277,11 @@ final class Sessions {
     /** Chromium keeps its profiles open while it runs: it empties those of removed sessions itself, and their files go when it stops. */
     private static void sweep(Context c, int patience) {
         if (removed(c).isEmpty()) return;
-        Browser.whileStopped(c, () -> delete(c));
+        try {
+            Browser.whileStopped(c, () -> delete(c));
+        } catch (RuntimeException e) {
+            Log.w(App.TAG, "removed browser sessions wait for Chromium: " + e.getMessage());
+        }
         if (!Web.deletes(c)) return;
         long until = SystemClock.uptimeMillis() + patience;
         for (String slot : removed(c)) if (!emptied.contains(slot)) empty(slot, until);

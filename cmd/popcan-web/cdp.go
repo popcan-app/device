@@ -30,6 +30,7 @@ const (
 	maxSockets      = 32
 	maxDials        = 8
 	listTimeout     = 3 * time.Second
+	tabTimeout      = 500 * time.Millisecond
 	chromeSocket    = "chrome_devtools_remote"
 	webviewPrefix   = "webview_devtools_remote_"
 	ChromiumPackage = "org.chromium.chrome"
@@ -286,6 +287,8 @@ func (d *devtools) matchTabs(ctx context.Context, socket string, infos []Target,
 }
 
 func (d *devtools) targetOf(ctx context.Context, socket, id string) string {
+	ctx, cancel := context.WithTimeout(ctx, tabTimeout)
+	defer cancel()
 	s, err := d.open(ctx, socket, "/devtools/page/"+id, maxBrowserMsg)
 	if err != nil {
 		return ""

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 )
@@ -137,6 +138,13 @@ func (o *ops) sessionClear(ctx context.Context, p *params) (any, error) {
 			}
 		}
 	}
+	known, err := o.clearStorage(ctx, p.Slot, site)
+	if err != nil {
+		return nil, err
+	}
+	if known {
+		return map[string]any{"cookies": deleted}, nil
+	}
 	for _, h := range p.Hosts {
 		if meant(h) {
 			hosts = append(hosts, strings.ToLower(h))
@@ -152,6 +160,37 @@ func (o *ops) sessionClear(ctx context.Context, p *params) (any, error) {
 		}
 	}
 	return map[string]any{"cookies": deleted, "hosts": len(hosts)}, nil
+}
+
+// clearStorage has Chromium find what sites stored; false when it is too old for that.
+func (o *ops) clearStorage(ctx context.Context, slot, site string) (bool, error) {
+	ask := map[string]string{"slot": slot}
+	if site != "" {
+		ask["site"] = site
+	}
+	body, err := json.Marshal(ask)
+	if err != nil {
+		return false, err
+	}
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	var f *failure
+	if err := o.askChromium(ctx, "clear", body, &out); errors.As(err, &f) && f.Code == "unsupported" {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	switch {
+	case out.OK:
+		return true, nil
+	case out.Error == "bad_request":
+		return false, &failure{"bad_params", "site: a host name"}
+	case out.Error == "no_slot":
+		return false, &failure{"not_found", "the browser has no such session"}
+	}
+	return false, &failure{"unavailable", "the browser could not clear the session"}
 }
 
 func (o *ops) sessionClose(ctx context.Context, p *params) (any, error) {

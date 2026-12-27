@@ -15,6 +15,8 @@ import (
 )
 
 type fakeBrowser struct {
+	dead     bool
+	clear    http.HandlerFunc
 	t        *testing.T
 	snapshot []byte
 	mu       sync.Mutex
@@ -81,11 +83,25 @@ func (f *fakeBrowser) answer(path, method string, params json.RawMessage) (any, 
 }
 
 func (f *fakeBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.clear != nil && r.URL.Path == "/json/popcan/clear" {
+		f.clear(w, r)
+		return
+	}
 	switch r.URL.Path {
+	case "/json/popcan/clear":
+		http.NotFound(w, r)
+		return
+	case "/devtools/page/dead":
+		<-r.Context().Done()
+		return
 	case "/json/list":
 		id := "AB12"
 		if f.tabs {
 			id = "0"
+		}
+		if f.dead {
+			_, _ = w.Write([]byte(`[{"id":"AB12","type":"page","description":"{\"slot\":\"agent_a\"}"},{"id":"dead","type":"page","description":"{\"slot\":\"agent_a\"}"}]`))
+			return
 		}
 		_, _ = w.Write([]byte(`[{"id":"` + id + `","type":"page","title":"Shop","url":"https://shop.example/a/b.html","description":"{\"attached\":true,\"visible\":true,\"screenX\":0,\"screenY\":100,\"width\":1080,\"height\":2000,\"displayId\":3,\"slot\":\"agent_a\"}"},{"id":"bad id","type":"page"}]`))
 		return

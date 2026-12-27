@@ -27,9 +27,24 @@ final class QuietWindow {
     }
 
     static Use open(Context c, String session) throws Exception {
-        QuietWindow w;
+        for (boolean again = false; ; again = true) {
+            QuietWindow w = enter(c, session);
+            Use use = () -> w.leave(c, session);
+            boolean up = false;
+            try {
+                up = await(c, w.task, Sessions.slot(c, session));
+                if (up) return use;
+            } finally {
+                if (!up) use.close();
+            }
+            if (again) throw new Server.Failure("not_ready", "the browser ended while it started");
+            Log.w(App.TAG, "the browser ended while it started; its window is opened again");
+        }
+    }
+
+    private static QuietWindow enter(Context c, String session) throws Exception {
         synchronized (all) {
-            w = all.get(session);
+            QuietWindow w = all.get(session);
             if (w != null && !Browser.running(c, w.task)) {
                 w.release(c, session);
                 w = null;
@@ -47,23 +62,16 @@ final class QuietWindow {
             }
             w.uses++;
             w.turn++;
-        }
-        QuietWindow of = w;
-        Use use = () -> of.leave(c, session);
-        boolean up = false;
-        try {
-            await(Sessions.slot(c, session));
-            up = true;
-            return use;
-        } finally {
-            if (!up) use.close();
+            return w;
         }
     }
 
-    private static void await(String slot) throws Exception {
+    /** False when the browser ended meanwhile. */
+    private static boolean await(Context c, int task, String slot) throws Exception {
         long until = SystemClock.uptimeMillis() + UP_MS;
         do {
-            if (hasPage(slot)) return;
+            if (hasPage(slot)) return true;
+            if (!Browser.running(c, task)) return false;
             SystemClock.sleep(150);
         } while (SystemClock.uptimeMillis() < until);
         throw new Server.Failure("not_ready", "the browser did not start in time");
