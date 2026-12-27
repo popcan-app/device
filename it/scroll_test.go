@@ -114,7 +114,11 @@ func TestTreeFollowsAScrollNobodyWatches(t *testing.T) {
 
 func scroll(ctx context.Context, t *testing.T, display int) {
 	t.Helper()
-	if _, err := dev.InputSwipe(ctx, proto.Swipe{Display: display, X1: 500, Y1: 1500, X2: 500, Y2: 600, Ms: 300}); err != nil {
+	w, h := displaySize(t, display)
+	x := float64(int(w) / 2)
+	y1 := float64(int(h) * 3 / 4)
+	y2 := float64(int(h) * 3 / 10)
+	if _, err := dev.InputSwipe(ctx, proto.Swipe{Display: display, X1: x, Y1: y1, X2: x, Y2: y2, Ms: 300}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(3 * time.Second)
@@ -146,8 +150,12 @@ func follow(sub *proto.Subscription, nodes map[string]proto.Node) {
 
 func tapMiddleLink(ctx context.Context, t *testing.T, display int, nodes []proto.Node, opened <-chan string) {
 	t.Helper()
+	w, h := displaySize(t, display)
+	startY := int(h) * 3 / 10
+	endY := int(h) * 7 / 10
+	step := max(20, int(h)/40)
 	var n *proto.Node
-	for at := 700; n == nil && at < 1300; at += 50 {
+	for at := startY; n == nil && at < endY; at += step {
 		n = middleLink(nodes, at)
 	}
 	if n == nil {
@@ -155,7 +163,7 @@ func tapMiddleLink(ctx context.Context, t *testing.T, display int, nodes []proto
 		return
 	}
 	y := (n.Bounds[1] + n.Bounds[3]) / 2
-	if _, err := dev.InputTap(ctx, proto.Tap{Display: display, X: 500, Y: float64(y)}); err != nil {
+	if _, err := dev.InputTap(ctx, proto.Tap{Display: display, X: float64(int(w) / 2), Y: float64(y)}); err != nil {
 		t.Fatal(err)
 	}
 	select {
