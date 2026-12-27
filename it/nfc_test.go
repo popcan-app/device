@@ -46,7 +46,10 @@ func TestNFC(t *testing.T) {
 	if !slices.ContainsFunc(state.HCE, func(s proto.HCEService) bool { return slices.Contains(s.AIDs, aid) }) {
 		t.Fatalf("the probe's card service is not listed: %+v", state.HCE)
 	}
-	t.Cleanup(func() { _ = dev.NfcRemove(ctxFor(t, 10*time.Second), proto.NfcRemove{}) })
+	t.Cleanup(func() {
+		_ = dev.NfcRemove(ctxFor(t, 10*time.Second), proto.NfcRemove{})
+		_, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg})
+	})
 
 	sel := []byte{0x00, 0xA4, 0x04, 0x00, 0x07, 0xF0, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x00}
 	var answer proto.NfcAPDU

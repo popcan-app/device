@@ -993,7 +993,8 @@ public class MainActivity extends Activity {
             log("nfc none");
             return;
         }
-        log("nfc enabled=" + a.isEnabled());
+        Bundle slow = new Bundle();
+        slow.putInt(android.nfc.NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 10_000);
         a.enableReaderMode(this, tag -> {
             StringBuilder id = new StringBuilder();
             for (byte b : tag.getId()) id.append(String.format("%02X", b));
@@ -1029,6 +1030,7 @@ public class MainActivity extends Activity {
             }
             String done = line.toString();
             runOnUiThread(() -> log(done));
-        }, android.nfc.NfcAdapter.FLAG_READER_NFC_A, null);
+        }, android.nfc.NfcAdapter.FLAG_READER_NFC_A, slow);
+        root.post(() -> log("nfc enabled=" + a.isEnabled()));
     }
 }
