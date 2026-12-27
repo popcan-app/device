@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,10 @@ func TestNFC(t *testing.T) {
 		line := probeLog(t, since, func(s string) bool { return strings.Contains(s, "nfc tag ") && strings.Contains(s, tag.tech) }, 30*time.Second)
 		if !strings.Contains(line, tag.want) {
 			t.Errorf("a type %d tag: %s", tag.typ, line)
+		}
+		_, took, _ := strings.Cut(line, " wrote ms=")
+		if ms, err := strconv.Atoi(took); err != nil || ms < 15 {
+			t.Errorf("a type %d tag was written faster than a real one: %s", tag.typ, line)
 		}
 		if err := dev.NfcRemove(ctx, proto.NfcRemove{}); err != nil {
 			t.Fatal(err)

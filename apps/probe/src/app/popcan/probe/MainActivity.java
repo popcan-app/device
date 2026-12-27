@@ -1009,8 +1009,9 @@ public class MainActivity extends Activity {
                         line.append(" ndef=").append(u != null ? u.toString() : new String(r.getPayload(), java.nio.charset.StandardCharsets.UTF_8));
                     }
                     if (n.isWritable()) {
+                        long start = SystemClock.elapsedRealtime();
                         n.writeNdefMessage(new android.nfc.NdefMessage(android.nfc.NdefRecord.createTextRecord("en", "written by probe")));
-                        line.append(" wrote");
+                        line.append(" wrote ms=").append(SystemClock.elapsedRealtime() - start);
                     }
                     n.close();
                 } else {

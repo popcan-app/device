@@ -42,6 +42,7 @@ final class Nfc {
     private static final int MAX_HCE_SERVICES = 50;
     private static final int MAX_AIDS = 100;
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
+    private static final long WRITE_MS = 5;
     private static final byte[] NAK = {0x00};
     private static final byte[] ACK = {0x0A};
 
@@ -84,6 +85,8 @@ final class Nfc {
         }
 
         abstract byte[] handle(byte[] cmd);
+
+        abstract boolean writes(byte[] cmd);
 
         abstract byte[] ndef();
 
@@ -198,6 +201,10 @@ final class Nfc {
             if (op == 0x60) return version.clone();
             if (op == 0x3C) return new byte[32];
             return NAK;
+        }
+
+        boolean writes(byte[] c) {
+            return c.length > 0 && c[0] == (byte) 0xA2;
         }
 
         private byte[] write(int a, byte[] c) {
@@ -325,6 +332,10 @@ final class Nfc {
                 default:
                     return sw(0x6D00);
             }
+        }
+
+        boolean writes(byte[] c) {
+            return c.length > 1 && c[1] == (byte) 0xD6;
         }
 
         byte[] ndef() {
@@ -639,8 +650,10 @@ final class Nfc {
     private static void data(long seq, byte[] d) throws Exception {
         Remote r = current;
         if (r instanceof Tag) {
-            byte[] resp = ((Tag) r).handle(d);
-            write("data " + r.gen + " " + seq + " " + hex(resp));
+            Tag t = (Tag) r;
+            String answer = "data " + t.gen + " " + seq + " " + hex(t.handle(d));
+            if (t.writes(d)) timer.schedule(() -> answer(t, answer), WRITE_MS, TimeUnit.MILLISECONDS);
+            else write(answer);
         } else if (r instanceof Card) {
             Card c = (Card) r;
             c.pending = seq;
@@ -652,6 +665,12 @@ final class Nfc {
                 rd.response = d;
                 lock.notifyAll();
             }
+        }
+    }
+
+    private static void answer(Tag t, String line) {
+        synchronized (lock) {
+            if (current == t) write(line);
         }
     }
 

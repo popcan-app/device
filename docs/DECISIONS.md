@@ -1503,7 +1503,7 @@ The first read of a display with a new reader now looks until it saw the same wi
 
 - **A tag shown too soon.** The probe said that NFC is on before it had asked for tags, and a tag shown in between is never read. It says so afterwards now. The test also ends the probe, whose reading of tags keeps the phone from acting as a card for whatever runs next.
 - **Two tags within a moment.** Android asks a tag every 125 ms whether it is still there. The test swaps two tags faster than that, the question meant for the first ran into the read of the second (`nfa_rw_op_req_while_busy`), and the text came back empty. The probe asks for a check every 10 s now, with Android's own option for it.
-- **A write that is done too soon stays.** `nativeNfcTag_doWrite` starts the write and then sets its result to "failed" before it waits. Our tag answers in about a millisecond, so the good result can come first and is wiped: the tag is written, the app gets an `IOException`. An app that writes a tag can meet it too. Answering no faster than a real tag would mend it; that is a change to the phone and not made here.
+- **A write that is done too soon stays.** `nativeNfcTag_doWrite` starts the write and then sets its result to "failed" before it waits. Our tag answers in about a millisecond, so the good result can come first and is wiped: the tag is written, the app gets an `IOException`. An app that writes a tag can meet it too. Answering no faster than a real tag would mend it; that is a change to the phone, made in 173.
 
 Which of the three was the one failure in 166 is not known, its log is gone.
 
@@ -1541,6 +1541,24 @@ Which of the three was the one failure in 166 is not known, its log is gone.
 The path of a refused connection was read from the kernel's own trace: accepted by the new `led_out`, reset by the old one. The other failure is the kernel's: a UDP packet that reaches a socket which listens is answered with "port unreachable", once in 21 million exchanges on a loopback without a single rule. The test does not make up for it.
 
 **Not verified**: a phone with these rules, a restart of popcan-net on one, arm64, and the MITM's part of the refusals, which follows from the rules and was not measured.
+
+## 173. A tag takes 5 ms for each write (2026-12-27, amends 29, 171)
+
+`nativeNfcTag_doWrite` calls `NFA_RwWriteNDef` and only then sets `sWriteOk` to false. When the whole write ends before the calling thread gets there, the good result is wiped and the app gets an `IOException` for a tag that is written. A short text on our type 4 tag took 2.2 ms from call to result, so a busy processor was enough. A type 2 tag needs more commands for the same text and failed far less often.
+
+- **The answer to a write command waits 5 ms** (`WRITE` of a type 2 tag, `UPDATE BINARY` of a type 4 tag). A real NTAG21x needs about 4 ms to program a page and about 1 ms on the air. Android writes a message in at least three commands, so the race now needs a thread that is held up for 15 ms and more instead of 2.
+- **The timer of the system app sends the answer.** No thread sleeps and the lock is free meanwhile. A tag that was taken away gets no answer.
+- **Reading, cards and card emulation do not wait.** Their answers go out as before.
+- **The race itself stays**, it is in Android's NFC module. Only a thread held up for the whole write can still meet it.
+
+| Not chosen | Why |
+|---|---|
+| Wait in the NFC HAL | its one thread also serves card emulation, and it would have to know the commands of each tag |
+| Delay every answer | reading a large tag takes dozens of commands and would become slow for nothing |
+| 2 ms | 3 of 1800 writes still failed under load |
+| 10 ms | twice the time for writes without a failure at 5 ms to show for it |
+
+**Verified** (amd64, Alpine guest with 8 processors): writes of a short text to a type 4 tag with 24 busy processes beside the phone: 49 of 12000 failed before, 0 of 12000 after, the same probe and order. Without load none failed before or after. One such write takes 19 ms instead of 2.2, on a type 2 tag 43 instead of 4.4. A read stays at 1.3 and 1.9 ms, an APDU to an app's card at 1.6 ms. `TestNFC`, which now also checks that a write is not faster than 15 ms, passed 40 of 40 times beside the part `rest` of the suite, which passed too. **Not verified**: arm64.
 
 ## 174. What the kernel answers for an app stays on the app's route, and a guard is never swapped (2026-12-27, amends 28, 155, 172)
 
