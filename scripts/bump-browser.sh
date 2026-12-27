@@ -48,6 +48,11 @@ pinned=$(sed -nE 's/^cert=\$\{CHROMIUM_CERT:-([0-9a-f]{64})\}$/\1/p' "$root/buil
 cert=$(apksigner verify --print-certs "$tmp/chromium-$v-arm64.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u)
 [[ $cert == "$pinned" ]] || { echo "release $tag is signed by '$cert', not by the pinned certificate $pinned; installed browsers can't be updated to it" >&2; exit 1; }
 
+if [[ $tag != v1.0.* ]]; then
+  aapt2 dump xmltree --file AndroidManifest.xml "$tmp/chromium-$v-arm64.apk" | grep -A1 '"app\.popcan\.browser\.FETCH"' | grep -Eq 'value\(0x[0-9a-f]+\)=1$' ||
+    { echo "release $tag does not announce app.popcan.browser.FETCH=1: web.fetch would be missing" >&2; exit 1; }
+fi
+
 python3 - "$root" "$repo" "$tag" "$v" "$cr_amd64" "$cr_arm64" "$wv_amd64" "$wv_arm64" <<'PY'
 import re, sys
 from pathlib import Path

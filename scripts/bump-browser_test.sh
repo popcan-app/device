@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests bump-browser.sh against a fake release, with stand-ins for gh and apksigner.
+# Tests bump-browser.sh against a fake release, with stand-ins for gh, apksigner and aapt2.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
@@ -31,6 +31,14 @@ case "$1 $2" in
 esac
 GH
 printf '#!/bin/sh\nfor c in $CERTS; do echo "Signer: certificate SHA-256 digest: $c"; done\n' > "$tmp/bin/apksigner"
+cat > "$tmp/bin/aapt2" <<'AAPT'
+#!/bin/sh
+cat <<M
+        E: meta-data (line=9)
+          A: http://schemas.android.com/apk/res/android:name(0x01010003)="app.popcan.browser.${META:-FETCH}" (Raw: "app.popcan.browser.${META:-FETCH}")
+          A: http://schemas.android.com/apk/res/android:value(0x01010024)=1
+M
+AAPT
 chmod +x "$tmp/bin/"*
 
 bump() {
@@ -50,6 +58,7 @@ bump || fail "refused a good release"
 grep -qx "  version: $v" "$tmp/repo/versions/16.yaml" || fail "the new version is not pinned"
 cmp -s "$root/build/chromium/fetch.sh" "$tmp/repo/build/chromium/fetch.sh" || fail "changed the certificate"
 CERTS=$other refused "another certificate"
+META=OTHER refused "a browser that sends no requests without a page"
 CERTS="$pinned $other" refused "a second signer"
 SUM=$other refused "an APK that is not in the checksums"
 for arch in x86_64 arm64; do
