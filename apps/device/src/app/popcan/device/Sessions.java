@@ -2,6 +2,7 @@ package app.popcan.device;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -25,8 +27,9 @@ import org.json.JSONObject;
 /** The sessions of the browser: one shared by every display, and separate ones with a profile of Chromium each. */
 final class Sessions {
     private static final String PROFILES = "/app_chrome", CACHES = "/cache", LOCAL_STATE = PROFILES + "/Local State";
-    private static final int MAX_STATE = 16 << 20, CALL_MS = 30_000, DELETE_MS = 120_000, MAX_NAMES = 100;
+    private static final int MAX_STATE = 16 << 20, CALL_MS = 30_000, DELETE_MS = 120_000, MAX_NAMES = 100, WINDOWS_GONE_MS = 5000;
     private static final Object managing = new Object();
+    private static final Set<String> emptied = ConcurrentHashMap.newKeySet();
     private static SessionNames names;
 
     private Sessions() {}
@@ -258,7 +261,7 @@ final class Sessions {
                 }
             });
         }
-        sweep(app);
+        sweep(app, WINDOWS_GONE_MS);
         if (!removed(app).isEmpty()) Log.i(App.TAG, "browser sessions removed, their files go when Chromium stops: " + removed(app).size());
         return new Server.Rows(new JSONArray(want));
     }
@@ -267,9 +270,36 @@ final class Sessions {
         Bg.handler().post(Bg.quiet("browser sessions", () -> sweep(c)));
     }
 
-    /** Chromium keeps its profiles open while it runs, so the files of removed sessions go when it does not. */
     static void sweep(Context c) {
-        if (!removed(c).isEmpty()) Browser.whileStopped(c, () -> delete(c));
+        sweep(c, 0);
+    }
+
+    /** Chromium keeps its profiles open while it runs: it empties those of removed sessions itself, and their files go when it stops. */
+    private static void sweep(Context c, int patience) {
+        if (removed(c).isEmpty()) return;
+        Browser.whileStopped(c, () -> delete(c));
+        if (!Web.deletes(c)) return;
+        long until = SystemClock.uptimeMillis() + patience;
+        for (String slot : removed(c)) if (!emptied.contains(slot)) empty(slot, until);
+    }
+
+    private static void empty(String slot, long until) {
+        for (;;) {
+            try {
+                Web.forward("session.delete", new JSONObject().put("slot", slot).put("timeoutMs", CALL_MS));
+                emptied.add(slot);
+                return;
+            } catch (Server.Failure f) {
+                if (!f.code.equals("in_use") || SystemClock.uptimeMillis() >= until) {
+                    Log.i(App.TAG, "a removed browser session waits: " + f.getMessage());
+                    return;
+                }
+            } catch (Exception e) {
+                Log.w(App.TAG, "a removed browser session: " + e.getMessage());
+                return;
+            }
+            SystemClock.sleep(200);
+        }
     }
 
     static void delete(Context c) {
@@ -292,6 +322,7 @@ final class Sessions {
         }
         synchronized (Sessions.class) {
             for (String slot : gone) names(c).gone(slot);
+            emptied.removeAll(gone);
             save(c);
         }
     }

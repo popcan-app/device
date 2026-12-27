@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -51,6 +53,41 @@ func TestSessionClear(t *testing.T) {
 	}
 	if r := call(t, o, `{"id":1,"method":"up"}`); r["up"] != true {
 		t.Fatalf("up: %v", r)
+	}
+}
+
+func TestChromiumDeletesASession(t *testing.T) {
+	const ask = `{"id":1,"method":"session.delete","params":{"slot":"r_1f"}}`
+	answers := map[string]string{
+		`{"ok":true}`:                        "",
+		`{"ok":false,"error":"no_slot"}`:     "",
+		`{"ok":false,"error":"in_use"}`:      "in_use",
+		`{"ok":false,"error":"bad_request"}`: "bad_params",
+		`{"ok":false,"error":"failed"}`:      "unavailable",
+		`{"ok":false}`:                       "unavailable",
+		`no`:                                 "unavailable",
+	}
+	for answer, want := range answers {
+		var path, body string
+		o := fetchOps(t, func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			path, body = r.Method+" "+r.URL.Path, string(b)
+			_, _ = io.WriteString(w, answer)
+		})
+		r := call(t, o, ask)
+		if path != "POST /json/popcan/delete" || body != `{"slot":"r_1f"}` {
+			t.Fatalf("asked %s %s", path, body)
+		}
+		if got, _ := r["error"].(string); got != want || want == "" && r["deleted"] != (answer == `{"ok":true}`) {
+			t.Errorf("%s arrives as %v, want %q", answer, r, want)
+		}
+	}
+	o := fetchOps(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
+	if r := call(t, o, ask); r["error"] != "unsupported" {
+		t.Errorf("an older browser: %v", r)
+	}
+	if r := call(t, o, `{"id":1,"method":"session.delete","params":{"slot":"../a"}}`); r["error"] != "bad_params" {
+		t.Errorf("a path for a slot: %v", r)
 	}
 }
 

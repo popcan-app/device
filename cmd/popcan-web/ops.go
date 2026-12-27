@@ -116,6 +116,8 @@ func (o *ops) call(ctx context.Context, method string, raw json.RawMessage) (any
 		return o.sessionClear(ctx, &p)
 	case "session.sites":
 		return o.sessionSites(ctx, &p)
+	case "session.delete":
+		return o.sessionDelete(ctx, &p)
 	case "session.close":
 		return o.sessionClose(ctx, &p)
 	case "targets":

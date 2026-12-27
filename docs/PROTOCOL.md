@@ -1263,9 +1263,11 @@ The three `browser.sessions.*` methods are refused to agents (`rejected`).
   storage a site keeps inside another site. When the session has no open page,
   one opens for a moment on a display nobody sees. `not_found`: no such session.
 - `remove`: names that don't exist count as gone. From the answer on nothing
-  can use the session, and the same name opens an empty one. Its files are
-  deleted at once when Chromium has no window left, otherwise the next time
-  it starts: Chromium keeps its profiles open while it runs.
+  can use the session, and the same name opens an empty one. From browser
+  1.1 on, a Chromium that has windows deletes its cookies and storage before
+  the answer comes; when a window takes longer than 5 s to close, at the next
+  occasion. The files go at once when Chromium has no window left, otherwise
+  the next time it starts: Chromium keeps its profiles open while it runs.
 
 ## Web content
 

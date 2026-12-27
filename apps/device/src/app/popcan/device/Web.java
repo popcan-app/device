@@ -88,9 +88,18 @@ final class Web {
     }
 
     static boolean fetches(Context c) {
+        return marked(c, "app.popcan.browser.FETCH");
+    }
+
+    /** Whether Chromium deletes a profile while it runs. */
+    static boolean deletes(Context c) {
+        return marked(c, "app.popcan.browser.DELETE");
+    }
+
+    private static boolean marked(Context c, String mark) {
         try {
             ApplicationInfo ai = c.getPackageManager().getApplicationInfo(Browser.CHROMIUM, PackageManager.GET_META_DATA);
-            return ai.metaData != null && ai.metaData.getInt("app.popcan.browser.FETCH") == 1;
+            return ai.metaData != null && ai.metaData.getInt(mark) == 1;
         } catch (PackageManager.NameNotFoundException e) {
             return false;
         }

@@ -1494,6 +1494,18 @@ Each display had its own profile of Chromium, so a sign-in made on one was missi
 - **`web.fetch`** is Chromium's own request and exists from browser 1.1 on, told by a mark in its manifest. The feature is missing with 1.0. `scripts/bump-browser.sh` refuses a later release without the mark.
 - **Left to the browser.** A window made without the system app (Chromium's own menu, a Custom Tab) uses the profile used last, not the shared one. That needs a default in the browser's patch.
 
+## 169. Chromium deletes a removed session itself (2026-12-27, amends 168)
+
+On a phone whose browser always has a window, the sign-ins of a removed session stayed on disk until the next start of Chromium. Browser 1.1 takes `POST /json/popcan/delete {"slot"}` on its DevTools socket and says so with `app.popcan.browser.DELETE` = 1 in its manifest. `browser.sessions.remove` closes the windows as before and then asks for each removed profile that Chromium has not deleted yet.
+
+- **The answer comes when the cookies and the storage are gone.** History, cache and the rest follow within the same run of Chromium, the folder at its next start or when it has no window.
+- **`in_use` is asked again** for up to 5 s, because a window goes a moment after its task. A session that is still in use then, by a long `web.fetch` for example, is asked for again when the next session is removed or a hidden window closes.
+- **A removed profile is still never used again.** Chromium refuses to open it until it restarts, so the same name goes on in another folder (168).
+- **Without the mark** everything stays as in 168. `scripts/bump-browser.sh` refuses a release after 1.0 that lacks it.
+- **The default of the browser.** From 1.1 on a window, a Custom Tab or a link that names no profile uses the shared one, which 168 had left open.
+
+**Not verified**: a phone with browser 1.1.
+
 ## 170. The first read waits until the apps have heard of the reader (2026-12-27, amends 131, 165)
 
 `TestOffEndsTheReadsThatRun` sometimes got no match for an element that was on the screen, always right after reading was turned off and on and the app had just started.

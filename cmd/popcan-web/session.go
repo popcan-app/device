@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -72,6 +73,35 @@ func (o *ops) sessionSites(ctx context.Context, p *params) (any, error) {
 	}
 	slices.Sort(hosts)
 	return map[string]any{"hosts": slices.Compact(hosts)}, nil
+}
+
+// sessionDelete has Chromium delete the profile of a session while it runs.
+func (o *ops) sessionDelete(ctx context.Context, p *params) (any, error) {
+	if !slotPattern.MatchString(p.Slot) {
+		return nil, &failure{"bad_params", "slot: a session of the browser"}
+	}
+	body, err := json.Marshal(map[string]string{"slot": p.Slot})
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := o.askChromium(ctx, "delete", body, &out); err != nil {
+		return nil, err
+	}
+	switch {
+	case out.OK:
+		return map[string]any{"deleted": true}, nil
+	case out.Error == "no_slot":
+		return map[string]any{"deleted": false}, nil
+	case out.Error == "in_use":
+		return nil, &failure{"in_use", "a window or a request still uses the session"}
+	case out.Error == "bad_request":
+		return nil, &failure{"bad_params", "the browser never deletes this session"}
+	}
+	return nil, &failure{"unavailable", "the browser could not delete the session"}
 }
 
 // sessionClear signs a session out of a site and its subdomains, or out of all of them without a site.

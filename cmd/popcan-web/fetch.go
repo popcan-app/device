@@ -72,34 +72,13 @@ func (o *ops) fetch(ctx context.Context, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, fetchFailure("bad_request")
 	}
-	post, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost/json/popcan/fetch", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	post.Header.Set("Content-Type", "application/json")
-	resp, err := o.dt.httpClient(chromeSocket).Do(post)
-	if err != nil {
-		return nil, unanswered(ctx)
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return nil, &failure{"unsupported", "this browser sends no requests without a page"}
-	default:
-		return nil, &failure{"unavailable", "the browser refused the request: " + resp.Status}
-	}
-	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchResponse+1))
-	if err != nil {
-		return nil, unanswered(ctx)
-	}
 	var out struct {
 		OK    bool   `json:"ok"`
 		Error string `json:"error"`
 		fetched
 	}
-	if len(answer) > maxFetchResponse || json.Unmarshal(answer, &out) != nil {
-		return nil, &failure{"unavailable", "the browser's answer can't be read"}
+	if err := o.askChromium(ctx, "fetch", body, &out); err != nil {
+		return nil, err
 	}
 	if !out.OK {
 		if fetchErrors[out.Error] == "" {
@@ -108,6 +87,35 @@ func (o *ops) fetch(ctx context.Context, raw json.RawMessage) (any, error) {
 		return nil, fetchFailure(out.Error)
 	}
 	return out.fetched, nil
+}
+
+// askChromium sends one of Popcan's own requests to Chromium.
+func (o *ops) askChromium(ctx context.Context, what string, body []byte, out any) error {
+	post, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://localhost/json/popcan/"+what, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	post.Header.Set("Content-Type", "application/json")
+	resp, err := o.dt.httpClient(chromeSocket).Do(post)
+	if err != nil {
+		return unanswered(ctx)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return &failure{"unsupported", "this browser does not know the request " + what}
+	default:
+		return &failure{"unavailable", "the browser refused the request: " + resp.Status}
+	}
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchResponse+1))
+	if err != nil {
+		return unanswered(ctx)
+	}
+	if len(answer) > maxFetchResponse || json.Unmarshal(answer, out) != nil {
+		return &failure{"unavailable", "the browser's answer can't be read"}
+	}
+	return nil
 }
 
 func unanswered(ctx context.Context) error {

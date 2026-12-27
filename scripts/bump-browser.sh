@@ -49,8 +49,11 @@ cert=$(apksigner verify --print-certs "$tmp/chromium-$v-arm64.apk" | sed -n 's/.
 [[ $cert == "$pinned" ]] || { echo "release $tag is signed by '$cert', not by the pinned certificate $pinned; installed browsers can't be updated to it" >&2; exit 1; }
 
 if [[ $tag != v1.0.* ]]; then
-  aapt2 dump xmltree --file AndroidManifest.xml "$tmp/chromium-$v-arm64.apk" | grep -A1 '"app\.popcan\.browser\.FETCH"' | grep -Eq 'value\(0x[0-9a-f]+\)=1$' ||
-    { echo "release $tag does not announce app.popcan.browser.FETCH=1: web.fetch would be missing" >&2; exit 1; }
+  manifest=$(aapt2 dump xmltree --file AndroidManifest.xml "$tmp/chromium-$v-arm64.apk")
+  for mark in FETCH DELETE; do
+    grep -A1 "\"app\.popcan\.browser\.$mark\"" <<<"$manifest" | grep -Eq 'value\(0x[0-9a-f]+\)=1$' ||
+      { echo "release $tag does not announce app.popcan.browser.$mark=1: web.fetch or the deletion of a session would be missing" >&2; exit 1; }
+  done
 fi
 
 python3 - "$root" "$repo" "$tag" "$v" "$cr_amd64" "$cr_arm64" "$wv_amd64" "$wv_arm64" <<'PY'

@@ -21,6 +21,7 @@ Abstract `@popcan.web`, one JSON object per line, the same framing as `@popcan.d
 | `fetch` | as `web.fetch`, with `slot` for the session and `allowHosts` required | as `web.fetch` |
 | `session.sites` | `{slot}` | `{hosts}`: the hosts with a cookie |
 | `session.clear` | `{slot, site?, hosts?}` | `{cookies, hosts}`: how many cookies went and for how many hosts the storage was emptied; `hosts` adds hosts without a cookie |
+| `session.delete` | `{slot}` | `{deleted}`: Chromium deletes the profile and answers when its cookies and storage are gone (`POST /json/popcan/delete`); `false` when it has none, `in_use` while a window or a request uses it, `unsupported` before browser 1.1 |
 | `session.close` | `{slot}` | `{closed}`: the pages it asked to close |
 | `dexopt.start`, `dexopt.state`, `dexopt.cancel` | | `{running, startedAt?, endedAt?, result?}`, as `packages.dexopt.*` |
 | `downloads.retry` | `{uids:[uid]}` | `{started}`, as `net.downloads.retry` |

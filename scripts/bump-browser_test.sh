@@ -33,11 +33,12 @@ GH
 printf '#!/bin/sh\nfor c in $CERTS; do echo "Signer: certificate SHA-256 digest: $c"; done\n' > "$tmp/bin/apksigner"
 cat > "$tmp/bin/aapt2" <<'AAPT'
 #!/bin/sh
-cat <<M
+for mark in ${META:-FETCH DELETE}; do cat <<M
         E: meta-data (line=9)
-          A: http://schemas.android.com/apk/res/android:name(0x01010003)="app.popcan.browser.${META:-FETCH}" (Raw: "app.popcan.browser.${META:-FETCH}")
+          A: http://schemas.android.com/apk/res/android:name(0x01010003)="app.popcan.browser.$mark" (Raw: "app.popcan.browser.$mark")
           A: http://schemas.android.com/apk/res/android:value(0x01010024)=1
 M
+done
 AAPT
 chmod +x "$tmp/bin/"*
 
@@ -58,7 +59,8 @@ bump || fail "refused a good release"
 grep -qx "  version: $v" "$tmp/repo/versions/16.yaml" || fail "the new version is not pinned"
 cmp -s "$root/build/chromium/fetch.sh" "$tmp/repo/build/chromium/fetch.sh" || fail "changed the certificate"
 CERTS=$other refused "another certificate"
-META=OTHER refused "a browser that sends no requests without a page"
+META=DELETE refused "a browser that sends no requests without a page"
+META=FETCH refused "a browser that deletes no session"
 CERTS="$pinned $other" refused "a second signer"
 SUM=$other refused "an APK that is not in the checksums"
 for arch in x86_64 arm64; do
