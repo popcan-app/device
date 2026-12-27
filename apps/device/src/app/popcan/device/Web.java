@@ -65,7 +65,7 @@ final class Web {
             case "web.fetch":
                 return p -> fetch(app, p);
             case "web.navigate":
-                return p -> forward("navigate", p);
+                return p -> navigate(app, p);
             case "web.cookies":
                 return p -> forward("cookies", shared(p));
             case "web.cookies.clear":
@@ -77,6 +77,16 @@ final class Web {
             default:
                 return null;
         }
+    }
+
+    private static JSONObject navigate(App app, JSONObject p) throws Exception {
+        String page = p.optString("page");
+        JSONArray targets = page.startsWith("webview") ? null : forward("targets", new JSONObject()).optJSONArray("targets");
+        for (int i = 0; targets != null && i < targets.length(); i++) {
+            JSONObject t = targets.getJSONObject(i);
+            if (page.equals(t.optString("page")) && t.has("displayId") && t.has("slot")) Browser.front(app, t.getInt("displayId"), t.getString("slot"));
+        }
+        return forward("navigate", p);
     }
 
     private static JSONObject format(JSONObject p, String format) throws Exception {
@@ -248,7 +258,7 @@ final class Web {
             }
         }
         List<ActivityManager.RunningTaskInfo> tasks = am.getRunningTasks(100);
-        Map<Long, Integer> windows = chromiumWindows(app, targets, tasks);
+        Map<Long, Integer> windows = placed(targets) ? Map.of() : chromiumWindows(app, targets, tasks);
         boolean one = p.has("display");
         int want = p.optInt("display", 0);
         JSONArray out = new JSONArray();
@@ -292,6 +302,15 @@ final class Web {
         }
         return new JSONObject().put("pages", out).put("unreachable", r.optJSONArray("unreachable") != null ? r.getJSONArray("unreachable") : new JSONArray())
                 .put("webviews", allWebViews(app) ? "all" : "debuggable");
+    }
+
+    /** Whether the browser itself told the display of each page; guessing it reads the screen of every display. */
+    private static boolean placed(JSONArray targets) throws Exception {
+        for (int i = 0; i < targets.length(); i++) {
+            JSONObject t = targets.getJSONObject(i);
+            if (t.has("windowId") && !t.has("displayId") && !t.optString("browser").startsWith("webview")) return false;
+        }
+        return true;
     }
 
     private static Set<Integer> displaysOf(List<ActivityManager.RunningTaskInfo> tasks, String pkg) {

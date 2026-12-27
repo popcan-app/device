@@ -43,6 +43,14 @@ final class BrowserWindows {
         return limit <= LIMIT_LOW_MEMORY ? 1 : 2;
     }
 
+    /** The windows of the displays, and that of the shared session on the phone's own screen also behind another session. */
+    static Set<Integer> kept(Collection<Window> shared, Collection<Integer> routed) {
+        Set<Integer> out = new HashSet<>(routed);
+        Integer own = newest(shared, 0, false);
+        if (own != null) out.add(own);
+        return out;
+    }
+
     /** The windows to close so that one more fits, or null when too few of them may be closed. */
     static List<Integer> room(Collection<Window> all, Collection<Integer> routed, int limit) {
         int excess = Math.max(0, all.size() + 1 - limit);

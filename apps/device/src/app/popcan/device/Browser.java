@@ -40,7 +40,7 @@ final class Browser {
     private static final Map<String, Integer> lastDisplay = new ConcurrentHashMap<>();
     private static final String OURS = "popcan-window", OWNERS = "popcan-owner";
     private static final Object opening = new Object();
-    private static final long WATCH_MS = 1000, OPEN_MS = 7000;
+    private static final long WATCH_MS = 1000, OPEN_MS = 7000, FRONT_MS = 1500;
     private static final int STOP_TRIES = 20;
     private static Set<Integer> closable;
     private static boolean watching;
@@ -209,6 +209,23 @@ final class Browser {
         return t;
     }
 
+    /** Puts the window of a session before a window of another one: what is tapped has to be the page that was asked for. */
+    static void front(Context c, int display, String slot) {
+        if (over(c, display, slot) == null) return;
+        Integer task = BrowserWindows.newest(of(c, slot), display, false);
+        if (task == null) return;
+        c.getSystemService(ActivityManager.class).moveTaskToFront(task, 0);
+        for (long until = SystemClock.uptimeMillis() + FRONT_MS; over(c, display, slot) != null && SystemClock.uptimeMillis() < until; ) SystemClock.sleep(50);
+    }
+
+    /** The window of another session that is in front on the display, null when there is none. */
+    private static Integer over(Context c, int display, String slot) {
+        for (ActivityManager.RunningTaskInfo t : c.getSystemService(ActivityManager.class).getRunningTasks(100)) {
+            if (display(t) == display && t.isVisible()) return isWindow(t) && !slot(t).equals(slot) ? t.taskId : null;
+        }
+        return null;
+    }
+
     static int openQuiet(Context c, int display, String session) throws Exception {
         synchronized (opening) {
             String slot = Sessions.slot(c, session);
@@ -225,7 +242,7 @@ final class Browser {
     }
 
     static boolean running(Context c, int task) {
-        return chromiumTasks(c, -1).contains(task);
+        return started(c) && chromiumTasks(c, -1).contains(task);
     }
 
     static boolean shown(Context c) {
@@ -262,7 +279,7 @@ final class Browser {
         if (ours) limit -= BrowserWindows.spare(limit);
         for (int attempt = 0; attempt < 2; attempt++) {
             List<BrowserWindows.Window> all = all(c);
-            List<Integer> close = BrowserWindows.room(all, windows.values(), attempt == 0 ? limit : Math.min(limit, all.size()));
+            List<Integer> close = BrowserWindows.room(all, kept(c), attempt == 0 ? limit : Math.min(limit, all.size()));
             if (attempt > 0 && all.isEmpty()) throw new Server.Failure("rejected", "Chromium opened no window on display " + display);
             if (close == null) return null;
             makeRoom(c, close);
@@ -286,6 +303,10 @@ final class Browser {
         return null;
     }
 
+    private static Set<Integer> kept(Context c) {
+        return BrowserWindows.kept(of(c, SessionNames.SHARED), windows.values());
+    }
+
     private static void makeRoom(Context c, List<Integer> close) {
         for (int t : close) {
             Log.i(App.TAG, "browser window " + t + " makes room for a new one");
@@ -299,7 +320,7 @@ final class Browser {
         if (closable(c).isEmpty()) return;
         int limit = BrowserWindows.limit(memoryKb());
         List<BrowserWindows.Window> all = all(c);
-        makeRoom(c, BrowserWindows.idle(all, windows.values(), all.size() - limit + BrowserWindows.spare(limit)));
+        makeRoom(c, BrowserWindows.idle(all, kept(c), all.size() - limit + BrowserWindows.spare(limit)));
     }
 
     private static boolean started(Context c) {

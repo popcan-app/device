@@ -69,6 +69,13 @@ public final class BrowserWindowsTest {
         check("none", BrowserWindows.newest(all, 2, false), null);
     }
 
+    private static void kept() {
+        List<BrowserWindows.Window> all = Arrays.asList(idle(1, 1), idle(2, 2), idle(3, 3), idle(4, 4));
+        check("the shared window behind another session stays", BrowserWindows.room(all, BrowserWindows.kept(Arrays.asList(all.get(0)), ids(4)), 4), Collections.singletonList(2));
+        BrowserWindows.Window elsewhere = new BrowserWindows.Window(1, 3, true, false, true, 1);
+        check("a shared window of another display does not", BrowserWindows.room(all, BrowserWindows.kept(Arrays.asList(elsewhere), ids(4)), 4), Collections.singletonList(1));
+    }
+
     private static void arrival() {
         BrowserWindows.Arrival a = new BrowserWindows.Arrival(ids(1));
         check("nothing yet", a.stays(ids(1), true, 0), null);
@@ -96,6 +103,7 @@ public final class BrowserWindowsTest {
         limit();
         room();
         newest();
+        kept();
         arrival();
         if (failures > 0) System.exit(1);
         System.out.println("BrowserWindowsTest ok");
