@@ -189,6 +189,35 @@ func TestApplyPersistsAndReloads(t *testing.T) {
 	}
 }
 
+func TestLoadFinishesAChange(t *testing.T) {
+	d, k := newDaemon(t)
+	call(t, d, `{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102}],"uids":{"10123":{"route":"pl"}}}}`)
+	k.socks = []sock{{uid: 10123, proto: tcp, local: netip.MustParseAddrPort("10.0.0.2:40000"), remote: netip.MustParseAddrPort("192.0.2.1:443")}}
+	again := func() *fakeKernel {
+		k := &fakeKernel{socks: k.socks}
+		(&daemon{k: k, caps: d.caps, path: d.path, logf: t.Logf}).load()
+		return k
+	}
+	if k := again(); len(k.applied) != 1 || len(k.killed) != 0 {
+		t.Errorf("after a change that was done: applied %d times, closed %v", len(k.applied), k.killed)
+	}
+	if err := d.save(State{}); err != nil {
+		t.Fatal(err)
+	}
+	if k := again(); len(k.applied) != 2 || len(k.killed) != 1 {
+		t.Errorf("after a change that was not: applied %d times, closed %v", len(k.applied), k.killed)
+	}
+	if k := again(); len(k.applied) != 1 || len(k.killed) != 0 {
+		t.Errorf("once more: applied %d times, closed %v", len(k.applied), k.killed)
+	}
+	if err := os.WriteFile(d.appliedPath(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if k := again(); len(k.applied) != 1 || len(k.killed) != 0 {
+		t.Errorf("without a record: applied %d times, closed %v", len(k.applied), k.killed)
+	}
+}
+
 func TestLoadCorruptState(t *testing.T) {
 	d, k := newDaemon(t)
 	if err := os.WriteFile(d.path, []byte(`{"uids":{"0":{"route":"x"}}}`), 0o600); err != nil {

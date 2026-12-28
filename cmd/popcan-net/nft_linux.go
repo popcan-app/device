@@ -146,6 +146,10 @@ func exprs(r rule, e env) ([]expr.Any, error) {
 			out = append(out, &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: 13, Len: 1},
 				&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 1, Mask: []byte{0x04}, Xor: []byte{0}}, eq([]byte{0x04}),
 				&expr.Ct{Register: 1, Key: expr.CtKeySTATE}, masked(expr.CtStateBitINVALID, 0), ne(binaryutil.NativeEndian.PutUint32(0)))
+		case opResumed:
+			out = append(out, &expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: 13, Len: 1},
+				&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 1, Mask: []byte{0x06}, Xor: []byte{0}}, eq([]byte{0}),
+				&expr.Ct{Register: 1, Key: expr.CtKeySTATE}, masked(expr.CtStateBitNEW|expr.CtStateBitINVALID, 0), ne(binaryutil.NativeEndian.PutUint32(0)))
 		case opAnyApp:
 			out = append(out, uidRange(firstAppUID, ^uint32(0))...)
 		case opEcho:
@@ -380,7 +384,7 @@ func applyTable(rs Ruleset) error {
 
 func ourTables() []*nftables.Table { return append(dnsTables(), table()) }
 
-func addKept(c *nftables.Conn, rs Ruleset) error {
+func addKept(c *nftables.Conn, rs Ruleset, progs map[string]int) error {
 	if len(rs.Kept) == 0 {
 		return nil
 	}
@@ -389,11 +393,11 @@ func addKept(c *nftables.Conn, rs Ruleset) error {
 	for _, ch := range chains {
 		c.FlushChain(ch)
 	}
-	return addRules(c, t, rs.Kept, chains, env{})
+	return addRules(c, t, rs.Kept, chains, env{progs: progs})
 }
 
 func addAll(c *nftables.Conn, rs Ruleset, progs map[string]int) error {
-	if err := addKept(c, rs); err != nil {
+	if err := addKept(c, rs, progs); err != nil {
 		return err
 	}
 	if rs.routed() {

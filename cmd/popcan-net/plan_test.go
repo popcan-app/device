@@ -241,7 +241,7 @@ func TestCompileResolverRoutes(t *testing.T) {
 	}
 	caps := Caps{Redirect: true, TProxy: true, IPv6: true, DNS: true}
 	rs := compile(s, caps)
-	want := map[string][]uint32{progDNS: {10130}, routeProg("pl"): {10123, 20123}, routeProg("de"): {10124}, routeProg("us"): {10125}, progLeak: {aidMedia, aidDNS}, progOthers: nil}
+	want := map[string][]uint32{progDNS: {10130}, routeProg("pl"): {10123, 20123}, routeProg("de"): {10124}, routeProg("us"): {10125}, progLeak: {aidMedia, aidDNS}, progOthers: nil, progApps: nil}
 	if len(rs.Progs) != len(want) {
 		t.Fatalf("programs %+v", rs.Progs)
 	}
@@ -282,7 +282,7 @@ func TestCompileResolverRoutes(t *testing.T) {
 		}
 	}
 	direct, _ := decodeState([]byte(`{"routes":[],"mitm":{"tcp":8181},"uids":{"10131":{"route":"direct","mitm":true}}}`))
-	if rs := compile(direct, Caps{Redirect: true, DNS: true}); len(rs.Progs) != 0 {
+	if rs := compile(direct, Caps{Redirect: true, DNS: true}); len(rs.Progs) != 1 || rs.Progs[0].Name != progApps {
 		t.Errorf("mitm on direct apps rejects resolver lookups: %+v", rs.Progs)
 	}
 }

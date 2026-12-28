@@ -1637,6 +1637,9 @@ Found with it, and mended:
 - **Multicast groups.** The kernel reports a joined group to the network in a packet without an owner, so the group a routed app joined was named there. While an app is on a route, only the groups of mDNS and of neighbour discovery are reported. IGMPv3 and MLDv2 put several groups in one report; the phone now speaks IGMPv2 and MLDv1, with one group in each.
 - **A lost address.** A listener's answer to an address the phone has just lost went out to the network with its content: UDP of a TPROXY listener over IPv4 and IPv6, and TCP over IPv6 (IPv4 refuses to send from 127.0.0.1). These answers are now dropped.
 
+- **A connection the app has closed.** What it had not sent yet is still under way. The kernel no longer names an owner for such a socket, so it can't be closed with the others, and once conntrack had forgotten it, the rest went to the real destination. `popcan_kept` now drops it by the owner the socket program sees. A direct app's closed connection that conntrack no longer knows is dropped too; behind the server's own NAT it would not have got through.
+- **Killed in between.** popcan-net stopped between storing a state and closing what it ends left those connections open for good. It now also keeps the last state it was done with (`applied.json`), and at its start finishes the change from there.
+
 174 left a doubt: whether the last acknowledgement of a closed connection, which bears the mark, is lost when the phone has no default network. It is not. The accepted connection has the mark of the app's network (`tcp_fwmark_accept`), so the acknowledgement has both and takes that network.
 
 | Option | Why not |
@@ -1657,6 +1660,9 @@ Found with it, and mended:
 | Reports that name a group a routed app joined or left (5 groups) | 18, each of 4 runs | none, 8 runs; mDNS and neighbours' groups still reported |
 | Answers of a listener after the phone lost its address | UDP over IPv4 1, UDP and TCP over IPv6 9 or 10, each run | none, 8 runs |
 | Connections whose end the listener still waits for without a default network (400) | 0 | 0 |
+| 500 bytes each of two connections closed on the route, forgotten by conntrack before the route ends | both left | none, 3 ways a route ends |
+| Connections of a route that ended while popcan-net was killed | stay open, their next data leaves | closed at its start |
+| Time of the change with 0, 1,000, 5,000 and 10,000 open connections | | 0.12, 0.17, 0.32 and 0.52 s |
 
 **Not verified**: a phone with these rules, arm64, other kernels.
 

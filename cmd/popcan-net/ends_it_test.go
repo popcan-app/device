@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -198,4 +199,125 @@ func TestKernelDirectConnectionsOutliveARouteThatEnds(t *testing.T) {
 	over.Store(true)
 	wg.Wait()
 	t.Logf("%d answers", asked.Load())
+}
+
+func forgetful(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"established", "close_wait", "fin_wait", "last_ack"} {
+		if err := os.WriteFile("/proc/sys/net/netfilter/nf_conntrack_tcp_timeout_"+name, []byte("1"), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestKernelRouteEndClosesAnySocket(t *testing.T) {
+	_, apply := sharedPorts(t)
+	apply(sharedUIDs)
+	fds := map[string]int{}
+	as := func(name string, uid, fam, typ, proto, port int, to unix.Sockaddr) {
+		fd, err := unix.Socket(fam, typ, proto)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		t.Cleanup(func() { unix.Close(fd) })
+		if err := unix.Fchown(fd, uid, uid); err != nil {
+			t.Fatal(err)
+		}
+		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEPORT, 1)
+		_ = unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 300000})
+		_, local := sockAddr(map[int]string{unix.AF_INET: "0.0.0.0", unix.AF_INET6: "::"}[fam], port)
+		if err := unix.Bind(fd, local); err != nil {
+			t.Fatal(err)
+		}
+		if err := connect(fd, to); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		fds[name] = fd
+	}
+	_, far4 := sockAddr(farAddr, 7000)
+	both := &unix.SockaddrInet6{Port: 7000}
+	copy(both.Addr[:], net.ParseIP(farAddr).To16())
+	for i, typ := range []int{unix.SOCK_STREAM, unix.SOCK_DGRAM} {
+		fd := socketOf(t, 10123, unix.AF_INET6, typ, 63000+i)
+		t.Cleanup(func() { unix.Close(fd) })
+		if err := connect(fd, both); err != nil {
+			t.Fatal(err)
+		}
+		fds[fmt.Sprintf("an IPv6 socket to an IPv4 address, type %d", typ)] = fd
+	}
+	for i := range 3 {
+		as(fmt.Sprintf("the same addresses, %d", i), 10123, unix.AF_INET, unix.SOCK_DGRAM, 0, 63002, far4)
+	}
+	u := watchUplink(t, 63000, 63002)
+	apply(``)
+	for name, fd := range fds {
+		if _, err := read(fd, make([]byte, 16)); err != unix.ECONNABORTED {
+			t.Errorf("%s: read %v", name, err)
+		}
+		if _, err := unix.Write(fd, []byte("network")); err == nil {
+			t.Errorf("%s takes more", name)
+		}
+	}
+	if n, what := u.took(); n > 0 {
+		t.Errorf("%d packets went past the route:%s", n, what)
+	}
+}
+
+func TestKernelClosedOnTheRouteThatEnds(t *testing.T) {
+	_, apply := sharedPorts(t)
+	forgetful(t)
+	for i, then := range []string{``, `"10130":{"dns":true}`, `"10124":{"route":"de"}`} {
+		first := 63100 + 10*i
+		apply(sharedUIDs)
+		nft(t, fmt.Sprintf("add table inet hold; add chain inet hold out { type filter hook output priority -300; }; add rule inet hold out tcp sport %d-%d tcp flags & (fin | psh) != 0 drop", first, first+1))
+		t.Cleanup(func() { _ = exec.Command("nft", "delete table inet hold").Run() })
+		for n, ip := range []string{farAddr, farAddr6} {
+			fd := open(t, 10123, unix.SOCK_STREAM, first+n, ip, 7000)
+			if _, err := unix.Write(fd, make([]byte, 500)); err != nil {
+				t.Fatal(err)
+			}
+			_ = unix.Shutdown(fd, unix.SHUT_RDWR)
+			unix.Close(fd)
+		}
+		time.Sleep(2500 * time.Millisecond)
+		u := watchUplink(t, first, first+1)
+		apply(then)
+		nft(t, "delete table inet hold")
+		time.Sleep(4 * time.Second)
+		if n, what := u.took(); n > 0 {
+			t.Errorf("then %s: %d packets of connections closed on the route went past it:%s", then, n, what)
+		}
+	}
+}
+
+type interrupted struct{ linuxKernel }
+
+func (interrupted) destroy(func(sock) bool) (int, error) { return 0, nil }
+
+func TestKernelRouteEndsWhilePopcanNetIsKilled(t *testing.T) {
+	d, apply := sharedPorts(t)
+	answering(t, "de", 7103)
+	forgetful(t)
+	apply(sharedUIDs)
+	fds := []int{open(t, 10123, unix.SOCK_STREAM, 63200, farAddr, 7000), open(t, 10123, unix.SOCK_DGRAM, 63201, farAddr6, 7000), open(t, 10124, unix.SOCK_STREAM, 63202, farAddr, 7000)}
+	time.Sleep(1500 * time.Millisecond)
+	u := watchUplink(t, 63200, 63202)
+	noted, err := os.ReadFile(d.appliedPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.k = interrupted{}
+	apply(`"10124":{"route":"fr"}`)
+	if err := os.WriteFile(d.appliedPath(), noted, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	(&daemon{k: linuxKernel{}, caps: d.caps, path: d.path, logf: t.Logf}).load()
+	for i, fd := range fds {
+		if _, err := unix.Write(fd, []byte("network")); err == nil {
+			t.Errorf("connection %d outlived its route", i)
+		}
+	}
+	if n, what := u.took(); n > 0 {
+		t.Errorf("%d packets went past the route that ended:%s", n, what)
+	}
 }

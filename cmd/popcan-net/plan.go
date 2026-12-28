@@ -97,6 +97,7 @@ const (
 	opFromLoop6
 	opReply
 	opAnyRoute
+	opResumed
 )
 
 const (
@@ -179,6 +180,7 @@ const (
 	progDNS    = "dns"
 	progLeak   = "resolver"
 	progOthers = "others"
+	progApps   = "apps"
 )
 
 func routeProg(id string) string { return "route_" + id }
@@ -306,7 +308,10 @@ func dnsChains(port int, caps Caps, six bool) []chain {
 //
 // A listener's own answer goes to the address the app had. When the phone has
 // lost it, that is an address of the network.
-func kept(rs Ruleset) []chain {
+//
+// A connection its app has closed has no owner for sock_diag and for skuid, so
+// it is not closed with its route. Nothing of it leaves without an entry.
+func kept(rs Ruleset, caps Caps) []chain {
 	if rs.empty() {
 		return nil
 	}
@@ -321,6 +326,10 @@ func kept(rs Ruleset) []chain {
 			{{op: opForeign}, {op: opReply}, {op: opAnyRoute}, {op: opDrop}},
 			{{op: opL4proto, n: tcp}, {op: opStrayReset}, {op: opAnyApp}, {op: opDrop}},
 		}},
+	}
+	if caps.owners() {
+		out[1].rules = append(out[1].rules, rule{{op: opOwned}, {op: opAccept}},
+			rule{{op: opL4proto, n: tcp}, {op: opResumed}, {op: opBPF, s: progApps}, {op: opDrop}})
 	}
 	if rs.redirects() {
 		out = append(out, chain{name: "out", kind: hNat, hook: "output", priority: -100, rules: []rule{{{op: opAccept}}, {{op: opRedirect, n: 9}}}})
@@ -407,7 +416,10 @@ func ledChains(s State, caps Caps) []chain {
 
 func compile(s State, caps Caps) Ruleset {
 	rs := steer(s, caps)
-	rs.Kept = kept(rs)
+	rs.Kept = kept(rs, caps)
+	if len(rs.Kept) > 0 && caps.owners() {
+		rs.Progs = append(rs.Progs, Prog{Name: progApps, Rest: true, Unlisted: true})
+	}
 	return rs
 }
 
@@ -816,6 +828,8 @@ func (s stmt) String() string {
 		return fmt.Sprintf("meta mark set meta mark | 0x%08x", echoBit)
 	case opStrayReset:
 		return "tcp flags & rst == rst ct state invalid"
+	case opResumed:
+		return "tcp flags & (syn | rst) == 0x0 ct state invalid,new"
 	case opAnyApp:
 		return fmt.Sprintf("meta skuid >= %d", firstAppUID)
 	case opEcho:

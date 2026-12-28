@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -31,6 +32,7 @@ type daemon struct {
 	path    string
 	state   State
 	applied State
+	noted   []byte
 	err     error
 	logf    func(format string, a ...any)
 	g       *guardian
@@ -73,26 +75,41 @@ type status struct {
 	Held      []uint32 `json:"held,omitempty"`
 }
 
-func (d *daemon) load() {
-	b, err := os.ReadFile(d.path)
+func (d *daemon) read(path string) (State, bool) {
+	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		d.state = State{}
-	} else if err != nil {
-		d.logf("read %s: %v", d.path, err)
-	} else if s, err := decodeState(b); err != nil {
-		d.logf("ignoring %s: %v", d.path, err)
-	} else {
-		d.state = s
+		return State{}, false
 	}
-	d.state = numbered(d.state, State{Routes: d.numbers()})
+	s, bad := State{}, err
+	if err == nil {
+		s, bad = decodeState(b)
+	}
+	if bad != nil {
+		d.logf("ignoring %s: %v", path, bad)
+		return State{}, false
+	}
+	return s, true
+}
+
+// load takes up where an earlier popcan-net was stopped, also between a new
+// state and the end of the connections it closes.
+func (d *daemon) load() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.err = d.k.apply(compile(d.state, d.caps))
-	if d.err != nil {
-		d.logf("apply: %v", d.err)
-	} else {
-		d.applied = d.state
+	numbers := State{Routes: d.numbers()}
+	s, _ := d.read(d.path)
+	d.state = numbered(s, numbers)
+	d.applied = d.state
+	if s, ok := d.read(d.appliedPath()); ok {
+		d.applied = numbered(s, d.state, numbers)
 	}
+	if d.err = d.change(); d.err != nil {
+		d.logf("apply: %v", d.err)
+	}
+}
+
+func (d *daemon) appliedPath() string {
+	return filepath.Join(filepath.Dir(d.path), "applied.json")
 }
 
 func (d *daemon) numbersPath() string {
@@ -232,6 +249,13 @@ func (d *daemon) change() error {
 		return err
 	}
 	d.closeMoved()
+	if b, err := d.state.encode(); err != nil || bytes.Equal(b, d.noted) {
+		return err
+	} else if err := replace(d.appliedPath(), b); err != nil {
+		d.logf("persist: %v", err)
+	} else {
+		d.noted = b
+	}
 	return nil
 }
 

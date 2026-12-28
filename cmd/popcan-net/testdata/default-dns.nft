@@ -1,4 +1,5 @@
 # bpf @dns: the socket's owner is one of { 10123, 10000-29999 except { 10124 }, app uids of users 1 to 999 except { 10124 } }
+# bpf @apps: the socket's owner is one of { 10000-29999 except {  }, app uids of users 1 to 999 except {  } }
 table ip popcan_dns {
 	chain out {
 		type nat hook output priority -110; policy accept;
@@ -47,6 +48,8 @@ table inet popcan_kept {
 		ip6 saddr ::1 drop
 		fib saddr type != local ct direction reply ct mark & 0x1f000000 != 0 drop
 		meta l4proto tcp tcp flags & rst == rst ct state invalid meta skuid >= 10000 drop
+		meta skuid >= 0 accept
+		meta l4proto tcp tcp flags & (syn | rst) == 0x0 ct state invalid,new xt match "bpf" @apps drop
 	}
 	chain out {
 		type nat hook output priority -100; policy accept;
