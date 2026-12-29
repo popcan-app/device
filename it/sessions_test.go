@@ -92,8 +92,9 @@ func TestBrowserSessions(t *testing.T) {
 			t.Fatalf("browser.open %s in %q: %+v %v", path, session, w, err)
 		}
 		pg := waitPage(t, display, path)
-		if pg.Title != "who="+want || pg.Session != session {
-			t.Fatalf("%s on display %d in %q: %+v, want who=%s", path, display, session, pg, want)
+		waitTitle(t, pg.Page, "who="+want, 20*time.Second)
+		if pg.Session != session {
+			t.Fatalf("%s on display %d in %q: %+v", path, display, session, pg)
 		}
 		return pg
 	}
@@ -119,16 +120,25 @@ func TestBrowserSessions(t *testing.T) {
 			t.Fatalf("two windows of one session: %+v %v, want %s", md, err, pg.URL)
 		}
 	}
+	if err := dev.BrowserClose(owner, proto.BrowserClose{Display: d.ID}); err != nil {
+		t.Fatalf("browser.close: %v", err)
+	}
 
 	see(d.ID, "it-a", "/set/a", "nobody")
 	see(d.ID, "it-a", "/a", "a")
 	see(d.ID, "", "/shared", "shared")
+	if err := dev.BrowserClose(owner, proto.BrowserClose{Display: d.ID}); err != nil {
+		t.Fatalf("browser.close: %v", err)
+	}
 	see(d.ID, "it-a", "/a", "a")
 	see(0, "it-b", "/b", "nobody")
 	all := sessions()
 	a := all["it-a"]
 	if !slices.Contains(a.Sites, "127.0.0.1") || len(a.Pages) == 0 || a.Bytes == 0 || len(all["it-b"].Sites) != 0 || !slices.Contains(all[""].Sites, "127.0.0.1") {
 		t.Fatalf("sessions: %+v", all)
+	}
+	if err := dev.BrowserClose(owner, proto.BrowserClose{Display: 0}); err != nil {
+		t.Fatalf("browser.close: %v", err)
 	}
 
 	agent := proto.AsAgent(owner)
