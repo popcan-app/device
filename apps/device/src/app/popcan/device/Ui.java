@@ -484,7 +484,7 @@ final class Ui {
     }
 
     private static boolean asked(int id, int display) {
-        return display < 0 || id == display;
+        return display < 0 ? !Displays.hidden(id) : id == display;
     }
 
     // Android leaves a window out for good when others cover it.
