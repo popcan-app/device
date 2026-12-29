@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"strings"
 	"sync/atomic"
@@ -169,6 +170,9 @@ func inNameOf(t *testing.T, ip string, port int, to unix.Sockaddr, data string) 
 
 func TestKernelAddressLost(t *testing.T) {
 	_, apply := sharedPorts(t)
+	if err := os.WriteFile("/proc/sys/net/ipv4/conf/far0/promote_secondaries", []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	accepted := make(chan net.Conn, 1)
 	for _, at := range []string{"127.0.0.1:7103", "[::1]:7103"} {
 		l, err := net.Listen("tcp", at)
@@ -186,14 +190,14 @@ func TestKernelAddressLost(t *testing.T) {
 			}
 		}()
 	}
-	run := func(args string) {
+	run := func(t *testing.T, args string) {
 		t.Helper()
 		if out, err := exec.Command("ip", strings.Fields(args)...).CombinedOutput(); err != nil {
 			t.Fatalf("ip %s: %v %s", args, err, out)
 		}
 	}
-	run("addr add 198.51.100.77/24 dev far0")
-	run("-6 addr add fd99::77/64 dev far0 nodad")
+	run(t, "addr add 198.51.100.77/24 dev far0")
+	run(t, "-6 addr add fd99::77/64 dev far0 nodad")
 	port := 63000
 	for i, a := range []struct{ far, first, again, back string }{
 		{farAddr, "198.51.100.1/24", "route replace 198.51.100.1 via " + farAddr, "route del 198.51.100.1"},
@@ -201,7 +205,7 @@ func TestKernelAddressLost(t *testing.T) {
 	} {
 		for _, then := range []string{sharedUIDs, ``} {
 			t.Run(a.far+" "+then, func(t *testing.T) {
-				run("addr replace " + a.first + " dev far0" + []string{"", " nodad"}[i])
+				run(t, "addr replace "+a.first+" dev far0"+[]string{"", " nodad"}[i])
 				time.Sleep(50 * time.Millisecond)
 				apply(sharedUIDs)
 				own, _, _ := net.ParseCIDR(a.first)
@@ -227,9 +231,9 @@ func TestKernelAddressLost(t *testing.T) {
 				defer c.Close()
 				u := watchUplink(t, 7000, 7103)
 				w := watchUplink(t, port, port)
-				run("addr del " + a.first + " dev far0")
-				run(a.again)
-				defer run(a.back)
+				run(t, "addr del "+a.first+" dev far0")
+				run(t, a.again)
+				defer run(t, a.back)
 				_, werr := c.Write([]byte("an answer"))
 				apply(then)
 				_, err := c.Write([]byte("an answer"))
