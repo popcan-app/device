@@ -14,14 +14,14 @@ system-image:
 
 # Chromium and its WebView from github.com/popcan-app/browser.
 chromium:
-  release: v1.0.0
+  release: v1.1.0
   version: 160.0.8195.60
   sha256:
-    amd64: f3cf2037df7f114229c01a6a19f875acb68dc8772f042c14ad126be37c0ba0f8
-    arm64: 98fbf057e271de7560a6580578657b3406caef42e05ba6b9c3b74c30a1c07069
+    amd64: a2357ebeff439206767eeca3a5b6a0c70be332510340f3ec3ed65fb976f35064
+    arm64: de3f454433f1a686ccca767b820e7df1d8fce118a5aedf96f1fc0b7ed0255631
   webview-sha256:
-    amd64: fb2498b9140cc13ff13f3db2d0d4aa7598265e39387f416dcaba80e8dae9801c
-    arm64: 6963c3de80ef9a750f8bfb86cf91b21e8a5b800ab8d2559f05a8cfad7f0612e2
+    amd64: 47f3ae20aaefcc47d7e0bd9c56cb2f754762d58942dcbfe3e200c12949135c8b
+    arm64: b75451f13ca71c60a055cf36fe00448f7ad476436114aa8ba096a183c3185f54
 
 # microG's GmsCore and FakeStore, rebuilt and signed by github.com/popcan-app/services.
 services:
