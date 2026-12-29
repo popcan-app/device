@@ -16,21 +16,25 @@ import (
 )
 
 type fakeKernel struct {
-	applied  []Ruleset
-	fail     error
-	flushed  []int
-	broken   bool
-	dns      bool
-	socks    []sock
-	killed   []sock
-	destroys int
-	closing  func()
+	applied    []Ruleset
+	fail       error
+	flushed    []int
+	broken     bool
+	dns        bool
+	socks      []sock
+	killed     []sock
+	destroys   int
+	destroyErr error
+	closing    func()
 }
 
 func (k *fakeKernel) destroy(match func(sock) bool) (int, error) {
 	k.destroys++
 	if k.closing != nil {
 		k.closing()
+	}
+	if k.destroyErr != nil {
+		return 0, k.destroyErr
 	}
 	before := len(k.killed)
 	for _, s := range k.socks {
@@ -436,5 +440,69 @@ func TestRouteNumbersOutliveARestart(t *testing.T) {
 	d.load()
 	if d.state.Routes[0].number != 1 || d.state.Routes[1].number != 2 {
 		t.Errorf("with a broken file: %+v", d.state.Routes)
+	}
+}
+
+func TestRouteEndStaysHeldWhenDestroyFails(t *testing.T) {
+	d, k := newDaemon(t)
+	call(t, d, `{"method":"apply","params":{"routes":[{"id":"pl","tcp":7102}],"uids":{"10123":{"route":"pl"}}}}`)
+	before, err := os.ReadFile(d.appliedPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.socks = []sock{{uid: 10123, proto: tcp, remote: netip.MustParseAddrPort("192.0.2.9:22")}}
+	k.applied, k.killed = nil, nil
+	k.destroyErr = errors.New("netlink busy")
+
+	r := call(t, d, `{"method":"apply","params":{}}`)
+	var st status
+	if err := json.Unmarshal(r.Result.(json.RawMessage), &st); err != nil {
+		t.Fatal(err)
+	}
+	if !r.OK || st.Applied || !strings.Contains(st.Error, "netlink busy") {
+		t.Fatalf("status after destroy failure: ok=%t %+v", r.OK, st)
+	}
+	if len(k.applied) != 1 || !strings.Contains(k.applied[0].Text(), "10123 : goto "+closedAll) {
+		t.Fatalf("expected leaving reject ruleset only, got %d applies", len(k.applied))
+	}
+	if len(k.killed) != 0 || !d.applied.routed() {
+		t.Fatalf("advanced state on destroy failure: killed=%d applied.routed=%t", len(k.killed), d.applied.routed())
+	}
+	afterFail, err := os.ReadFile(d.appliedPath())
+	if err != nil || !bytes.Equal(before, afterFail) {
+		t.Fatalf("applied.json changed on destroy failure: %v %s", err, afterFail)
+	}
+
+	d.reconcile()
+	if d.status().Applied || len(k.applied) != 2 || !strings.Contains(k.applied[1].Text(), "10123 : goto "+closedAll) {
+		t.Fatalf("reconcile opened direct while destroy still fails: %+v applies=%d", d.status(), len(k.applied))
+	}
+
+	k.destroyErr = nil
+	k.closing = func() {
+		k.closing = nil
+		k.fail = errors.New("transient")
+	}
+	d.reconcile()
+	if d.status().Applied || len(k.killed) != 1 || !d.applied.routed() {
+		t.Fatalf("advanced state when final apply failed: %+v killed=%d applied.routed=%t", d.status(), len(k.killed), d.applied.routed())
+	}
+	afterStep2Fail, err := os.ReadFile(d.appliedPath())
+	if err != nil || !bytes.Equal(before, afterStep2Fail) {
+		t.Fatalf("applied.json changed when final apply failed: %v %s", err, afterStep2Fail)
+	}
+
+	k.fail = nil
+	k.socks = nil
+	d.reconcile()
+	if st := d.status(); !st.Applied || st.Error != "" || d.applied.routed() {
+		t.Fatalf("reconcile did not finish route end: %+v applied.routed=%t", st, d.applied.routed())
+	}
+	if !k.applied[len(k.applied)-1].empty() {
+		t.Fatalf("last applied ruleset is not empty")
+	}
+	final, err := os.ReadFile(d.appliedPath())
+	if err != nil || bytes.Equal(before, final) {
+		t.Fatalf("applied.json not updated after success: %v %s", err, final)
 	}
 }

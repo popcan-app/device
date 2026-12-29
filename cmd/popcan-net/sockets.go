@@ -31,11 +31,11 @@ func moved(old, now State) func(sock) bool {
 			return !slices.Contains(before, s.uid)
 		}
 		was, held := old.choice(s.uid)
-		is, _ := now.choice(s.uid)
+		is, nowHeld := now.choice(s.uid)
 		if held {
 			return false
 		}
-		if is.Route != was.Route {
+		if nowHeld || is.Route != was.Route {
 			return true
 		}
 		if !is.Mitm || was.Mitm {

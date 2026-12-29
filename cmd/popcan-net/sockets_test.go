@@ -45,6 +45,8 @@ func TestMoved(t *testing.T) {
 		{"the default's route ends", `"default":{"route":"pl"},"uids":{}`, `"uids":{}`, conn(10123, tcp, "192.0.2.9:22"), true},
 		{"the default's route ends, listed as direct", `"default":{"route":"pl"},"uids":{"10123":{}}`, `"uids":{}`, conn(10123, tcp, "192.0.2.9:22"), false},
 		{"route to nothing", `"default":{"route":"pl"},"uids":{}`, `"default":{"reject":true},"uids":{}`, conn(10123, tcp, "192.0.2.9:22"), true},
+		{"direct to nothing", `"uids":{}`, `"default":{"reject":true},"uids":{}`, conn(10123, tcp, "192.0.2.9:22"), true},
+		{"nothing to nothing", `"default":{"reject":true},"uids":{}`, `"default":{"reject":true},"uids":{}`, conn(10123, tcp, "192.0.2.9:22"), false},
 		{"default to a route", `"uids":{}`, `"default":{"route":"pl"},"uids":{}`, conn(10123, tcp, "192.0.2.9:22"), true},
 		{"listed as the default was", `"default":{"route":"pl"},"uids":{}`, `"default":{"route":"pl"},"uids":{"10123":{"route":"pl"}}`, conn(10123, tcp, "192.0.2.9:22"), false},
 		{"default changes, own choice doesn't", `"uids":{}`, `"default":{"route":"pl"},"uids":{"10123":{}}`, conn(10123, tcp, "192.0.2.9:22"), false},

@@ -239,16 +239,24 @@ func (d *daemon) listen() (changed chan struct{}, stop func()) {
 }
 
 func (d *daemon) change() error {
-	if s, ends := leaving(d.applied, d.state); ends {
+	s, ends := leaving(d.applied, d.state)
+	if ends {
 		if err := d.k.apply(compile(s, d.caps)); err != nil {
 			return err
 		}
-		d.closeMoved()
+		if err := d.closeMoved(); err != nil {
+			return err
+		}
 	}
 	if err := d.k.apply(compile(d.state, d.caps)); err != nil {
 		return err
 	}
-	d.closeMoved()
+	if !ends {
+		if err := d.closeMoved(); err != nil {
+			return err
+		}
+	}
+	d.applied = d.state
 	if b, err := d.state.encode(); err != nil || bytes.Equal(b, d.noted) {
 		return err
 	} else if err := replace(d.appliedPath(), b); err != nil {
@@ -259,17 +267,17 @@ func (d *daemon) change() error {
 	return nil
 }
 
-func (d *daemon) closeMoved() {
+func (d *daemon) closeMoved() error {
 	if reflect.DeepEqual(d.applied, d.state) {
-		return
+		return nil
 	}
-	old := d.applied
-	d.applied = d.state
-	if n, err := d.k.destroy(moved(old, d.state)); err != nil {
+	if n, err := d.k.destroy(moved(d.applied, d.state)); err != nil {
 		d.logf("close moved connections: %v", err)
+		return err
 	} else if n > 0 {
 		d.logf("closed %d connections of apps whose route or mitm changed", n)
 	}
+	return nil
 }
 
 func (d *daemon) syncGuard() {
