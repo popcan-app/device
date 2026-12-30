@@ -53,6 +53,8 @@ one 'invoke-virtual {v1}, Lcom/android/server/display/VirtualDisplayAdapter$Virt
 one 'invoke-static {v0}, Lcom/android/server/display/PopcanDisplays;.keepOn:(Lcom/android/server/display/DisplayDeviceInfo;)Lcom/android/server/display/DisplayDeviceInfo;'
 one 'invoke-static {}, Lcom/android/server/pm/UserTypeFactory;.getDefaultTypeProfileCloneBase:()Lcom/android/server/pm/UserTypeDetails$Builder;'
 one 'invoke-static {v0}, Lcom/android/server/pm/PopcanProfiles;.cloneBuilder:(Lcom/android/server/pm/UserTypeDetails$Builder;)Lcom/android/server/pm/UserTypeDetails$Builder;'
+one 'invoke-virtual {v1, v2, v3}, Lcom/android/server/pm/UserManagerService;.getApplicationRestrictionsForUserBase:(Ljava/lang/String;I)Landroid/os/Bundle;'
+one 'invoke-static {v0, v2}, Lcom/android/server/pm/PopcanBrowser;.restrictions:(Landroid/os/Bundle;Ljava/lang/String;)Landroid/os/Bundle;'
 one 'invoke-virtual {v1, v2, v3}, Lcom/android/server/clipboard/ClipboardService;.getIntendingUserIdBase:(Ljava/lang/String;I)I'
 one 'invoke-static {v0, v3}, Lcom/android/server/clipboard/PopcanClipboard;.intendingUser:(II)I'
 one 'invoke-virtual {v1, v2}, Lcom/android/server/clipboard/ClipboardService;.getRelatedProfilesBase:(I)Ljava/util/List;'
@@ -96,13 +98,14 @@ grep -q "com.android.server.pm.ComputerEngine.generatePackageInfoBase:(Lcom/andr
 grep -q 'com.android.server.wm.Dimmer$DimState.makeDimLayerBase:()Landroid/view/SurfaceControl;' dump.txt
 helpers="patched/classes$((n + 1)).dex"
 for cls in \
-  SignatureOverride PopcanServices PopcanInstalls PopcanTouches PopcanDisplays PopcanProfiles PopcanClipboard PopcanLocation PopcanStorage \
+  SignatureOverride PopcanServices PopcanInstalls PopcanBrowser PopcanTouches PopcanDisplays PopcanProfiles PopcanClipboard PopcanLocation PopcanStorage \
   ../PopcanBluetooth ../PopcanTelephony ../PopcanBluetoothManagerStub ../PopcanBluetoothAdapterStub \
   ../PopcanBluetoothScanStub ../PopcanBluetoothGattStub ../PopcanTelephonyStub ../PopcanSubStub ../PopcanPhoneSubInfoStub; do
   case "$cls" in
     SignatureOverride) desc="Lcom/android/server/pm/SignatureOverride;" ;;
     PopcanServices) desc="Lcom/android/server/pm/PopcanServices;" ;;
     PopcanInstalls) desc="Lcom/android/server/pm/PopcanInstalls;" ;;
+    PopcanBrowser) desc="Lcom/android/server/pm/PopcanBrowser;" ;;
     PopcanTouches) desc="Lcom/android/server/wm/PopcanTouches;" ;;
     PopcanDisplays) desc="Lcom/android/server/display/PopcanDisplays;" ;;
     PopcanProfiles) desc="Lcom/android/server/pm/PopcanProfiles;" ;;

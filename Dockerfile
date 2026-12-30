@@ -328,6 +328,8 @@ ARG WEBVIEW_SHA256_AMD64
 ARG WEBVIEW_SHA256_ARM64
 COPY build/chromium/fetch.sh /
 RUN sh /fetch.sh
+COPY build/chromium/policies.sh build/services/src/com/android/server/pm/PopcanBrowser.java /
+RUN sh /policies.sh /out/chromium.apk /PopcanBrowser.java
 
 FROM sdk AS microg
 ARG TARGETARCH

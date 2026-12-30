@@ -51,6 +51,7 @@ public final class Patch {
     static final String SURFACE = "Landroid/view/SurfaceControl;";
     static final String DISPLAY_INFO = "Lcom/android/server/display/DisplayDeviceInfo;";
     static final String USER_BUILDER = "Lcom/android/server/pm/UserTypeDetails$Builder;";
+    static final String BUNDLE = "Landroid/os/Bundle;";
     static final String LOCATION = "Landroid/location/Location;";
     static final String LAST_LOC_REQ = "Landroid/location/LastLocationRequest;";
     static final String SYSTEM_SERVICE = "Lcom/android/server/SystemService;";
@@ -95,6 +96,8 @@ public final class Patch {
                     List.of(), DISPLAY_INFO, Patch::keepDisplayOn),
             new Target("Lcom/android/server/pm/UserTypeFactory;", "getDefaultTypeProfileClone",
                     List.of(), USER_BUILDER, Patch::cloneProfile),
+            new Target("Lcom/android/server/pm/UserManagerService;", "getApplicationRestrictionsForUser",
+                    List.of("Ljava/lang/String;", "I"), BUNDLE, Patch::browserPolicies),
             new Target("Lcom/android/server/clipboard/ClipboardService;", "getIntendingUserId",
                     List.of("Ljava/lang/String;", "I"), "I", Patch::clipboardUser),
             new Target("Lcom/android/server/clipboard/ClipboardService;", "getRelatedProfiles",
@@ -465,6 +468,18 @@ public final class Patch {
                 new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0, base),
                 new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
                 new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0, hook),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
+    }
+
+    static List<Method> browserPolicies(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", params(m), BUNDLE);
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/pm/PopcanBrowser;", "restrictions",
+                List.of(BUNDLE, "Ljava/lang/String;"), BUNDLE);
+        return List.of(renamed(m), body(m, 4,
+                new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 3, 1, 2, 3, 0, 0, base),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 2, 0, 0, 0, hook),
                 new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
                 new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)));
     }
