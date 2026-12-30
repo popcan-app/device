@@ -8,9 +8,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func watchFolder(t *testing.T) (string, chan saved) {
@@ -144,14 +148,27 @@ func TestOutboxKeepsWhatNobodyTook(t *testing.T) {
 	for i := range maxUnsent + 10 {
 		out.add(saved{Path: strconv.Itoa(i)})
 	}
-	if s := read(false); len(s) != maxUnsent || s[0].Path != "10" {
+	if s := read(false); len(s) != maxBatch || s[0].Path != "10" {
 		t.Fatalf("%d, from %s", len(s), s[0].Path)
 	}
 	out.add(saved{Path: "last"})
-	if s := read(true); s[0].Path != "11" || s[len(s)-1].Path != "last" {
-		t.Fatalf("after a break: %d", len(s))
+	if s := read(true); len(s) != maxBatch || s[0].Path != "11" {
+		t.Fatalf("after a break: %d, from %s", len(s), s[0].Path)
 	}
-	if left := out.take(); left != nil {
-		t.Fatalf("kept %d that were taken", len(left))
+	var left []saved
+	for batch := out.take(); len(batch) > 0; batch = out.take() {
+		left = append(left, batch...)
+	}
+	if len(left) != maxUnsent-maxBatch || left[len(left)-1].Path != "last" {
+		t.Fatalf("%d left", len(left))
+	}
+}
+
+func TestBatchOfTheLongestNamesFitsALine(t *testing.T) {
+	const line = 24 << 20 // DataHelper.MAX_LINE of the system app
+	long := strings.Repeat("<", unix.PathMax)
+	b, err := json.Marshal(slices.Repeat([]saved{{User: 999, Path: long, From: long}}, maxBatch))
+	if err != nil || len(b) >= line {
+		t.Fatalf("%d bytes, %v", len(b), err)
 	}
 }

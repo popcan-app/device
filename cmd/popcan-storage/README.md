@@ -17,6 +17,6 @@ The helper looks which processes have files below `/storage/emulated/<profile>` 
 
 ## `@popcan.saved`
 
-The system app connects and is told which files on the shared storage of any user became whole. Only root and the uids that `internal/peer` admits get an answer. Each line is a JSON array of `{user, path, size, mtime}`, or `{user, path, from}` for a file that only got another name; the client answers each line with one byte once it has it. What nobody took is kept, the newest 5,000, and sent to the next client.
+The system app connects and is told which files on the shared storage of any user became whole. Only root and the uids that `internal/peer` admits get an answer. Each line is a JSON array of at most 250 of `{user, path, size, mtime}`, or `{user, path, from}` for a file that only got another name; the client answers each line with one byte once it has it. What nobody took is kept, the newest 5,000, and sent to the next client.
 
 The helper watches every folder below `/data/media` with inotify, under the FUSE layer, so it sees what apps write by a path and through the media store alike. Hidden folders, `Android/data` and `Android/obb` are left out, and at most 20,000 folders are watched. A file is whole when it was closed after writing and has not changed for 2 s, or 300 ms after it got its final name. Empty files, hidden ones and names of unfinished downloads are not told. A file written again is told again, at most once a minute. When the kernel drops events, the helper looks at every folder once and tells what changed in the last minute.

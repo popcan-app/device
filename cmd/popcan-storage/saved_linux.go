@@ -26,6 +26,7 @@ const (
 
 	maxFolders = 20_000
 	maxUnsent  = 5000
+	maxBatch   = 250
 	pairFor    = time.Second
 
 	folderMask = unix.IN_CLOSE_WRITE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO | unix.IN_CREATE | unix.IN_DELETE | unix.IN_ONLYDIR | unix.IN_DONT_FOLLOW
@@ -263,9 +264,7 @@ type outbox struct {
 func (o *outbox) add(s saved) {
 	o.mu.Lock()
 	o.lines = append(o.lines, s)
-	if len(o.lines) > maxUnsent {
-		o.lines = o.lines[len(o.lines)-maxUnsent:]
-	}
+	o.lines = o.lines[max(0, len(o.lines)-maxUnsent):]
 	o.mu.Unlock()
 	select {
 	case o.wake <- struct{}{}:
@@ -276,8 +275,9 @@ func (o *outbox) add(s saved) {
 func (o *outbox) take() []saved {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	out := o.lines
-	o.lines = nil
+	n := min(len(o.lines), maxBatch)
+	out := o.lines[:n:n]
+	o.lines = o.lines[n:]
 	return out
 }
 
@@ -285,6 +285,7 @@ func (o *outbox) back(s []saved) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.lines = append(s, o.lines...)
+	o.lines = o.lines[max(0, len(o.lines)-maxUnsent):]
 }
 
 // send tells one client until it goes; it answers each batch with a byte once it has it.
