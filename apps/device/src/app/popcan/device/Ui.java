@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -1410,6 +1411,7 @@ final class Ui {
         if ((action.equals("copy") || action.equals("cut")) && withheld(n)) {
             throw new Server.Failure("rejected", "the app marks this element as sensitive");
         }
+        Prints.acted(Set.of(Math.max(0, displayOf(n))));
         boolean ok;
         String via = "accessibility";
         switch (action) {
@@ -1663,6 +1665,7 @@ final class Ui {
         int max = Math.min(p.optInt("maxScrolls", 20), 100);
         JSONObject sel = new JSONObject(p.toString()).put("visibleOnly", false);
         fresh(p.optInt("display", -1));
+        boolean acted = false;
         for (int i = 0; i <= max; i++) {
             long start = SystemClock.uptimeMillis();
             List<Match> ms = search(sel, 1);
@@ -1676,6 +1679,8 @@ final class Ui {
             }
             AccessibilityNodeInfo container = p.has("container") ? resolve(p.getString("container")).node : scrollable(p);
             if (container != null) reachable(container);
+            if (container != null && !acted) Prints.acted(Set.of(Math.max(0, displayOf(container))));
+            acted = true;
             if (container == null || !container.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) break;
             pause(displayOf(container), 300);
         }

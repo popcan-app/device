@@ -84,8 +84,13 @@ final class Web {
         JSONArray targets = page.startsWith("webview") ? null : forward("targets", new JSONObject()).optJSONArray("targets");
         for (int i = 0; targets != null && i < targets.length(); i++) {
             JSONObject t = targets.getJSONObject(i);
-            if (page.equals(t.optString("page")) && t.has("displayId") && t.has("slot")) Browser.front(app, t.getInt("displayId"), t.getString("slot"));
+            if (!page.equals(t.optString("page")) || !t.has("displayId")) continue;
+            Prints.acted(Set.of(t.getInt("displayId")));
+            if (t.has("slot")) Browser.front(app, t.getInt("displayId"), t.getString("slot"));
         }
+        int pid = AgentPolicy.processOf(page);
+        List<ActivityManager.RunningAppProcessInfo> processes = pid < 0 ? null : app.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (processes != null) for (ActivityManager.RunningAppProcessInfo i : processes) if (i.pid == pid) Prints.acted(Agents.shownOn(app, i.uid));
         return forward("navigate", p);
     }
 

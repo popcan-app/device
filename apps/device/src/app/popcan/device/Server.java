@@ -196,7 +196,7 @@ final class Server {
             String as = req.optString("as", "");
             if (!as.isEmpty() && !as.equals("agent")) throw new Failure("bad_request", "as: agent or nothing");
             Reach.allow(method, !as.isEmpty(), params);
-            Prints.called(method, params);
+            h = Prints.counted(method, h);
             JSONObject result = as.isEmpty() ? Agents.owner(method, params, h) : Agents.handle(app, method, params, h);
             Reach.allow(method, !as.isEmpty(), params);
             res.put("ok", true);

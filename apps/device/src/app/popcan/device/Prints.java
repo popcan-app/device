@@ -6,15 +6,46 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Tells the print spooler whether a print of a browser was asked for. */
 public class Prints extends ContentProvider {
     private static final PrintTouch touch = new PrintTouch();
 
-    static void called(String method, JSONObject p) {
-        if (!PrintTouch.acts(method)) return;
-        touch.note(PrintTouch.display(method, p.opt("display") instanceof Number ? (Integer) p.optInt("display") : null), SystemClock.elapsedRealtime());
+    /** Counts a call before it is carried out, because a page may print before the call returns. */
+    static Server.Handler counted(String method, Server.Handler h) {
+        if (!PrintTouch.acts(method)) return h;
+        return p -> {
+            List<String> events = new ArrayList<>();
+            JSONArray all = p.optJSONArray("events");
+            for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i) != null) events.add(all.getJSONObject(i).optString("type"));
+            if (!PrintTouch.begins(method, p.optString("action"), events)) return h.handle(p);
+            PrintTouch.Act act = touch.note(displays(method, p), SystemClock.elapsedRealtime());
+            try {
+                return h.handle(p);
+            } catch (Server.Failure f) {
+                if (PrintTouch.nothingDone(f.code)) touch.undo(act);
+                throw f;
+            }
+        };
+    }
+
+    /** For the calls that learn only on their way where they act. */
+    static void acted(Set<Integer> displays) {
+        touch.note(displays, SystemClock.elapsedRealtime());
+    }
+
+    private static Set<Integer> displays(String method, JSONObject p) throws Exception {
+        if (method.startsWith("ime.") && !p.has("display")) return Agents.shownOn(App.instance, Ime.boundUid());
+        if (!method.startsWith("notifications.")) return Set.of(p.optInt("display", 0));
+        Set<Integer> out = new HashSet<>(AgentPolicy.typedOn(Agents.shown(App.instance), AgentPolicy.ofKey(p.optString("key")), p.optInt("user", 0)));
+        out.add(0);
+        return out;
     }
 
     @Override

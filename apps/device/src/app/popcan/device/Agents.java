@@ -86,9 +86,21 @@ final class Agents {
         app(Ime.editorPackage());
         int uid = Ime.boundUid();
         typing.set(uid);
+        apps(packages(app, uid));
+        for (int display : shownOn(app, uid)) screen(display);
+    }
+
+    private static List<String> packages(App app, int uid) {
         String[] of = uid < 0 ? null : app.getPackageManager().getPackagesForUid(uid);
-        List<String> packages = of == null ? Collections.emptyList() : Arrays.asList(of);
-        apps(packages);
+        return of == null ? Collections.emptyList() : Arrays.asList(of);
+    }
+
+    /** The displays where an app shows; every display when that is not known. */
+    static Set<Integer> shownOn(App app, int uid) {
+        return AgentPolicy.typedOn(shown(app), packages(app, uid), uid / 100000);
+    }
+
+    static List<AgentPolicy.Front> shown(App app) {
         List<AgentPolicy.Front> shown = new ArrayList<>();
         for (ActivityManager.RunningTaskInfo t : app.getSystemService(ActivityManager.class).getRunningTasks(100)) {
             if (!t.isVisible()) continue;
@@ -96,7 +108,7 @@ final class Agents {
                 if (c != null) shown.add(new AgentPolicy.Front(Browser.display(t), Browser.user(t), c.getPackageName()));
             }
         }
-        for (int display : AgentPolicy.typedOn(shown, packages, uid / 100000)) screen(display);
+        return shown;
     }
 
     /** The app whose keyboard was checked for this call, null when nothing is kept from agents. */
