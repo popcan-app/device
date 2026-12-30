@@ -1764,7 +1764,8 @@ None of these was built; they were ruled out on paper.
 - WebView ignores the cancellation signal. Its callback is cleared only in `didExportPdf` and when the WebView is destroyed; both call us first and clear it in the same turn of the main thread, so a write that we ask for after the answer finds it free.
 - The answer still comes after a cancel, a time limit or the end of the activity: Android's `PrintDocumentAdapterDelegate` has a field for the callback it would drop then, but never sets it.
 - Chromium's `PrintSession.onFinish` drops the callback, and a late result of its renderer would then count for the next session of the window. So the spooler calls `finish()` only after the answer. Until then Chromium takes no other print from that window.
-- The spooler closes its end of the pipe when a job ends, so a late write fails at once instead of blocking.
+- After the end of a job the spooler goes on reading the pipe and drops what comes, so a late write does not block. A closed pipe means that nobody writes any more: 10 seconds later the turn goes on without an answer.
+- Many apps say nothing more once their activity is closed. If such an app told how many pages its document has, the turn goes on at once: WebView and Chromium never tell it, and only they were found to refuse a second write.
 
 An app that never answers gets its waiting and new jobs back as failed after two minutes, and prints again in a new process; everything else in it goes on. The spooler stays while an answer is owed, otherwise it would forget it.
 

@@ -33,10 +33,13 @@ import java.io.IOException;
 /** Prints the ways apps do; "how" is the way or the fault, the job's end is logged. */
 public class PrintActivity extends Activity {
     private static final String TAG = "PopcanProbe";
+    private static boolean exporting;
+    private static ParcelFileDescriptor kept;
     private final Handler main = new Handler(Looper.getMainLooper());
     private String id, how, name;
     private WebView web;
     private Runnable touched;
+    private int ended;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -50,6 +53,8 @@ public class PrintActivity extends Activity {
         }
         if (how.equals("web")) web();
         else if (how.equals("helper")) helper();
+        else if (how.equals("exported")) follow(job(name, exporter(100)), 0);
+        else if (how.equals("away")) away();
         else if (how.equals("twice")) twice();
         else if (how.equals("again")) again();
         else if (how.equals("burst")) burst();
@@ -62,37 +67,45 @@ public class PrintActivity extends Activity {
     }
 
     private void twice() {
-        Exporter e = new Exporter();
-        PrintJob one = job(name + " 1", e.pages(1500)), two = job(name + " 2", e.pages(1500));
+        PrintJob one = job(name + " 1", exporter(1500)), two = job(name + " 2", exporter(1500));
         watch(one, "1", () -> watch(two, "2", this::finish));
     }
 
+    private void away() {
+        job(name, exporter(6000));
+        main.postDelayed(this::finish, 2500);
+    }
+
     private void again() {
-        Exporter e = new Exporter();
-        PrintJob one = job(name + " 1", e.pages(6000));
+        PrintJob one = job(name + " 1", exporter(6000));
         main.postDelayed(() -> {
             one.cancel();
-            PrintJob two = job(name + " 2", e.pages(100));
+            PrintJob two = job(name + " 2", exporter(100));
             watch(one, "1", () -> {
-                log("1 still writes " + e.pending);
+                log("1 still writes " + exporting);
                 watch(two, "2", this::finish);
             });
         }, 2500);
     }
 
     private void burst() {
-        Exporter e = new Exporter();
         for (int i = 1; i <= 10; i++) {
-            String n = "" + i;
-            watch(job(name + " " + n, e.pages(-1)), n, () -> {});
+            ends(job(name + " " + i, exporter(-1)));
         }
+    }
+
+    private void ends(PrintJob j) {
+        if (end(j) == null) main.postDelayed(() -> ends(j), 100);
+        else log("ended " + ++ended + " " + end(j));
     }
 
     private void browser() {
         asBrowser(true);
-        Exporter e = new Exporter();
-        watch(job(name + " 1", e.pages(100)), "1", () -> watch(job(name + " 2", e.pages(100)), "2", () -> {
-            touched = () -> watch(job(name + " 3", e.pages(100)), "3", this::finish);
+        watch(job(name + " 1", exporter(100)), "1", () -> watch(job(name + " 2", exporter(100)), "2", () -> {
+            touched = () -> watch(job(name + " 3", exporter(100)), "3", () -> {
+                asBrowser(false);
+                finish();
+            });
             log("waits for a touch");
         }));
     }
@@ -183,28 +196,26 @@ public class PrintActivity extends Activity {
     }
 
     /** Writes as a WebView does: one document at a time, deaf to a cancel, and a second one ends the app. */
-    private final class Exporter {
-        private boolean pending;
-
-        PrintDocumentAdapter pages(long ms) {
-            return new Pages(1) {
-                @Override
-                public void onWrite(PageRange[] pages, ParcelFileDescriptor to, CancellationSignal cancel, WriteResultCallback done) {
-                    if (pending) throw new IllegalStateException("printing is already pending");
-                    pending = true;
-                    if (ms < 0) return;
-                    main.postDelayed(() -> {
-                        try (FileOutputStream out = new FileOutputStream(to.getFileDescriptor())) {
-                            write(out);
-                            done.onWriteFinished(new PageRange[] {PageRange.ALL_PAGES});
-                        } catch (IOException e) {
-                            done.onWriteFailed(null);
-                        }
-                        pending = false;
-                    }, ms);
-                }
-            };
-        }
+    private PrintDocumentAdapter exporter(long ms) {
+        return new Pages(PrintDocumentInfo.PAGE_COUNT_UNKNOWN) {
+            @Override
+            public void onWrite(PageRange[] pages, ParcelFileDescriptor to, CancellationSignal cancel, WriteResultCallback done) {
+                if (exporting) throw new IllegalStateException("printing is already pending");
+                exporting = true;
+                kept = to;
+                if (ms < 0) return;
+                main.postDelayed(() -> {
+                    try (FileOutputStream out = new FileOutputStream(to.getFileDescriptor())) {
+                        write(out);
+                        done.onWriteFinished(new PageRange[] {PageRange.ALL_PAGES});
+                    } catch (IOException e) {
+                        done.onWriteFailed(null);
+                    }
+                    log("ended its writing");
+                    exporting = false;
+                }, ms);
+            }
+        };
     }
 
     private class Pages extends PrintDocumentAdapter {
@@ -264,7 +275,7 @@ public class PrintActivity extends Activity {
             PrintedPdfDocument d = new PrintedPdfDocument(PrintActivity.this, attributes);
             Paint p = new Paint();
             p.setTextSize(18);
-            for (int i = 0; i < count; i++) {
+            for (int i = 0; i < Math.max(1, count); i++) {
                 PdfDocument.Page page = d.startPage(i);
                 Canvas c = page.getCanvas();
                 c.drawText(name + " " + (i + 1), 72, 72, p);

@@ -83,6 +83,7 @@ final class Run implements Runnable {
                 @Override
                 public void onDestroy() {
                     stop(PrintJobInfo.STATE_CANCELED, "the app closed what it prints");
+                    if (countsPages()) answered();
                 }
             });
         } catch (RemoteException e) {
@@ -92,6 +93,11 @@ final class Run implements Runnable {
 
     synchronized boolean stopped() {
         return stopped != null;
+    }
+
+    /** A WebView and Chromium never say how many pages there are. Another app that closed its page often says nothing more. */
+    private synchronized boolean countsPages() {
+        return laidOut != null && laidOut.getPageCount() != PrintDocumentInfo.PAGE_COUNT_UNKNOWN;
     }
 
     private void answered() {
@@ -257,7 +263,8 @@ final class Run implements Runnable {
 
     private void write(File pdf) throws Exception {
         ParcelFileDescriptor[] ends = ParcelFileDescriptor.createPipe();
-        try (ParcelFileDescriptor in = ends[0]; FileOutputStream out = new FileOutputStream(pdf)) {
+        ParcelFileDescriptor in = ends[0];
+        try (FileOutputStream out = new FileOutputStream(pdf)) {
             try (ParcelFileDescriptor to = ends[1]) {
                 synchronized (this) {
                     check();
@@ -297,6 +304,8 @@ final class Run implements Runnable {
             }
             copy(in, out);
             out.getFD().sync();
+        } finally {
+            Jobs.later(() -> drain(in));
         }
         long size = pdf.length();
         try (RandomAccessFile f = new RandomAccessFile(pdf, "r")) {
@@ -308,10 +317,25 @@ final class Run implements Runnable {
         }
     }
 
+    private synchronized boolean owes() {
+        return owed;
+    }
+
+    /** An app that let go of the pipe writes no more, even if it never says so. */
+    private void drain(ParcelFileDescriptor in) {
+        byte[] buf = new byte[1 << 16];
+        try (in) {
+            while (owes()) {
+                if (poll(in, (int) CLOSE_MS) == 0 || Os.read(in.getFileDescriptor(), buf, 0, buf.length) > 0) continue;
+                SystemClock.sleep(CLOSE_MS);
+                answered();
+            }
+        } catch (IOException | ErrnoException e) {
+            Log.w(Jobs.TAG, "the pipe of " + app + ": " + e);
+        }
+    }
+
     private void copy(ParcelFileDescriptor in, OutputStream out) throws Exception {
-        StructPollfd fd = new StructPollfd();
-        fd.fd = in.getFileDescriptor();
-        fd.events = (short) OsConstants.POLLIN;
         byte[] buf = new byte[1 << 16];
         long start = SystemClock.elapsedRealtime(), heard = start, said = 0, total = 0;
         for (;;) {
@@ -322,7 +346,7 @@ final class Run implements Runnable {
             }
             if (said != 0 && now - Math.max(said, heard) > CLOSE_MS) return;
             if (now - heard > SILENT_MS || now - start > WRITE_MS) throw new Stopped(PrintJobInfo.STATE_FAILED, "the app stopped writing");
-            if (poll(fd) == 0) continue;
+            if (poll(in, 200) == 0) continue;
             int n = Os.read(in.getFileDescriptor(), buf, 0, buf.length);
             if (n <= 0) break;
             heard = SystemClock.elapsedRealtime();
@@ -340,9 +364,12 @@ final class Run implements Runnable {
         }
     }
 
-    private static int poll(StructPollfd fd) throws ErrnoException {
+    private static int poll(ParcelFileDescriptor in, int ms) throws ErrnoException {
+        StructPollfd fd = new StructPollfd();
+        fd.fd = in.getFileDescriptor();
+        fd.events = (short) OsConstants.POLLIN;
         try {
-            return Os.poll(new StructPollfd[] {fd}, 200);
+            return Os.poll(new StructPollfd[] {fd}, ms);
         } catch (ErrnoException e) {
             if (e.errno == OsConstants.EINTR) return 0;
             throw e;

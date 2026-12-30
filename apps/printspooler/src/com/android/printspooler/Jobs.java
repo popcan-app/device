@@ -65,6 +65,10 @@ final class Jobs {
         }
     }
 
+    static void later(Runnable r) {
+        lane.execute(r);
+    }
+
     /** A job that ends while it waits needs no turn. */
     static void leave(Run run) {
         if (turns.leave(run.app, run)) lane.execute(run);
