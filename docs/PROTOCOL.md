@@ -2239,7 +2239,7 @@ With feature `filesSaved` the device says which files apps leave on the shared s
 - `package` is the app that printed, asked for the download or created the file; it is missing when Android does not know. `own:true` marks a file written over `@popcan.files`; such a file has no `package`.
 - A file is announced once, when it is whole: published in the media store, or closed by the app that wrote it. Empty files, hidden files and names of unfinished downloads (`.part`, `.tmp`, `.crdownload` and the like) are left out until they get their final name. Moving or renaming a file that was announced says nothing. A file written anew is announced again, at most once a minute.
 - `files.saved` collects what comes within a second, at most 50 files; `more:true` says that there are others, which `files.recent {after:<id of the last one>}` gives. `last` is the newest id of the phone.
-- The device keeps the last 2000 for 30 days, over restarts too. After a break a client asks `files.recent` with the last id it has seen. A `last` below that id means that the phone's data was reset: start again from 0.
+- The device keeps the last 2000 for 30 days, over restarts too; fewer when their paths are very long. After a break a client asks `files.recent` with the last id it has seen. A `last` below that id means that the phone's data was reset: start again from 0.
 
 Names, paths and types come from apps and web pages and are untrusted display text.
 

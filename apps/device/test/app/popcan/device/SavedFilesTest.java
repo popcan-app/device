@@ -39,6 +39,13 @@ public final class SavedFilesTest {
         same("ids go on", old.last(), 4L);
         for (int i = 0; i < SavedFiles.MAX + 5; i++) old.add(row(0, "/many" + i, 1, 6000));
         same("bounded", old.size(), SavedFiles.MAX);
+        String deep = "/" + "x".repeat(4000);
+        for (int i = 0; i < SavedFiles.MAX; i++) old.add(row(0, deep + i, 1, 7000));
+        old.moved(0, deep + (SavedFiles.MAX - 1), deep + "moved");
+        String text = old.text(7000);
+        same("bounded with long names", text.length() <= SavedFiles.MAX_TEXT + 64 && old.size() > 100, true);
+        same("the newest stay", SavedFiles.read(text).last(), old.last());
+        same("read back with long names", SavedFiles.read(text).text(7000), text);
 
         same("a print", Arrays.toString(SavedFiles.whose("com.android.printspooler", null, "android-app://com.example.a", "/Download/a.pdf")), "[print, com.example.a]");
         same("an app that says so", Arrays.toString(SavedFiles.whose("com.example.b", null, "android-app://com.example.a", "/Download/a.pdf")), "[saved, com.example.b]");

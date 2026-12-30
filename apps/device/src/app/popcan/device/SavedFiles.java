@@ -9,7 +9,7 @@ import java.util.Locale;
 
 /** The files apps left on the shared storage, oldest first; the text form is one line for each change. */
 final class SavedFiles {
-    static final int MAX = 2000;
+    static final int MAX = 2000, MAX_TEXT = 1 << 20;
     static final long KEEP_MS = 30L * 24 * 3600 * 1000;
     static final String SPOOLER = "com.android.printspooler", CHROMIUM = "org.chromium.chrome";
     private static final String ASKER = "android-app://";
@@ -37,7 +37,7 @@ final class SavedFiles {
     }
 
     private final ArrayDeque<Row> rows = new ArrayDeque<>();
-    private long last;
+    private long last, text;
 
     long last() {
         return last;
@@ -53,24 +53,42 @@ final class SavedFiles {
             if (o.user == r.user && o.path.equals(r.path) && o.size == r.size && o.mtime == r.mtime) return null;
         }
         r.id = ++last;
-        rows.add(r);
-        trim(r.time);
-        return line(r);
+        String line = line(r);
+        keep(r, line);
+        return line;
     }
 
     String moved(int user, String from, String to) {
         boolean any = false;
         for (Row r : rows) {
             if (r.user == user && r.path.equals(from)) {
+                text -= line(r).length();
                 r.path = to;
+                text += line(r).length();
                 any = true;
             }
         }
+        cut();
         return any ? "m\t" + user + "\t" + pack(from) + "\t" + pack(to) + "\n" : null;
     }
 
     private void trim(long now) {
-        while (rows.size() > MAX || !rows.isEmpty() && rows.peek().time < now - KEEP_MS) rows.poll();
+        cut();
+        while (!rows.isEmpty() && rows.peek().time < now - KEEP_MS) drop();
+    }
+
+    private void cut() {
+        while (rows.size() > MAX || text > MAX_TEXT) drop();
+    }
+
+    private void drop() {
+        text -= line(rows.poll()).length();
+    }
+
+    private void keep(Row r, String line) {
+        rows.add(r);
+        text += line.length();
+        trim(r.time);
     }
 
     List<Row> after(long after, long since, int limit) {
@@ -104,8 +122,7 @@ final class SavedFiles {
                             Long.parseLong(f[7]), Long.parseLong(f[8]), Long.parseLong(f[9]), f[10].equals("1"));
                     r.id = Long.parseLong(f[1]);
                     s.last = Math.max(s.last, r.id);
-                    s.rows.add(r);
-                    s.trim(r.time);
+                    s.keep(r, line(r));
                 }
             } catch (IllegalArgumentException ignored) {
             }
