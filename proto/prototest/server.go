@@ -52,6 +52,8 @@ type State struct {
 	Sessions       []proto.BrowserSession
 	Fetched        map[string]proto.WebFetched
 	Files          map[string][]byte
+	UserFiles      map[int]map[string][]byte
+	Saved          []proto.SavedFile
 	Logs           []proto.LogEntry
 	Clip           proto.Clip
 	Visibility     []proto.ContactsVisibilityRule
@@ -513,6 +515,7 @@ func (s *Server) serveFiles(nc net.Conn) {
 	}
 	var h struct {
 		Op     string `json:"op"`
+		User   int    `json:"user"`
 		Path   string `json:"path"`
 		Offset int64  `json:"offset"`
 		Size   *int64 `json:"size"`
@@ -528,10 +531,17 @@ func (s *Server) serveFiles(nc net.Conn) {
 		refuse(nc, proto.CodeRejected)
 		return
 	}
+	s.mu.Lock()
+	files, err := s.files(h.User)
+	s.mu.Unlock()
+	if err != nil {
+		refuse(nc, proto.CodeNotFound)
+		return
+	}
 	switch h.Op {
 	case "read":
 		s.mu.Lock()
-		data, ok := s.st.Files[p]
+		data, ok := files[p]
 		s.mu.Unlock()
 		if !ok {
 			refuse(nc, proto.CodeNotFound)
@@ -554,7 +564,7 @@ func (s *Server) serveFiles(nc net.Conn) {
 			return
 		}
 		same := func() bool {
-			data, ok := s.st.Files[p]
+			data, ok := files[p]
 			return h.Expect == nil || ok && *h.Expect == proto.FileExpect{Size: int64(len(data))}
 		}
 		s.mu.Lock()
@@ -577,7 +587,7 @@ func (s *Server) serveFiles(nc net.Conn) {
 			refuse(nc, proto.CodeConflict)
 			return
 		}
-		old := s.st.Files[p]
+		old := files[p]
 		data := buf.Bytes()
 		if h.Offset > 0 && h.Offset <= int64(len(old)) {
 			data = append(slices.Clone(old[:h.Offset]), data...)
@@ -585,13 +595,69 @@ func (s *Server) serveFiles(nc net.Conn) {
 				data = append(data, old[rest:]...)
 			}
 		}
-		s.st.Files[p] = data
+		files[p] = data
 		s.mu.Unlock()
+		if slices.Contains(s.State().Hello.Features, proto.FeatureFilesSaved) {
+			s.announce(proto.SavedFile{User: h.User, Kind: proto.SavedByApp, Path: p, Size: int64(len(data)), Own: true})
+		}
 		sum := sha256.Sum256(buf.Bytes())
-		_ = reply(nc, map[string]any{"ok": true, "path": p, "size": buf.Len(), "total": len(data), "sha256": hex.EncodeToString(sum[:])})
+		_ = reply(nc, map[string]any{"ok": true, "user": h.User, "path": p, "size": buf.Len(), "total": len(data), "sha256": hex.EncodeToString(sum[:])})
 	default:
 		refuse(nc, proto.CodeBadParams)
 	}
+}
+
+// files needs s.mu.
+func (s *Server) files(user int) (map[string][]byte, error) {
+	if user == 0 {
+		return s.st.Files, nil
+	}
+	if !slices.ContainsFunc(s.st.Profiles, func(p proto.Profile) bool { return p.User == user }) {
+		return nil, notFound()
+	}
+	if s.st.UserFiles == nil {
+		s.st.UserFiles = map[int]map[string][]byte{}
+	}
+	if s.st.UserFiles[user] == nil {
+		s.st.UserFiles[user] = map[string][]byte{}
+	}
+	return s.st.UserFiles[user], nil
+}
+
+// SaveFile puts a file on the shared storage as an app would and announces it. The ID, the size and a missing time are filled in.
+func (s *Server) SaveFile(f proto.SavedFile, data []byte) (proto.SavedFile, error) {
+	s.mu.Lock()
+	files, err := s.files(f.User)
+	if err == nil {
+		files[f.Path] = slices.Clone(data)
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return f, err
+	}
+	f.Size = int64(len(data))
+	return s.announce(f), nil
+}
+
+func (s *Server) announce(f proto.SavedFile) proto.SavedFile {
+	f = s.RecordFile(f)
+	s.Emit(proto.EventFilesSaved, proto.FilesSaved{Files: []proto.SavedFile{f}, Last: f.ID})
+	return f
+}
+
+// RecordFile adds to what files.recent answers without an event, as for a file saved while the client was away.
+func (s *Server) RecordFile(f proto.SavedFile) proto.SavedFile {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f.ID = 1
+	if n := len(s.st.Saved); n > 0 {
+		f.ID = s.st.Saved[n-1].ID + 1
+	}
+	if f.Time == 0 {
+		f.Time = time.Now().UnixMilli()
+	}
+	s.st.Saved = append(s.st.Saved, f)
+	return f
 }
 
 func (s *Server) serveScreen(nc net.Conn) {
@@ -726,11 +792,11 @@ func Frame(w, h, seed int) []byte {
 func bad() error      { return &proto.Error{Code: proto.CodeBadParams} }
 func notFound() error { return &proto.Error{Code: proto.CodeNotFound} }
 
-func (s *Server) dirExists(dir string) bool {
+func dirExists(files map[string][]byte, dir string) bool {
 	if dir == "/" {
 		return true
 	}
-	for p := range s.st.Files {
+	for p := range files {
 		if strings.HasPrefix(p, dir+"/") {
 			return true
 		}
@@ -738,10 +804,10 @@ func (s *Server) dirExists(dir string) bool {
 	return false
 }
 
-func (s *Server) listDir(dir string) []proto.FileEntry {
+func listDir(files map[string][]byte, dir string) []proto.FileEntry {
 	seen := map[string]proto.FileEntry{}
 	prefix := strings.TrimSuffix(dir, "/") + "/"
-	for p, data := range s.st.Files {
+	for p, data := range files {
 		if !strings.HasPrefix(p, prefix) {
 			continue
 		}
@@ -1359,11 +1425,15 @@ func (s *Server) builtin() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		all := s.listDir(dir)
+		files, err := s.files(p.User)
+		if err != nil {
+			return nil, err
+		}
+		all := listDir(files, dir)
 		total := len(all)
 		all = all[min(p.Offset, total):]
 		all = all[:min(len(all), or(p.Limit, 500))]
-		return proto.FileListing{Path: dir, Entries: all, Total: total}, nil
+		return proto.FileListing{User: p.User, Path: dir, Entries: all, Total: total}, nil
 	}
 	h["files.stat"] = func(c *Call) (any, error) {
 		var p proto.FilePath
@@ -1376,10 +1446,14 @@ func (s *Server) builtin() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if data, ok := s.st.Files[fp]; ok {
+		files, err := s.files(p.User)
+		if err != nil {
+			return nil, err
+		}
+		if data, ok := files[fp]; ok {
 			return proto.FileEntry{Path: fp, Type: "file", Size: int64(len(data))}, nil
 		}
-		if s.dirExists(fp) {
+		if dirExists(files, fp) {
 			return proto.FileEntry{Path: fp, Type: "dir"}, nil
 		}
 		return nil, notFound()
@@ -1395,11 +1469,15 @@ func (s *Server) builtin() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.dirExists(fp) {
-			return proto.FileMkdir{Path: fp}, nil
+		files, err := s.files(p.User)
+		if err != nil {
+			return nil, err
 		}
-		s.st.Files[fp+"/.dir"] = nil
-		return proto.FileMkdir{Path: fp, Created: true}, nil
+		if dirExists(files, fp) {
+			return proto.FileMkdir{User: p.User, Path: fp}, nil
+		}
+		files[fp+"/.dir"] = nil
+		return proto.FileMkdir{User: p.User, Path: fp, Created: true}, nil
 	}
 	h["files.move"] = func(c *Call) (any, error) {
 		var p proto.FileMove
@@ -1413,16 +1491,20 @@ func (s *Server) builtin() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		data, ok := s.st.Files[from]
+		files, err := s.files(p.User)
+		if err != nil {
+			return nil, err
+		}
+		data, ok := files[from]
 		if !ok {
 			return nil, notFound()
 		}
-		if _, exists := s.st.Files[to]; exists && !p.Overwrite {
+		if _, exists := files[to]; exists && !p.Overwrite {
 			return nil, &proto.Error{Code: proto.CodeConflict}
 		}
-		delete(s.st.Files, from)
-		s.st.Files[to] = data
-		return proto.FileMove{From: from, To: to}, nil
+		delete(files, from)
+		files[to] = data
+		return proto.FileMove{User: p.User, From: from, To: to}, nil
 	}
 	h["files.delete"] = func(c *Call) (any, error) {
 		var p proto.FileDelete
@@ -1435,12 +1517,16 @@ func (s *Server) builtin() {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if _, ok := s.st.Files[fp]; ok {
-			delete(s.st.Files, fp)
-			return proto.FileDeleted{Path: fp, Deleted: 1}, nil
+		files, err := s.files(p.User)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := files[fp]; ok {
+			delete(files, fp)
+			return proto.FileDeleted{User: p.User, Path: fp, Deleted: 1}, nil
 		}
 		n := 0
-		for k := range s.st.Files {
+		for k := range files {
 			if strings.HasPrefix(k, fp+"/") {
 				if !p.Recursive && !strings.HasSuffix(k, "/.dir") {
 					return nil, &proto.Error{Code: proto.CodeConflict}
@@ -1451,12 +1537,36 @@ func (s *Server) builtin() {
 		if n == 0 {
 			return nil, notFound()
 		}
-		for k := range s.st.Files {
+		for k := range files {
 			if strings.HasPrefix(k, fp+"/") {
-				delete(s.st.Files, k)
+				delete(files, k)
 			}
 		}
-		return proto.FileDeleted{Path: fp, Deleted: n}, nil
+		return proto.FileDeleted{User: p.User, Path: fp, Deleted: n}, nil
+	}
+	h["files.recent"] = func(c *Call) (any, error) {
+		var p proto.FilesRecentQuery
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		if p.After < 0 || p.Since < 0 || p.Limit < 0 || p.Limit > proto.MaxFilesRecent {
+			return nil, bad()
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		out := proto.FilesRecent{Files: []proto.SavedFile{}}
+		for _, f := range s.st.Saved {
+			out.Last = max(out.Last, f.ID)
+			if f.ID <= p.After || f.Time < p.Since {
+				continue
+			}
+			if len(out.Files) == or(p.Limit, 100) {
+				out.More = true
+				continue
+			}
+			out.Files = append(out.Files, f)
+		}
+		return out, nil
 	}
 	h["logs.read"] = func(c *Call) (any, error) {
 		var p proto.LogFilter

@@ -93,6 +93,9 @@ const (
 	FeatureNotificationUsers   = "notificationUsers"
 	FeatureBrowserSessions     = "browserSessions"
 	FeatureWebFetch            = "webFetch"
+	FeaturePrint               = "print"
+	FeatureFilesSaved          = "filesSaved"
+	FeatureFileUsers           = "fileUsers"
 )
 
 var Features = []string{
@@ -125,6 +128,7 @@ var Features = []string{
 	FeatureUIBrief, FeatureFileExpect, FeatureReadingModes,
 	FeatureCalendarAccounts, FeatureScreenFrames, FeatureCalendarOccurrences, FeatureProfileLogins, FeatureNotificationUsers,
 	FeatureBrowserSessions, FeatureWebFetch,
+	FeaturePrint, FeatureFilesSaved, FeatureFileUsers,
 }
 
 type Image struct {

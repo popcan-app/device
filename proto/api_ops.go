@@ -14,40 +14,90 @@ type FileEntry struct {
 }
 
 type FilesList struct {
+	User   int    `json:"user,omitempty"`
 	Path   string `json:"path,omitempty"`
 	Offset int    `json:"offset,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
 }
 
 type FileListing struct {
+	User    int         `json:"user,omitempty"`
 	Path    string      `json:"path"`
 	Entries []FileEntry `json:"entries"`
 	Total   int         `json:"total"`
 }
 
 type FilePath struct {
+	User int    `json:"user,omitempty"`
 	Path string `json:"path"`
 }
 
 type FileMkdir struct {
+	User    int    `json:"user,omitempty"`
 	Path    string `json:"path"`
 	Created bool   `json:"created"`
 }
 
 type FileMove struct {
+	User      int    `json:"user,omitempty"`
 	From      string `json:"from"`
 	To        string `json:"to"`
 	Overwrite bool   `json:"overwrite,omitempty"`
 }
 
 type FileDelete struct {
+	User      int    `json:"user,omitempty"`
 	Path      string `json:"path"`
 	Recursive bool   `json:"recursive,omitempty"`
 }
 
 type FileDeleted struct {
+	User    int    `json:"user,omitempty"`
 	Path    string `json:"path"`
 	Deleted int    `json:"deleted"`
+}
+
+const (
+	SavedPrint    = "print"
+	SavedDownload = "download"
+	SavedByApp    = "saved"
+
+	MaxFilesSaved  = 50
+	MaxFilesRecent = 500
+)
+
+// SavedFile is a file that became whole on the shared storage. Path is as in FilesList of User; it, Type and the bytes come from strangers.
+type SavedFile struct {
+	ID      int64  `json:"id"`
+	User    int    `json:"user,omitempty"`
+	Package string `json:"package,omitempty"`
+	Kind    string `json:"kind"`
+	Path    string `json:"path"`
+	Type    string `json:"type,omitempty"`
+	Size    int64  `json:"size"`
+	Time    int64  `json:"time"`
+	// Own says that the client wrote the file itself with WriteFile.
+	Own bool `json:"own,omitempty"`
+}
+
+// FilesSaved holds the oldest files not yet announced, at most MaxFilesSaved; with More the rest is read with FilesRecent after the last one.
+type FilesSaved struct {
+	Files []SavedFile `json:"files"`
+	Last  int64       `json:"last"`
+	More  bool        `json:"more,omitempty"`
+}
+
+type FilesRecentQuery struct {
+	After int64 `json:"after,omitempty"`
+	Since int64 `json:"since,omitempty"`
+	Limit int   `json:"limit,omitempty"`
+}
+
+// FilesRecent is oldest first. Last is the newest id the phone has given; one below the caller's After means that the phone was reset.
+type FilesRecent struct {
+	Files []SavedFile `json:"files"`
+	Last  int64       `json:"last"`
+	More  bool        `json:"more,omitempty"`
 }
 
 func (a API) FilesList(ctx context.Context, p FilesList) (FileListing, error) {
@@ -68,6 +118,10 @@ func (a API) FilesMove(ctx context.Context, p FileMove) (FileMove, error) {
 
 func (a API) FilesDelete(ctx context.Context, p FileDelete) (FileDeleted, error) {
 	return callWait[FileDeleted](ctx, a, "files.delete", p, 120000)
+}
+
+func (a API) FilesRecent(ctx context.Context, p FilesRecentQuery) (FilesRecent, error) {
+	return call[FilesRecent](ctx, a, "files.recent", p)
 }
 
 type LogFilter struct {

@@ -265,6 +265,7 @@ func (st *ScreenStream) ask(line string) error {
 func (st *ScreenStream) Close() error { return st.s.Close() }
 
 type FileRead struct {
+	User   int    `json:"user,omitempty"`
 	Path   string `json:"path"`
 	Offset int64  `json:"offset,omitempty"`
 	Size   *int64 `json:"size,omitempty"`
@@ -323,6 +324,7 @@ func (e *exactReader) Read(p []byte) (int, error) {
 }
 
 type FileWrite struct {
+	User   int    `json:"user,omitempty"`
 	Path   string `json:"path"`
 	Size   int64  `json:"size"`
 	Offset *int64 `json:"offset,omitempty"`
@@ -337,6 +339,7 @@ type FileExpect struct {
 }
 
 type FileWritten struct {
+	User   int    `json:"user,omitempty"`
 	Path   string `json:"path"`
 	Size   int64  `json:"size"`
 	Total  int64  `json:"total"`

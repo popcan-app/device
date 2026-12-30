@@ -61,7 +61,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","browserSessions","webFetch","downloadsByApp","downloadsRetry","netLog"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","browserSessions","webFetch","downloadsByApp","downloadsRetry","netLog","print","filesSaved","fileUsers"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -196,6 +196,9 @@ Features and what they bring, beyond the methods named after them:
 | `uiBrief` | `brief` in `ui.tree` ([UI tree](#ui-tree)) |
 | `readingModes` | `mode` of `a11y.set` is `hidden`, `visible` or `off`, the error `reading_off`, and `excludePackages` holds for the owner's reads too ([Reading the screen](#reading-the-screen)) |
 | `fileExpect` | `expect` in a write on `@popcan.files` ([Shared storage](#shared-storage)) |
+| `print` | printing makes a PDF in `Download` ([Printing](#printing)) |
+| `filesSaved` | `files.recent`, event `files.saved` ([Saved files](#saved-files)) |
+| `fileUsers` | `user` in `files.*` and on `@popcan.files` ([Shared storage](#shared-storage)) |
 | `calendarAccounts` | `calendar.accounts`, `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
 | `screenFrames` | `framing` in a request on `@popcan.screen` and `{"bitRate":n}` while it streams ([Screen streams](#screen-streams)) |
 | `calendarOccurrences` | `originalId` and `originalStart` in `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
@@ -381,11 +384,12 @@ may change.
 | `profiles.install` | `{package, user}` | `{package, user}`: links an already-installed package into a clone profile (`profiles`) |
 | `display.keyframe` | `{display?=0}` | `{display, streams}`: every [screen stream](#screen-streams) of that display sends a keyframe next |
 | `display.streams` | | `{streams:[{display, width, height, bitRate, maxFps, frames, bytes, since}]}` |
-| `files.list` | `{path?="/", offset?=0, limit?=500}` | `{path, entries:[{name, type, size, mtime}], total}`: see [Shared storage](#shared-storage) |
-| `files.stat` | `{path}` | `{path, type, size, mtime}` |
-| `files.mkdir` | `{path}` | `{path, created}`: with parents; `created:false` if it was there |
-| `files.move` | `{from, to, overwrite?=false}` | `{from, to}`: renames a file or directory, creating `to`'s parents |
-| `files.delete` | `{path, recursive?=false}` | `{path, deleted}`: a file, an empty directory, or a tree with `recursive` |
+| `files.list` | `{user?=0, path?="/", offset?=0, limit?=500}` | `{user?, path, entries:[{name, type, size, mtime}], total}`: see [Shared storage](#shared-storage) |
+| `files.stat` | `{user?=0, path}` | `{path, type, size, mtime}` |
+| `files.mkdir` | `{user?=0, path}` | `{user?, path, created}`: with parents; `created:false` if it was there |
+| `files.move` | `{user?=0, from, to, overwrite?=false}` | `{user?, from, to}`: renames a file or directory, creating `to`'s parents |
+| `files.delete` | `{user?=0, path, recursive?=false}` | `{user?, path, deleted}`: a file, an empty directory, or a tree with `recursive` |
+| `files.recent` | `{after?=0, since?=0, limit?=100}` | `{files:[SavedFile], last, more?}`: files saved after the id `after` and since the time `since`, oldest first, at most 500 ([Saved files](#saved-files)) |
 | `logs.read` | `{package?, uid?, pid?, since?, max?=500, level?="V", tag?\|tags?, buffers?}` | `{entries:[LogEntry], truncated}`: see [Logs](#logs) |
 | `appdata.databases` | `{package, user?=0}` | `{package, user?, databases:[{path, size, mtime, wal}]}`: see [App data](#app-data) |
 | `appdata.query` | `{package, user?=0, db, sql, readOnly?=true, maxRows?=500, maxBytes?=1048576, timeoutMs?=5000}` | `{columns, rows, truncated, immutable?}` |
@@ -470,6 +474,7 @@ connection of its own counts as a text field, whatever it does with the text.
 | `ui.scrolled` | `{display, windowId, nodeId, scrollX, scrollY, deltaX, deltaY, itemCount?, from?, to?}`: the last scroll of each node, sent just before the `ui.delta` that shows it |
 | `ui.paneTitle` | `{display, windowId, nodeId?, change:"appeared"\|"disappeared"\|"title", title, package?}` |
 | `a11y.changed` | `A11yState`: the mode, the lists, the bridge or the service changed |
+| `files.saved` | `{files:[SavedFile], last, more?}`: files on the shared storage became whole ([Saved files](#saved-files)) |
 | `browser.opened` | `{display, taskId, created, url, from?, session?}`: a link was routed to a display's Chromium window ([Browser per display](#browser-per-display)); `url` and `from` come from the app and are untrusted |
 | `browser.closed` | `{display, taskId, reason:"closed"\|"gone"}`: a display's routed Chromium window went away, closed by `browser.close` or `display.remove` (`closed`) or by anything else (`gone`), such as Chromium restarting itself after `device.locale`; checked once a second |
 | `clipboard.changed` | `Clip`: the primary clip changed, from an app or from `clipboard.set` |
@@ -2218,6 +2223,29 @@ File contents go over their own socket, one transfer per connection, with the pe
 - The same with `"expect":{"size":n,"mtime":ms}` (feature `fileExpect`) replaces a file only while it is the one the client has read: both values are those of `files.stat` from before the read. The device compares them before it answers `{"ok":true}`, takes the bytes into memory, compares again and only then writes, so neither a slow client nor a connection that breaks leaves half a file. When the file has changed or is gone, the answer is `conflict` and nothing was written. At most 16 MiB, no `offset`, and no directory is created. An app that writes between the second comparison and the write, a moment of microseconds, is still overwritten: Android has no lock that apps respect.
 
 A refusal is `{"ok":false,"error":{code,message}}` before any byte, or after the last one when the write itself failed. At most 4 transfers run at once; a connection silent for 60 s is closed.
+
+**Clone profiles** (feature `fileUsers`). `user` in every `files.*` call and in the header of a transfer names whose shared storage is meant, the main user's (0) by default. A profile that does not run has no storage: `not_found`.
+
+### Saved files
+
+With feature `filesSaved` the device says which files apps leave on the shared storage. `SavedFile`:
+
+```json
+{"id":42,"user":10,"package":"com.example.app","kind":"print","path":"/Download/Invoice.pdf","type":"application/pdf","size":48211,"time":1767093600000}
+```
+
+- `id` grows with every file and is never given twice by one phone. `user` is left out for the main user. `path` is relative to that user's storage, as in `files.*`. `time` is when the device found the file whole, in ms since the epoch.
+- `kind` is `print` (a print of an app became a PDF), `download` (Android's downloads and those of Chromium) or `saved` (anything else an app put there, through Android's media store or by a path).
+- `package` is the app that printed, asked for the download or created the file; it is missing when Android does not know. `own:true` marks a file written over `@popcan.files`; such a file has no `package`.
+- A file is announced once, when it is whole: published in the media store, or closed by the app that wrote it. Empty files, hidden files and names of unfinished downloads (`.part`, `.tmp`, `.crdownload` and the like) are left out until they get their final name. Moving or renaming a file that was announced says nothing. A file written anew is announced again, at most once a minute.
+- `files.saved` collects what comes within a second, at most 50 files; `more:true` says that there are others, which `files.recent {after:<id of the last one>}` gives. `last` is the newest id of the phone.
+- The device keeps the last 2000 for 30 days, over restarts too. After a break a client asks `files.recent` with the last id it has seen. A `last` below that id means that the phone's data was reset: start again from 0.
+
+Names, paths and types come from apps and web pages and are untrusted display text.
+
+### Printing
+
+With feature `print` an app that prints gets a PDF in `Download` of its own user at once, without a dialog. The name comes from the print job, with a number added when it is taken. The paper is the one the app asks for, otherwise A4, or Letter where the phone's region uses it. The app sees its job completed, failed or cancelled as with a printer, and the file is announced with `kind:"print"`.
 
 ## Logs
 

@@ -36,7 +36,7 @@ var Methods = []string{
 	"accounts.google.list", "accounts.google.add", "accounts.google.remove",
 	"store.auth.status", "store.auth.select", "store.search", "store.details", "store.reviews", "store.updates", "store.install", "store.cancel", "store.installs",
 	"clipboard.get", "clipboard.set", "clipboard.clear",
-	"files.list", "files.stat", "files.mkdir", "files.move", "files.delete",
+	"files.list", "files.stat", "files.mkdir", "files.move", "files.delete", "files.recent",
 	"logs.read",
 	"appdata.databases", "appdata.query",
 	"appdata.list", "appdata.stat", "appdata.mkdir", "appdata.move", "appdata.delete",
@@ -107,6 +107,7 @@ const (
 	EventUIScrolled            = "ui.scrolled"
 	EventUIPaneTitle           = "ui.paneTitle"
 	EventA11yChanged           = "a11y.changed"
+	EventFilesSaved            = "files.saved"
 )
 
 type ImeSelection struct {
@@ -342,6 +343,7 @@ var eventTypes = map[string]func() any{
 	EventUIScrolled:            func() any { return new(UIScrollEvent) },
 	EventUIPaneTitle:           func() any { return new(UIPaneTitle) },
 	EventA11yChanged:           func() any { return new(A11yMode) },
+	EventFilesSaved:            func() any { return new(FilesSaved) },
 }
 
 func Events() []string { return slices.Sorted(maps.Keys(eventTypes)) }
