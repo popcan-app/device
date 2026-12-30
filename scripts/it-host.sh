@@ -20,6 +20,7 @@ work=${IT_WORK:-/tmp/$name}
 image=${IMAGE:-$name-device:16}
 cache=type=registry,ref=ghcr.io/popcan-app/device:cache-16-$arch
 peer_port=7400
+browser=$(sed -n '/^chromium:$/,/^$/s/^  release: //p' versions/16.yaml)
 
 prepare() {
   mkdir -p "$work/assets"
@@ -85,7 +86,7 @@ suite() {
   docker rm -f "$name-sidecar" >/dev/null 2>&1 || true
   docker run --rm --name "$name-sidecar" --network "container:$name-device" \
     --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
-    -e IT_ASSETS=/assets -e IT_PEER="$peer" -e IT_FAR="$far" -e IT_PHASE="$1" -e IT_BOOT_TIMEOUT="${IT_BOOT_TIMEOUT:-}" \
+    -e IT_ASSETS=/assets -e IT_PEER="$peer" -e IT_FAR="$far" -e IT_PHASE="$1" -e IT_BROWSER="$browser" -e IT_BOOT_TIMEOUT="${IT_BOOT_TIMEOUT:-}" \
     -v "$work/assets:/assets:ro" -v "$work/hand:/hand" "$name-sidecar" -test.v -test.timeout 40m "${@:2}"
 }
 

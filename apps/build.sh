@@ -3,7 +3,7 @@
 # into /out/$2.apk with aapt2, javac (against
 # android.jar plus the app's compile-only stubs of hidden APIs), d8 and
 # apksigner. Each native/<x>.c becomes the program lib<x>.so for TARGETARCH. With KEY and CERT set it signs with that key, otherwise with
-# one made for this build and thrown away.
+# one made for this build and thrown away. RENAME gives the app another package name.
 set -eu
 BT=/w/build-tools
 JAR=/w/platform/android.jar
@@ -18,7 +18,7 @@ if [ -d res-translations ]; then
   aapt2 compile --dir res-translations -o res-translations.zip
   set -- "$@" res-translations.zip
 fi
-aapt2 link -o unsigned.apk -I "$JAR" --manifest AndroidManifest.xml --java gen --min-sdk-version 36 --target-sdk-version 36 "$@"
+aapt2 link -o unsigned.apk -I "$JAR" --manifest AndroidManifest.xml --java gen --min-sdk-version 36 --target-sdk-version 36 ${RENAME:+--rename-manifest-package "$RENAME"} "$@"
 [ -z "$(find stubs -name '*.java')" ] || javac -nowarn --release 11 -encoding UTF-8 -cp "$JAR" -d stubs-classes $(find stubs -name '*.java')
 libs=$(find libs -name '*.jar' 2>/dev/null || true)
 javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR$(printf ':%s' $libs)" -d classes $(find src gen -name '*.java')

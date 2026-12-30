@@ -4,8 +4,11 @@ package it
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,10 +23,15 @@ const spoolerPkg = "com.android.printspooler"
 // printed starts a print of the probe in the way named by how and returns how to wait for what it says of it.
 func printed(t *testing.T, user int, how, name string) func(what string, within time.Duration) string {
 	t.Helper()
+	return printedBy(t, probePkg, user, how, name)
+}
+
+func printedBy(t *testing.T, pkg string, user int, how, name string) func(what string, within time.Duration) string {
+	t.Helper()
 	since := time.Now().UnixMilli() - 1000
 	id := "p" + strconv.FormatInt(time.Now().UnixNano()+launches.Add(1), 36)
 	uri := "popcanprobe://run?" + url.Values{"print": {how}, "name": {name}, "id": {id}}.Encode()
-	if _, err := dev.DisplayLaunch(ctxFor(t, time.Minute), proto.DisplayLaunch{Package: probePkg, User: user, URI: uri}); err != nil {
+	if _, err := dev.DisplayLaunch(ctxFor(t, time.Minute), proto.DisplayLaunch{Package: pkg, User: user, URI: uri}); err != nil {
 		t.Fatalf("display.launch: %v", err)
 	}
 	prefix := "PROBE print " + id + " "
@@ -60,6 +68,17 @@ func needPrint(t *testing.T) {
 	if err := dev.Hello().Require(proto.FeaturePrint); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// browserPrints tells by the release of the browser in the image whether it is built with printing.
+func browserPrints(t *testing.T) bool {
+	t.Helper()
+	release := os.Getenv("IT_BROWSER")
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(release, "v%d.%d.%d", &major, &minor, &patch); err != nil {
+		t.Fatalf("IT_BROWSER is the release of the browser in the image, not %q: %v", release, err)
+	}
+	return major > 1 || major == 1 && minor >= 2
 }
 
 func isPDF(t *testing.T, user int, path string) {
@@ -143,7 +162,7 @@ func TestPrint(t *testing.T) {
 			}
 		}
 		got := says("end", time.Minute)
-		if c.how == "web" && got == "failed" {
+		if c.how == "web" && got == "failed" && !browserPrints(t) {
 			t.Log("this WebView is built without printing: the app is told that the job failed")
 			continue
 		}
@@ -197,26 +216,84 @@ func TestPrintThatFails(t *testing.T) {
 	}
 }
 
+func TestPrintsOfOneAppWaitForEachOther(t *testing.T) {
+	phase(t, "")
+	needPrint(t)
+	n := strings.TrimSuffix(fresh("turn "), dnsSuffix)
+	twice := printed(t, 0, "twice", n+"twice")
+	twice("1 completed", time.Minute)
+	twice("2 completed", time.Minute)
+	again := printed(t, 0, "again", n+"again")
+	again("1 cancelled", 30*time.Second)
+	if got := again("1 still writes", 10*time.Second); got != "1 still writes true" {
+		t.Errorf("the cancelled job had ended its writing before the next one: %s", got)
+	}
+	again("2 completed", time.Minute)
+	if left := downloads(t, 0, n); len(left) != 3 {
+		t.Errorf("in Download: %q", left)
+	}
+	noSpooler(t)
+}
+
+func TestPrintOfAPageThatNobodyTouched(t *testing.T) {
+	phase(t, "")
+	needPrint(t)
+	n := strings.TrimSuffix(fresh("page "), dnsSuffix)
+	page := printed(t, 0, "browser", n)
+	page("1 completed", time.Minute)
+	page("2 failed", time.Minute)
+	page("waits for a touch", 10*time.Second)
+	if _, err := dev.InputTap(ctxFor(t, time.Minute), proto.Tap{X: 540, Y: 1200}); err != nil {
+		t.Fatal(err)
+	}
+	page("3 completed", time.Minute)
+	if left := downloads(t, 0, n); len(left) != 2 {
+		t.Errorf("in Download: %q", left)
+	}
+}
+
 func TestPrintOfAnAppThatHangs(t *testing.T) {
 	phase(t, "")
 	needPrint(t)
-	n := strings.TrimSuffix(fresh("hang "), dnsSuffix)
-	layout := printed(t, 0, "hang-layout", n+"layout")
-	layout("paper", 30*time.Second)
-	write := printed(t, 0, "hang-write", n+"write")
-	write("paper", 30*time.Second)
-	removeSaved(t, 0, "/Download/"+n+"beside.pdf")
-	if got := printed(t, 0, "view", n+"beside")("end", time.Minute); got != "completed" {
-		t.Errorf("a print beside two that hang: %s", got)
+	const second = probePkg + ".second"
+	ctx := ctxFor(t, 10*time.Minute)
+	if _, err := install(ctx, filepath.Join(assets, "probe-second.apk"), "it-probe-second", true); err != nil {
+		t.Fatalf("install the second probe: %v", err)
 	}
-	for how, says := range map[string]func(string, time.Duration) string{"layout": layout, "write": write} {
-		if got := says("end", 3*time.Minute); got != "failed" {
-			t.Errorf("hangs in %s: %s", how, got)
+	t.Cleanup(func() {
+		if _, err := dev.PackagesUninstall(ctxFor(t, time.Minute), proto.Uninstall{Package: second}); err != nil {
+			t.Errorf("uninstall the second probe: %v", err)
 		}
+	})
+	n := strings.TrimSuffix(fresh("hang "), dnsSuffix)
+	burst := printed(t, 0, "burst", n+"burst")
+	burst("10 failed", 30*time.Second)
+	burst("paper", 30*time.Second)
+	if got := printedBy(t, second, 0, "view", n+"beside")("end", 30*time.Second); got != "completed" {
+		t.Errorf("a print of another app beside one that hangs: %s", got)
+	}
+	layout := printedBy(t, second, 0, "hang-layout", n+"layout")
+	layout("paper", 30*time.Second)
+	burst("1 failed", 3*time.Minute)
+	if got := layout("end", 3*time.Minute); got != "failed" {
+		t.Errorf("hangs in its layout: %s", got)
+	}
+	if got := printedBy(t, second, 0, "view", n+"after")("end", 30*time.Second); got != "completed" {
+		t.Errorf("a print after a layout that hung: %s", got)
+	}
+	burst("2 failed", 3*time.Minute)
+	if got := printed(t, 0, "view", n+"stuck")("end", 30*time.Second); got != "failed" {
+		t.Errorf("a print of an app that still writes: %s", got)
+	}
+	if _, err := dev.AppsStop(ctx, proto.PackageRef{Package: probePkg}); err != nil {
+		t.Fatal(err)
+	}
+	if got := printed(t, 0, "view", n+"anew")("end", time.Minute); got != "completed" {
+		t.Errorf("a print of the app's new process: %s", got)
 	}
 	noSpooler(t)
-	if left := downloads(t, 0, n); len(left) != 1 {
-		t.Errorf("left in Download: %q", left)
+	if left := downloads(t, 0, n); len(left) != 3 {
+		t.Errorf("in Download: %q", left)
 	}
 }
 

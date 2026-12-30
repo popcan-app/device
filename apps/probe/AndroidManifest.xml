@@ -45,6 +45,15 @@
                 <data android:scheme="https" android:host="links.popcan.test" />
             </intent-filter>
         </activity>
+        <activity-alias android:name=".Browser" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".WebActivity" android:exported="true" />
         <activity android:name=".CameraActivity" android:exported="true" />
         <receiver android:name=".MainActivity$Receiver" android:exported="false" />
