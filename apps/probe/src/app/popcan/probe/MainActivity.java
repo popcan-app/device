@@ -103,6 +103,8 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("launcher")) launcher(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("bars")) bars(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("sheet")) sheet(getIntent().getStringExtra("id"), getIntent().getStringExtra("sheet"));
+        if (getIntent().hasExtra("print")) startActivity(new android.content.Intent(this, PrintActivity.class).putExtras(getIntent()));
+        if (getIntent().hasExtra("save")) Saves.run(this, getIntent().getStringExtra("id"), getIntent().getStringExtra("save"), getIntent().getStringExtra("name"));
         if (getIntent().hasExtra("overlay")) overlay(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("popup")) popup(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("sensitive")) sensitive(getIntent().getStringExtra("id"));

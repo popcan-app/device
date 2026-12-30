@@ -20,9 +20,10 @@ if [ -d res-translations ]; then
 fi
 aapt2 link -o unsigned.apk -I "$JAR" --manifest AndroidManifest.xml --java gen --min-sdk-version 36 --target-sdk-version 36 "$@"
 [ -z "$(find stubs -name '*.java')" ] || javac -nowarn --release 11 -encoding UTF-8 -cp "$JAR" -d stubs-classes $(find stubs -name '*.java')
-javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR" -d classes $(find src gen -name '*.java')
+libs=$(find libs -name '*.jar' 2>/dev/null || true)
+javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR$(printf ':%s' $libs)" -d classes $(find src gen -name '*.java')
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 34 --lib "$JAR" --classpath stubs-classes \
-  --output dex $(find classes -name '*.class')
+  --output dex $(find classes -name '*.class') $libs
 cp dex/classes.dex .
 zip -q -X unsigned.apk classes.dex
 if [ -d native ]; then

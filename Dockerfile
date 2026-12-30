@@ -656,6 +656,12 @@ RUN sh /dexopt.sh
 
 FROM sdk AS probe-build
 ARG TARGETARCH
+ARG PRINT_VERSION=1.0.0
+ARG PRINT_SHA256=1d5c7f3135a1bba661fc373fd72e11eb0a4adbb3396787826dd8e4190d5d9edd
+RUN set -eux; mkdir -p /w/app/libs; \
+    curl --retry 5 --retry-delay 5 --retry-all-errors -fsSLo print.aar "https://dl.google.com/android/maven2/androidx/print/print/$PRINT_VERSION/print-$PRINT_VERSION.aar"; \
+    echo "$PRINT_SHA256  print.aar" | sha256sum -c -; \
+    unzip -p print.aar classes.jar > /w/app/libs/print.jar; rm print.aar
 COPY apps/probe/ /w/app/
 COPY apps/build.sh /w/
 RUN sh /w/build.sh /w/app probe
