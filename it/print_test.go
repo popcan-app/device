@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -167,10 +168,24 @@ func TestPrintThatFails(t *testing.T) {
 			t.Errorf("%s: %s, want %s", how, got, want)
 		}
 	}
-	printed(t, 0, "die", n+"die")
-	eventually(t, 30*time.Second, "the app dies", func() bool {
+	pids := func() []int {
 		r, err := dev.AppsRunning(ctxFor(t, time.Minute), proto.AppsRunning{Package: probePkg})
-		return err == nil && len(r.Processes) == 0
+		if err != nil {
+			t.Fatalf("apps.running: %v", err)
+		}
+		var ids []int
+		for _, p := range r.Processes {
+			ids = append(ids, p.PID)
+		}
+		return ids
+	}
+	before := pids()
+	if len(before) == 0 {
+		t.Fatal("the probe doesn't run before it dies")
+	}
+	printed(t, 0, "die", n+"die")("paper", 30*time.Second)
+	eventually(t, 30*time.Second, "the app dies", func() bool {
+		return !slices.ContainsFunc(pids(), func(id int) bool { return slices.Contains(before, id) })
 	})
 	noSpooler(t)
 	if left := downloads(t, 0, n); left != nil {
