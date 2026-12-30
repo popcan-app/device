@@ -33,7 +33,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `build/prune/prune.sh`: the system apps, GPU drivers and the Bluetooth simulator removed before `FROM scratch`
 - `build/no-translation.sh`: fails a build to publish that holds a translator of ARM code or asks for one (DECISIONS 138)
 - `build/layers/split.sh`: divides the finished root file system into the image's layers, stable ones first (DECISIONS 127, 149); `test.sh` runs in `make check` on Linux
-- `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards
+- `build/chromium/fetch.sh`: Chromium and WebView downloads with their guards; `policies.sh` fails the build when that Chromium lacks one of the fixed settings in `PopcanBrowser.java` (DECISIONS 181)
 - `build/play`: microG and Popcan Store downloads with theirs (checksum, package, signer, ABI)
 - `vendor/`: init scripts and shell services copied into `/vendor`
 - `it/`: the integration suite (`//go:build it`), driven by `scripts/it.sh` (on the machine running `make`) and `scripts/it-host.sh` (on the Docker host)

@@ -1793,6 +1793,34 @@ An app that never answers gets its waiting and new jobs back as failed after two
 
 **Verified** (amd64, Alpine guest): `TestStorageServiceOutlivesWorkOnNewFilesOfAProfile`. On the image before, the service still worked on about 100 files while `vold` looked, in every round, and died in some.
 
+## 181. Chromium's fixed settings come from system_server's answer (2026-12-30)
+
+**Why.** Chromium knows the encrypted counterpart of many public resolvers and moves to it by itself, so with 1.1.1.1 as the phone's DNS an untouched Chromium sent its lookups to Cloudflare over HTTPS, past the listener of `net.dns.set`. Its settings also take any other encrypted DNS. Sign-in, AI features, translation, suggestions, the feed and reports are of no use on this phone and send data out.
+
+**How.** Chromium on Android reads policies from its application restrictions (`UserManager.getApplicationRestrictions`). `PopcanBrowser` adds the fixed set to what `UserManagerService` answers for `org.chromium.chrome`. Nothing is stored, so there is no moment without them: a new profile, a restart and cleared data get the same answer, and nothing on the phone can change it. Chromium shows them as mandatory; the switches in its settings are grey.
+
+| Option | Why not |
+|---|---|
+| A device or profile owner | apps see a managed device, and it needs an owner in each profile |
+| Writing the restrictions at the start of each user | the same patch of system_server, plus a file per profile that has to be there before Chromium's first start |
+| The command line file | has no switch for encrypted DNS, and the settings stay open |
+| Only blocking the known resolvers | the list is never complete, and any site can be one |
+
+**The set** is the list in `PopcanBrowser.java`. Two entries need a word:
+
+- `GenAiDefaultSettings`, one switch for all AI features, is taken only from Google's cloud, so each feature has its own entry. `BuiltInAIAPIsEnabled` stays unset, since it changes what sites find in JavaScript.
+- `URLBlocklist` holds `chrome://policy/test`. Chromium builds without a release channel, as ours, have that page, and policies applied there take the place of all others.
+
+`build/chromium/policies.sh` looks each name and its type up in the list the APK carries, so a Chromium that drops a policy fails the build instead of ignoring it.
+
+**WebView** needs nothing: it never turns encrypted DNS on (`AwContentBrowserClient::GetInitialInsecureDnsMode` in 160.0.8195.60 relies on the default, off), has no setting for it, and none of the flags in its developer page is one.
+
+**What a person sees.** The last line of Chromium's menu is "Managed browser", the page of encrypted DNS says "Managed by your organization", and `chrome://management` speaks of an administrator who can change the browser remotely. The words are Chromium's own; changing them takes a patch in popcan-app/browser.
+
+**Verified** (amd64, Alpine guest): `TestTheBrowserKeepsToTheGivenDNS` writes an encrypted DNS into Chromium's settings, in the main user and in a new clone profile; on the image before both go past the given DNS. `TestTheBrowsersFixedSettings` reads `chrome://policy`. By hand: with 1.1.1.1 and nothing steered, three pages sent 216 packets to Cloudflare's encrypted DNS before and none now; the setting written before a restart of the phone has no effect after it.
+
+**Not verified**: arm64.
+
 ## NEXT. The image has no adbd (2026-12-30, amends 1, 34)
 
 - **Nothing used it.** Everything the server does goes through the device API, and the tests drive the phone the same way. adbd ran as root all the same.
