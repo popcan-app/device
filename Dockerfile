@@ -178,6 +178,8 @@ RUN set -eux; \
     printf '%s  /key/platform.pk8\n%s  /key/platform.x509.pem\n' "$PLATFORM_PK8_SHA256" "$PLATFORM_CERT_SHA256" | sha256sum -c -; \
     apksigner verify --print-certs /in/framework-res.apk | grep -q "Signer #1 certificate SHA-256 digest: $PLATFORM_CERT_DIGEST"
 COPY apps/device/ /w/app/
+COPY apps/printspooler/ /w/printspooler/
+COPY apps/device/res-translations/ /w/printspooler/res-translations/
 COPY apps/build.sh /w/
 RUN set -eux; mkdir /w/test-classes; \
     javac --release 11 -encoding UTF-8 -d /w/test-classes /w/app/src/app/popcan/device/Splits.java /w/app/src/app/popcan/device/LockedAgain.java /w/app/src/app/popcan/device/Pointers.java /w/app/src/app/popcan/device/Pcm.java /w/app/src/app/popcan/device/Levels.java /w/app/src/app/popcan/device/NetChoice.java /w/app/src/app/popcan/device/FrameSize.java /w/app/src/app/popcan/device/Grants.java \
@@ -187,7 +189,7 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/src/app/popcan/device/AutofillIdentity.java /w/app/src/app/popcan/device/AutofillFields.java \
       /w/app/src/app/popcan/device/AutofillEntries.java /w/app/src/app/popcan/device/AutofillPending.java /w/app/src/app/popcan/device/AutofillTargets.java /w/app/src/app/popcan/device/AutofillWords.java /w/app/src/app/popcan/device/PasskeyAsker.java \
       /w/app/src/app/popcan/device/UiIds.java /w/app/src/app/popcan/device/UiDiff.java \
-      /w/app/src/app/popcan/device/InputTypes.java /w/app/src/app/popcan/device/ReachPolicy.java /w/app/src/app/popcan/device/UiLease.java /w/app/src/app/popcan/device/StreamCount.java /w/app/src/app/popcan/device/ActiveDisplays.java /w/app/src/app/popcan/device/SessionNames.java /w/app/src/app/popcan/device/StillKeyframe.java /w/app/src/app/popcan/device/ScreenFrames.java /w/app/src/app/popcan/device/FirstTouch.java /w/app/src/app/popcan/device/Lane.java /w/app/src/app/popcan/device/EmptyPage.java /w/app/src/app/popcan/device/CacheAge.java /w/app/src/app/popcan/device/WaitLimit.java /w/app/src/app/popcan/device/Scrolls.java /w/app/src/app/popcan/device/PlatformApps.java /w/app/src/app/popcan/device/AgentPolicy.java /w/app/src/app/popcan/device/Overwrite.java /w/app/src/app/popcan/device/CalendarPage.java /w/app/src/app/popcan/device/BrowserWindows.java \
+      /w/app/src/app/popcan/device/InputTypes.java /w/app/src/app/popcan/device/ReachPolicy.java /w/app/src/app/popcan/device/UiLease.java /w/app/src/app/popcan/device/StreamCount.java /w/app/src/app/popcan/device/ActiveDisplays.java /w/app/src/app/popcan/device/SessionNames.java /w/app/src/app/popcan/device/StillKeyframe.java /w/app/src/app/popcan/device/ScreenFrames.java /w/app/src/app/popcan/device/FirstTouch.java /w/app/src/app/popcan/device/Lane.java /w/app/src/app/popcan/device/EmptyPage.java /w/app/src/app/popcan/device/CacheAge.java /w/app/src/app/popcan/device/WaitLimit.java /w/app/src/app/popcan/device/Scrolls.java /w/app/src/app/popcan/device/PlatformApps.java /w/app/src/app/popcan/device/AgentPolicy.java /w/app/src/app/popcan/device/Overwrite.java /w/app/src/app/popcan/device/CalendarPage.java /w/app/src/app/popcan/device/BrowserWindows.java /w/app/src/app/popcan/device/SavedFiles.java \
       /w/app/test/app/popcan/device/SplitsTest.java /w/app/test/app/popcan/device/PointersTest.java /w/app/test/app/popcan/device/PcmTest.java \
       /w/app/test/app/popcan/device/LevelsTest.java /w/app/test/app/popcan/device/NetChoiceTest.java /w/app/test/app/popcan/device/FrameSizeTest.java \
       /w/app/test/app/popcan/device/GrantsTest.java /w/app/test/app/popcan/device/OcclusionTest.java \
@@ -202,7 +204,7 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/test/app/popcan/device/FirstTouchTest.java /w/app/test/app/popcan/device/LaneTest.java \
       /w/app/test/app/popcan/device/EmptyPageTest.java /w/app/test/app/popcan/device/CacheAgeTest.java /w/app/test/app/popcan/device/WaitLimitTest.java /w/app/test/app/popcan/device/ScrollsTest.java \
       /w/app/test/app/popcan/device/PlatformAppsTest.java /w/app/test/app/popcan/device/AgentPolicyTest.java \
-      /w/app/test/app/popcan/device/OverwriteTest.java /w/app/test/app/popcan/device/LockedAgainTest.java /w/app/test/app/popcan/device/CalendarPageTest.java /w/app/test/app/popcan/device/BrowserWindowsTest.java; \
+      /w/app/test/app/popcan/device/OverwriteTest.java /w/app/test/app/popcan/device/LockedAgainTest.java /w/app/test/app/popcan/device/CalendarPageTest.java /w/app/test/app/popcan/device/BrowserWindowsTest.java /w/app/test/app/popcan/device/SavedFilesTest.java; \
     java -cp /w/test-classes app.popcan.device.SplitsTest; \
     java -cp /w/test-classes app.popcan.device.PointersTest; \
     java -cp /w/test-classes app.popcan.device.PcmTest; \
@@ -245,9 +247,14 @@ RUN set -eux; mkdir /w/test-classes; \
     java -cp /w/test-classes app.popcan.device.LockedAgainTest; \
     java -cp /w/test-classes app.popcan.device.CalendarPageTest; \
     java -cp /w/test-classes app.popcan.device.BrowserWindowsTest; \
+    java -cp /w/test-classes app.popcan.device.SavedFilesTest; \
+    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/printspooler/src/com/android/printspooler/Paper.java /w/printspooler/test/com/android/printspooler/PaperTest.java; \
+    java -cp /w/test-classes com.android.printspooler.PaperTest; \
     rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \
+    KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/printspooler printspooler; \
     [ "$(aapt2 dump packagename /out/device.apk)" = app.popcan.device ]; \
+    [ "$(aapt2 dump packagename /out/printspooler.apk)" = com.android.printspooler ]; \
     apksigner verify --print-certs /out/device.apk | grep -q "Signer #1 certificate SHA-256 digest: $PLATFORM_CERT_DIGEST"
 
 FROM sdk AS services-build
@@ -543,6 +550,7 @@ COPY --chown=0:0 --chmod=644 vendor/etc/init/popcan-c2.rc vendor/etc/init/popcan
 COPY --from=chromium --chown=0:0 --chmod=644 /out/webview.apk /system/product/app/webview/webview.apk
 COPY --from=chromium --chown=0:0 --chmod=644 /out/chromium.apk /system/product/app/Chromium/Chromium.apk
 COPY --from=apps-build --chown=0:0 --chmod=644 /out/device.apk /system/priv-app/PopcanDevice/PopcanDevice.apk
+COPY --from=apps-build --chown=0:0 --chmod=644 /out/printspooler.apk /system/app/PopcanPrint/PopcanPrint.apk
 COPY --from=microg --chown=0:0 --chmod=644 /out/GmsCore.apk /system/priv-app/GmsCore/GmsCore.apk
 COPY --from=microg --chown=0:0 --chmod=644 /out/FakeStore.apk /system/priv-app/FakeStore/FakeStore.apk
 COPY --from=store --chown=0:0 --chmod=644 /out/PopcanStore.apk /system/priv-app/PopcanStore/PopcanStore.apk

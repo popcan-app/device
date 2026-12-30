@@ -127,6 +127,12 @@ final class Agents {
                 });
             case "notifications.list":
                 return keep(r, "notifications", o -> !Reach.unread().contains(o.optString("package")));
+            case "files.recent":
+                return keep(r, "files", o -> {
+                    if (Reach.unread().contains(o.optString("package"))) return false;
+                    for (String pkg : Reach.unread()) if (AgentPolicy.inFolder(method, o.optString("path"), pkg)) return false;
+                    return true;
+                });
             case "ime.state":
                 JSONObject editor = r.optJSONObject("editor");
                 if (editor != null) app(editor.optString("package"));

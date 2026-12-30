@@ -43,12 +43,13 @@ for f in vendor/bin/hw/android.hardware.bluetooth@1.1-service.sim vendor/etc/ini
   test -f "$f" || { echo "prune: $f is missing upstream" >&2; exit 1; }
   rm "$f"
 done
-chmod 755 system/priv-app/PopcanDevice system/priv-app/GmsCore system/priv-app/FakeStore system/priv-app/PopcanStore system/product/app/Chromium system/etc/popcan system/etc/popcan/LICENSES system/etc/default-permissions
+chmod 755 system/priv-app/PopcanDevice system/app/PopcanPrint system/priv-app/GmsCore system/priv-app/FakeStore system/priv-app/PopcanStore system/product/app/Chromium system/etc/popcan system/etc/popcan/LICENSES system/etc/default-permissions
 bad=$(find system vendor -type d ! -perm -0001 ! -path system/xbin ! -path vendor/lost+found)
 [ -z "$bad" ] || { echo "prune: directories others can't enter: $bad" >&2; exit 1; }
 test -f system/product/app/webview/webview.apk
 test -f system/product/app/Chromium/Chromium.apk
 test -f system/priv-app/PopcanDevice/PopcanDevice.apk
+test -f system/app/PopcanPrint/PopcanPrint.apk
 test -f system/priv-app/GmsCore/GmsCore.apk
 test -f system/priv-app/FakeStore/FakeStore.apk
 test -f system/priv-app/PopcanStore/PopcanStore.apk

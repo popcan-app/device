@@ -85,6 +85,9 @@ for m in 'freezeBinder:(IZI)I' 'getBinderFreezeInfo:(I)I' 'isFreezerSupported:()
   grep -F -A 2 "|[" dump.txt | grep -F -A 2 "] com.android.server.am.Freezer.$m" | tail -2 | cut -d'|' -f2 | tr '\n' ' ' |
     grep -q '^0000: const/4 v0, #int 0 .*0001: return v0'
 done
+for m in 'PrintManagerService$PrintManagerImpl.handleUserUnlocked:(I)V' 'UserState.prunePrintServices:()V'; do
+  grep -F -A 1 "|[" dump.txt | grep -F -A 1 "] com.android.server.print.$m" | tail -1 | cut -d'|' -f2 | grep -q '^0000: return-void'
+done
 if grep -E 'invoke.*Lcom/android/server/am/Freezer;\.native' dump.txt; then echo "services/build.sh: something still asks the binder driver to freeze by pid" >&2; exit 1; fi
 grep -q "com.android.server.pm.ComputerEngine.generatePackageInfoBase:(Lcom/android/server/pm/pkg/PackageStateInternal;JI)Landroid/content/pm/PackageInfo;" dump.txt
 grep -q 'com.android.server.wm.Dimmer$DimState.makeDimLayerBase:()Landroid/view/SurfaceControl;' dump.txt

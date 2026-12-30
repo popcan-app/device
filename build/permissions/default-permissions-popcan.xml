@@ -7,4 +7,7 @@
         <permission name="android.permission.READ_CALENDAR" fixed="true" />
         <permission name="android.permission.WRITE_CALENDAR" fixed="true" />
     </exception>
+    <exception package="com.android.printspooler">
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="true" />
+    </exception>
 </exceptions>

@@ -609,7 +609,7 @@ final class Profiles {
         return v == null ? "" : String.valueOf(v);
     }
 
-    private static boolean hasStorage(Context c, int userId) throws Exception {
+    static boolean hasStorage(Context c, int userId) throws Exception {
         List<?> volumes = (List<?>) StorageManager.class.getMethod("getVolumes").invoke(c.getSystemService(StorageManager.class));
         for (Object v : volumes) {
             Class<?> type = v.getClass();

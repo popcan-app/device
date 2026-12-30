@@ -41,6 +41,11 @@ final class Clones {
             } catch (PackageManager.NameNotFoundException e) {
                 Profiles.link(c, c.getPackageName(), user);
             }
+            try {
+                uc.getPackageManager().getPackageInfo(SavedFiles.SPOOLER, 0);
+            } catch (PackageManager.NameNotFoundException e) {
+                Profiles.link(c, SavedFiles.SPOOLER, user);
+            }
             if (Autofill.ensure(uc)) done.add(user);
         } catch (Exception e) {
             Log.w(App.TAG, "autofill of user " + user + ": " + e);

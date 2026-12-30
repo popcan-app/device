@@ -90,5 +90,6 @@ func main() {
 		log.Fatal(err)
 	}
 	go func() { log.Fatal(serve(ln, system)) }()
+	go func() { log.Printf("saved files are not reported: %v", reportSaved()) }()
 	log.Fatal(watch(table))
 }

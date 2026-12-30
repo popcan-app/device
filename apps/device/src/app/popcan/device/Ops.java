@@ -1,5 +1,6 @@
 package app.popcan.device;
 
+import android.content.pm.PackageManager;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.Process;
@@ -18,6 +19,7 @@ final class Ops {
     static void start(App app) {
         Screen.start(app);
         Storage.start(app);
+        Saved.start(app);
         Logs.start(app);
         AppData.start(app);
         Audio.start(app);
@@ -25,7 +27,8 @@ final class Ops {
     }
 
     static void features(JSONArray f) {
-        f.put("screen").put("files").put("logs").put("appdata").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze").put("packageUsers").put("dexopt").put("fileExpect").put("screenFrames");
+        f.put("screen").put("files").put("logs").put("appdata").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze").put("packageUsers").put("dexopt").put("fileExpect").put("screenFrames").put("filesSaved").put("fileUsers");
+        if (App.instance.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PRINTING)) f.put("print");
         Services.features(f);
     }
 
@@ -97,6 +100,8 @@ final class Ops {
                 return Storage::move;
             case "files.delete":
                 return Storage::delete;
+            case "files.recent":
+                return Saved::recent;
             case "logs.read":
                 return p -> Logs.read(app, p);
             case "appdata.databases":

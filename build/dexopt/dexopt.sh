@@ -145,6 +145,7 @@ compile() {
 compile /system/framework/services.jar "framework/oat/$isa/services" 'PCL[/system/framework/com.android.location.provider.jar]' speed &
 services=$!
 compile /system/priv-app/PopcanDevice/PopcanDevice.apk "priv-app/PopcanDevice/oat/$isa/PopcanDevice" 'PCL[]' speed
+compile /system/app/PopcanPrint/PopcanPrint.apk "app/PopcanPrint/oat/$isa/PopcanPrint" 'PCL[]' speed
 compile /system/priv-app/ContactsProvider/ContactsProvider.apk "priv-app/ContactsProvider/oat/$isa/ContactsProvider" 'PCL[]' verify
 compile /system/priv-app/DownloadProvider/DownloadProvider.apk "priv-app/DownloadProvider/oat/$isa/DownloadProvider" 'PCL[]' verify
 compile /system/priv-app/CalendarProvider/CalendarProvider.apk "priv-app/CalendarProvider/oat/$isa/CalendarProvider" 'PCL[]' verify

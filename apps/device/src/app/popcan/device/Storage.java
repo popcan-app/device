@@ -26,6 +26,7 @@ import org.json.JSONObject;
 
 final class Storage {
     static final String SOCKET = "popcan.files";
+    private static final String EMULATED = "/storage/emulated/";
     private static final int MAX_PATH = 4096;
     private static final int MAX_LIST = 5000;
     private static final long MAX_WRITE = 64L << 30;
@@ -36,8 +37,24 @@ final class Storage {
         Ops.serve(SOCKET, 4, Storage::session);
     }
 
-    static File root() {
-        return Environment.getExternalStorageDirectory();
+    /** The shared storage of a user; a profile that does not run has none. */
+    private static File root(int user) throws Server.Failure {
+        if (user == 0) return Environment.getExternalStorageDirectory();
+        try {
+            if (Profiles.hasStorage(App.instance, user)) return new File(EMULATED + user);
+        } catch (Exception e) {
+            throw new Server.Failure("internal", e.toString());
+        }
+        throw new Server.Failure("not_found", "no running profile user " + user);
+    }
+
+    private static boolean isRoot(File f) {
+        return rel(f).equals("/");
+    }
+
+    private static JSONObject of(JSONObject p, JSONObject out) throws Exception {
+        int user = Apps.user(p);
+        return user == 0 ? out : out.put("user", user);
     }
 
     static File resolve(JSONObject p, String key) throws Server.Failure {
@@ -57,10 +74,10 @@ final class Storage {
                 throw new Server.Failure("rejected", "app-specific storage is reached through appdata export and import");
             }
         }
-        File f = root();
+        File root = root(Apps.user(p)), f = root;
         for (String seg : segs) f = new File(f, seg);
         try {
-            String base = root().getCanonicalPath();
+            String base = root.getCanonicalPath();
             String c = f.getCanonicalPath();
             if (!c.equals(base) && !c.startsWith(base + "/")) throw new Server.Failure("rejected", key + " leaves shared storage");
         } catch (IOException e) {
@@ -70,9 +87,9 @@ final class Storage {
     }
 
     static String rel(File f) {
-        String base = root().getPath();
         String p = f.getPath();
-        return p.equals(base) ? "/" : p.substring(base.length());
+        int end = p.indexOf('/', EMULATED.length());
+        return end < 0 ? "/" : p.substring(end);
     }
 
     private static JSONObject describe(File f, String name) throws Exception {
@@ -84,7 +101,7 @@ final class Storage {
     }
 
     static JSONObject list(JSONObject p) throws Exception {
-        File d = resolve(p.has("path") ? p : new JSONObject().put("path", "/"), "path");
+        File d = resolve(p.has("path") ? p : new JSONObject(p.toString()).put("path", "/"), "path");
         if (!d.isDirectory()) throw new Server.Failure("not_found", "no directory " + rel(d));
         String[] names = d.list();
         if (names == null) throw new Server.Failure("rejected", "can't list " + rel(d));
@@ -98,7 +115,7 @@ final class Storage {
             } catch (NoSuchFileException ignored) {
             }
         }
-        return new JSONObject().put("path", rel(d)).put("entries", out).put("total", names.length);
+        return of(p, new JSONObject().put("path", rel(d)).put("entries", out).put("total", names.length));
     }
 
     static JSONObject stat(JSONObject p) throws Exception {
@@ -112,15 +129,15 @@ final class Storage {
 
     static JSONObject mkdir(JSONObject p) throws Exception {
         File f = resolve(p, "path");
-        if (f.isDirectory()) return new JSONObject().put("path", rel(f)).put("created", false);
+        if (f.isDirectory()) return of(p, new JSONObject().put("path", rel(f)).put("created", false));
         if (f.exists()) throw new Server.Failure("conflict", rel(f) + " is a file");
         if (!f.mkdirs()) throw new Server.Failure("rejected", "can't create " + rel(f));
-        return new JSONObject().put("path", rel(f)).put("created", true);
+        return of(p, new JSONObject().put("path", rel(f)).put("created", true));
     }
 
     static JSONObject move(JSONObject p) throws Exception {
         File from = resolve(p, "from"), to = resolve(p, "to");
-        if (from.equals(root()) || to.equals(root())) throw new Server.Failure("rejected", "the storage root can't be moved");
+        if (isRoot(from) || isRoot(to)) throw new Server.Failure("rejected", "the storage root can't be moved");
         if (!from.exists()) throw new Server.Failure("not_found", "nothing at " + rel(from));
         if (to.getPath().startsWith(from.getPath() + "/")) throw new Server.Failure("bad_params", "can't move a directory into itself");
         File parent = to.getParentFile();
@@ -133,12 +150,13 @@ final class Storage {
         } catch (DirectoryNotEmptyException e) {
             throw new Server.Failure("conflict", rel(to) + " is a directory that isn't empty");
         }
-        return new JSONObject().put("from", rel(from)).put("to", rel(to));
+        Saved.ownMoved(Apps.user(p), rel(from), rel(to));
+        return of(p, new JSONObject().put("from", rel(from)).put("to", rel(to)));
     }
 
     static JSONObject delete(JSONObject p) throws Exception {
         File f = resolve(p, "path");
-        if (f.equals(root())) throw new Server.Failure("rejected", "the storage root can't be deleted");
+        if (isRoot(f)) throw new Server.Failure("rejected", "the storage root can't be deleted");
         if (!f.exists() && !java.nio.file.Files.isSymbolicLink(f.toPath())) throw new Server.Failure("not_found", "nothing at " + rel(f));
         boolean dir = java.nio.file.Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS);
         String[] kids = dir ? f.list() : null;
@@ -147,7 +165,7 @@ final class Storage {
         }
         int[] n = {0};
         remove(f.toPath(), n, 0);
-        return new JSONObject().put("path", rel(f)).put("deleted", n[0]);
+        return of(p, new JSONObject().put("path", rel(f)).put("deleted", n[0]));
     }
 
     private static void remove(Path p, int[] n, int depth) throws Exception {
@@ -227,7 +245,7 @@ final class Storage {
 
     private static void write(JSONObject h, InputStream in, OutputStream out) throws Exception {
         File f = resolve(h, "path");
-        if (f.equals(root()) || f.isDirectory()) throw new Server.Failure("conflict", rel(f) + " is a directory");
+        if (isRoot(f) || f.isDirectory()) throw new Server.Failure("conflict", rel(f) + " is a directory");
         if (java.nio.file.Files.isSymbolicLink(f.toPath())) throw new Server.Failure("rejected", rel(f) + " is a link");
         long size = number(h, "size", -1);
         if (size < 0 || size > MAX_WRITE) throw new Server.Failure("bad_params", "size must be 0 to " + MAX_WRITE + " bytes");
@@ -237,7 +255,7 @@ final class Storage {
         if (parent != null && !parent.isDirectory() && !h.has("expect")) {
             if (!h.optBoolean("mkdirs", true) || !parent.mkdirs()) throw new Server.Failure("not_found", "no directory " + rel(parent));
         }
-        if (root().getUsableSpace() < size + Uploads.RESERVE) throw new Server.Failure("storage", "not enough free space for " + size + " bytes");
+        if (root(Apps.user(h)).getUsableSpace() < size + Uploads.RESERVE) throw new Server.Failure("storage", "not enough free space for " + size + " bytes");
         if (h.has("expect")) {
             replace(f, h, size, append, in, out);
             return;
@@ -258,7 +276,8 @@ final class Storage {
                 left -= n;
             }
             w.getFD().sync();
-            Ops.reply(out, new JSONObject().put("ok", true).put("path", rel(f)).put("size", size).put("total", w.length()).put("sha256", Uploads.hex(sha.digest())));
+            Saved.own(Apps.user(h), rel(f));
+            Ops.reply(out, of(h, new JSONObject().put("ok", true).put("path", rel(f)).put("size", size).put("total", w.length()).put("sha256", Uploads.hex(sha.digest()))));
         }
     }
 
@@ -277,8 +296,9 @@ final class Storage {
             at += n;
         }
         if (!Overwrite.replace(f.toPath(), b, wasSize, wasTime)) throw changed(f);
+        Saved.own(Apps.user(h), rel(f));
         String sum = Uploads.hex(MessageDigest.getInstance("SHA-256").digest(b));
-        Ops.reply(out, new JSONObject().put("ok", true).put("path", rel(f)).put("size", size).put("total", size).put("sha256", sum));
+        Ops.reply(out, of(h, new JSONObject().put("ok", true).put("path", rel(f)).put("size", size).put("total", size).put("sha256", sum)));
     }
 
     private static Server.Failure changed(File f) {

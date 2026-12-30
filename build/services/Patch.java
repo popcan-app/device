@@ -106,6 +106,9 @@ public final class Patch {
                     List.of("Ljava/lang/String;", "Ljava/lang/String;"), SYSTEM_SERVICE, Patch::startServiceFromJar),
             new Target(TELEPHONY_REGISTRY, "systemRunning",
                     List.of(), "V", Patch::telephonyRunning),
+            new Target("Lcom/android/server/print/PrintManagerService$PrintManagerImpl;", "handleUserUnlocked",
+                    List.of("I"), "V", Patch::nothing),
+            new Target("Lcom/android/server/print/UserState;", "prunePrintServices", List.of(), "V", Patch::nothing),
             new Target("Lcom/android/server/storage/StorageSessionController;", "onUnlockUser",
                     List.of("I"), "V", Patch::shareStorage),
             new Target("Lcom/android/server/StorageManagerService;", "onUserStopped",
@@ -422,6 +425,10 @@ public final class Patch {
         return List.of(body(m, registers,
                 new ImmutableInstruction11n(Opcode.CONST_4, 0, value),
                 new ImmutableInstruction11x(Opcode.RETURN, 0)));
+    }
+
+    static List<Method> nothing(Method m) {
+        return List.of(body(m, 1 + params(m).size(), new ImmutableInstruction10x(Opcode.RETURN_VOID)));
     }
 
     static List<Method> trustedDim(Method m) {
