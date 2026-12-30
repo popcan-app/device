@@ -1415,7 +1415,7 @@ Android fails a download for good after five tries without progress, about 8 min
 
 **Verified**: the limits with a host test. `TestLogs` reads the start line on the phone. **Not verified**: a phone.
 
-## 163. The boot suite runs in four parts (2026-12-26, amends 129)
+## 163. The boot suite runs in four parts (2026-12-26, amends 129, amended by 179)
 
 `rest` had grown to 13 minutes, over the 8 of TEST-12, while `pages` and `touch` took under 6. A part `browser` takes the tests of Chromium, downloads, agents and network routes. `pages` and `touch` take the tests of the UI tree, of typing, displays, the camera, sound and keyframes. By the times of the last run each part needs about 6 to 7 minutes, 2 to 3 of them for the start of the phone and, in `rest`, the restarts.
 
@@ -1779,6 +1779,6 @@ An app that never answers gets its waiting and new jobs back as failed after two
 | The rule of a touch for every app | a WebView ignores `window.print()`, so there an app's own code prints |
 | Chromium's own brake for scripts | it only spaces the prints, up to 32 seconds |
 
-**Verified** (amd64, Alpine guest): the tests of printing in `it/print_test.go`, with the probe writing as a WebView does. On the image before, two jobs at once end the probe with `IllegalStateException: printing is already pending`. They wait for limits of two minutes for most of their time, so CI runs them as a part of their own (`print`).
+**Verified** (amd64, Alpine guest): the tests of printing in `it/print_test.go`, with the probe writing as a WebView does. On the image before, two jobs at once end the probe with `IllegalStateException: printing is already pending`. `TestPrintOfAnAppThatHangs` waits for the limits of two minutes, two of them in a row, for most of its time. The limits stay as they are for the test too, so it runs as a part of CI of its own (`print_hang`), beside the other prints and the downloads (`print`).
 
 **Not verified**: a WebView and Chromium built with printing, and arm64.

@@ -10,8 +10,9 @@ files() {
   case $1 in
     pages) echo scroll ui_place ui_watch ui_silent ui_unanswered anr ;;
     touch) echo input ui_wait device typing displays keyframe camera audio ;;
-    browser) echo chromium sessions downloads reading_off agents agents_owner dns net routes clone_routes ;;
-    print) echo print ;;
+    browser) echo chromium sessions reading_off agents agents_owner dns net routes clone_routes ;;
+    print) echo print downloads ;;
+    print_hang) echo print_hang ;;
     rest) ;;
     *) echo "it-shard: no part $1" >&2; return 2 ;;
   esac
@@ -31,7 +32,7 @@ args() {
   picked=$(files "$part")
   if [ "$part" = rest ]; then
     flag=-test.skip
-    picked="$(files pages) $(files touch) $(files browser) $(files print)"
+    picked="$(files pages) $(files touch) $(files browser) $(files print) $(files print_hang)"
   fi
   # shellcheck disable=SC2086
   tests=$(names $picked)
@@ -39,7 +40,7 @@ args() {
 }
 
 case ${1:-} in
-  list) printf '%s\n' pages touch browser print rest ;;
+  list) printf '%s\n' pages touch browser print print_hang rest ;;
   files) files "${2:?}" ;;
   args) args "${2:?}" ;;
   *) echo "usage: $0 list|files <part>|args <part>" >&2; exit 2 ;;
