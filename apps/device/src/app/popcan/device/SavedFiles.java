@@ -126,9 +126,9 @@ final class SavedFiles {
         return new String(Base64.getDecoder().decode(s), StandardCharsets.UTF_8);
     }
 
-    /** Whether Android names one of its own services where the app should be. */
+    /** Whether the media store names no app, or one of those that share a uid with it and with Android's downloads. */
     static boolean nobody(String owner) {
-        return owner == null || owner.isEmpty() || owner.startsWith("com.android.providers.") || owner.startsWith("com.google.android.providers.");
+        return owner == null || owner.isEmpty() || owner.startsWith("com.android.providers.") || owner.equals("com.android.soundpicker") || owner.equals("com.android.mtp");
     }
 
     /** The kind and the app of a file by its row in the media store. */

@@ -3,6 +3,7 @@ package app.popcan.device;
 import android.content.ContentResolver;
 import android.database.Cursor;
 import android.net.LocalSocket;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
@@ -29,7 +30,7 @@ final class Saved {
     private static final String SOCKET = "popcan.saved";
     private static final int MAX_EVENT = 50, MAX_TYPE = 128, MAX_LOG = 4 << 20;
     private static final long GATHER_MS = 1000, OWN_MS = 600_000, LATER_MS = 5000;
-    private static final int TRIES = 3;
+    private static final int TRIES = 14, FINISHED = 200;
     private static final String DOWNLOADS = "com.android.providers.downloads";
     private static final Map<String, Long> own = new ConcurrentHashMap<>();
     private static App app;
@@ -96,10 +97,17 @@ final class Saved {
                 }
                 return;
             }
+            long size = o.getLong("size"), mtime = o.optLong("mtime");
+            if (tries > 1) {
+                File now = new File("/storage/emulated/" + user + path);
+                size = now.length();
+                mtime = now.lastModified();
+                if (size == 0) return;
+            }
             boolean ours = own.remove(user + path) != null;
             SavedFiles.Row row = ours
-                    ? new SavedFiles.Row(user, null, "saved", path, typeOf(path), o.getLong("size"), o.optLong("mtime"), System.currentTimeMillis(), true)
-                    : describe(user, path, o.getLong("size"), o.optLong("mtime"));
+                    ? new SavedFiles.Row(user, null, "saved", path, typeOf(path), size, mtime, System.currentTimeMillis(), true)
+                    : describe(user, path, size, mtime);
             if (row == null) {
                 if (tries < TRIES) Bg.handler().postDelayed(() -> take(o, tries + 1), LATER_MS);
                 return;
@@ -120,43 +128,56 @@ final class Saved {
         String owner = null, type = null, uri = null, referer = null;
         boolean pending = false, download = false;
         String full = "/storage/emulated/" + user + path;
-        Bundle q = new Bundle();
-        q.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MediaStore.MediaColumns.DATA + "=?");
-        q.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, new String[] {full});
-        q.putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE);
-        String[] columns = {MediaStore.MediaColumns.OWNER_PACKAGE_NAME, MediaStore.MediaColumns.MIME_TYPE, MediaStore.Downloads.DOWNLOAD_URI,
-                MediaStore.Downloads.REFERER_URI, MediaStore.MediaColumns.IS_PENDING, "is_download"};
-        try (Cursor c = app.getContentResolver().query(MediaStore.Files.getContentUri("external"), columns, q, null)) {
-            if (c != null && c.moveToFirst()) {
-                owner = c.getString(0);
-                type = c.getString(1);
-                uri = c.getString(2);
-                referer = c.getString(3);
-                pending = c.getInt(4) == 1;
-                download = c.getInt(5) == 1;
+        String[] row = row(MediaStore.Files.getContentUri("external"), full, MediaStore.MediaColumns.OWNER_PACKAGE_NAME, MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.IS_PENDING, "is_download");
+        if (row != null) {
+            owner = row[0];
+            type = row[1];
+            pending = "1".equals(row[2]);
+            download = "1".equals(row[3]);
+        }
+        if (download) {
+            row = row(MediaStore.Downloads.EXTERNAL_CONTENT_URI, full, MediaStore.Downloads.DOWNLOAD_URI, MediaStore.Downloads.REFERER_URI);
+            if (row != null) {
+                uri = row[0];
+                referer = row[1];
             }
-        } catch (RuntimeException e) {
-            Log.w(App.TAG, "the media store on a saved file: " + e);
         }
         String[] whose = SavedFiles.whose(owner, uri, referer, path);
         if (pending && whose[0].equals("download") && !SavedFiles.CHROMIUM.equals(owner)) return null;
-        if (whose[1] == null && whose[0].equals("saved") && (download || SavedFiles.nobody(owner))) {
-            String asked = asked(user, full);
-            if (asked != null) whose = new String[] {"download", asked};
+        if (whose[1] == null && !whose[0].equals("print")) {
+            JSONArray asked = asked(user, full);
+            if (asked != null && asked.optInt(1) != FINISHED) return null;
+            if (asked != null) whose = new String[] {"download", asked.isNull(0) ? null : asked.optString(0)};
         }
         if (type == null || type.isEmpty() || type.length() > MAX_TYPE) type = typeOf(path);
         return new SavedFiles.Row(user, whose[1], whose[0], path, type, size, mtime, System.currentTimeMillis(), false);
     }
 
-    /** Who asked Android for a download into the file. The media store names itself for those of a clone profile. */
-    private static String asked(int user, String full) {
+    private static String[] row(Uri table, String full, String... columns) {
+        Bundle q = new Bundle();
+        q.putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MediaStore.MediaColumns.DATA + "=?");
+        q.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, new String[] {full});
+        q.putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE);
+        try (Cursor c = app.getContentResolver().query(table, columns, q, null)) {
+            if (c == null || !c.moveToFirst()) return null;
+            String[] out = new String[columns.length];
+            for (int i = 0; i < out.length; i++) out[i] = c.getString(i);
+            return out;
+        } catch (RuntimeException e) {
+            Log.w(App.TAG, "the media store on a saved file: " + e);
+            return null;
+        }
+    }
+
+    /** Who asked Android for a download into the file and how it stands; the media store names a service of its own while one runs and in clone profiles. */
+    private static JSONArray asked(int user, String full) {
         try {
             JSONObject q = new JSONObject().put("op", "query").put("package", DOWNLOADS).put("db", "downloads.db").put("maxRows", 1)
-                    .put("sql", "SELECT notificationpackage FROM downloads WHERE _data='" + full.replace("'", "''") + "' ORDER BY _id DESC LIMIT 1");
+                    .put("sql", "SELECT notificationpackage, status FROM downloads WHERE _data='" + full.replace("'", "''") + "' ORDER BY _id DESC LIMIT 1");
             if (user != 0) q.put("user", user);
             JSONArray rows = DataHelper.call(q, 10_000).optJSONArray("rows");
-            String pkg = rows == null || rows.length() == 0 ? null : rows.getJSONArray(0).optString(0);
-            return pkg == null || pkg.isEmpty() ? null : pkg;
+            return rows == null || rows.length() == 0 ? null : rows.getJSONArray(0);
         } catch (Server.Failure | JSONException e) {
             Log.w(App.TAG, "the downloads of user " + user + ": " + e.getMessage());
             return null;

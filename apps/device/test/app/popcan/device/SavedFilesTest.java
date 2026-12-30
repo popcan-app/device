@@ -46,6 +46,7 @@ public final class SavedFilesTest {
         same("the browser", Arrays.toString(SavedFiles.whose("org.chromium.chrome", null, null, "/Download/a.pdf")), "[download, org.chromium.chrome]");
         same("the browser elsewhere", Arrays.toString(SavedFiles.whose("org.chromium.chrome", null, null, "/Pictures/a.png")), "[saved, org.chromium.chrome]");
         same("nobody", Arrays.toString(SavedFiles.whose("com.android.providers.media", null, null, "/a")), "[saved, null]");
+        same("a service of the media store", Arrays.toString(SavedFiles.whose("com.android.soundpicker", null, null, "/a")), "[saved, null]");
         System.out.println("SavedFilesTest ok");
     }
 }
