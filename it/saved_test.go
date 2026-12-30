@@ -300,14 +300,14 @@ func TestFinishedDownloads(t *testing.T) {
 	}
 }
 
-func TestSavedFilesOutliveARestart(t *testing.T) {
+func TestStopSavesAFile(t *testing.T) {
 	phase(t, "stop")
 	s := watchSaved(t)
 	saveFile(t, 0, "media", "before-the-restart.txt")
 	s.one(0, "/Download/before-the-restart.txt", 30*time.Second)
 }
 
-func TestSavedFilesAfterARestart(t *testing.T) {
+func TestRestartKeepsTheSavedFiles(t *testing.T) {
 	phase(t, "restart")
 	r, err := dev.FilesRecent(ctxFor(t, time.Minute), proto.FilesRecentQuery{Limit: proto.MaxFilesRecent})
 	if err != nil {
