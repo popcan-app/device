@@ -6,7 +6,7 @@ TRANSLATIONS_DIR ?= ../translations
 export TRANSLATIONS_TARGET = android
 export TRANSLATIONS_DEST = apps/device/res-translations
 
-.PHONY: check lint test root-tests image source licenses boot probe fixtures it network vuln formula translations translations-drift
+.PHONY: check lint test root-tests image source licenses boot probe fixtures it network vuln holes-image formula translations translations-drift
 
 check: lint test formula
 
@@ -75,6 +75,9 @@ translations:
 
 translations-drift:
 	bash scripts/translations.sh drift $(TRANSLATIONS_DIR)
+
+holes-image:
+	osv-scanner scan image $(or $(IMAGE),ghcr.io/popcan-app/device:16)
 
 formula:
 	@if command -v formula >/dev/null 2>&1; then formula check "$(CURDIR)"; \
