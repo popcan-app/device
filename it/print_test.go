@@ -501,6 +501,40 @@ func TestPrintInAProfile(t *testing.T) {
 	t.Logf("a profile that printed stopped within %v", time.Since(start).Round(100*time.Millisecond))
 }
 
+// A print starts a page of Android's; in the task of the app that prints it took the front from an app just opened, which then never started.
+func TestPrintFromBehindLeavesTheFront(t *testing.T) {
+	phase(t, "")
+	needPrint(t)
+	user := cloneProfile(t, "it-behind", true)
+	if _, err := dev.ProfilesInstall(ctxFor(t, time.Minute), proto.ProfileInstall{Package: probePkg, User: user}); err != nil {
+		t.Fatalf("profiles.install: %v", err)
+	}
+	n := strings.TrimSuffix(fresh("behind "), dnsSuffix)
+	removeSaved(t, 0, "/Download/"+n+".pdf")
+	says := printed(t, 0, "later", n)
+	says("waits", 30*time.Second)
+	probeIn(t, user, url.Values{"perms": {"CAMERA"}}, "perms")
+	inFront := func() bool {
+		tree, err := dev.UiTree(ctxFor(t, 20*time.Second), proto.UITree{Compact: true})
+		return err == nil && slices.ContainsFunc(tree.Windows, func(w proto.Window) bool {
+			return w.Package == probePkg && w.Focused && holdsText(w.Nodes, "perms u"+strconv.Itoa(user))
+		})
+	}
+	eventually(t, 20*time.Second, "the copy is in front", inFront)
+	if got := says("end", time.Minute); got != "completed" {
+		t.Fatalf("a print from behind: %s", got)
+	}
+	says("finish", 10*time.Second)
+	time.Sleep(time.Second)
+	eventually(t, 10*time.Second, "the copy is still in front after a print from behind", inFront)
+}
+
+func holdsText(nodes []proto.Node, text string) bool {
+	return slices.ContainsFunc(nodes, func(n proto.Node) bool {
+		return strings.HasPrefix(n.Text, text) || holdsText(n.Children, text)
+	})
+}
+
 func noSpooler(t *testing.T) {
 	t.Helper()
 	eventually(t, 45*time.Second, "the spooler ends", func() bool {

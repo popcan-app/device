@@ -8,7 +8,7 @@ import android.print.IPrintDocumentAdapter;
 import android.print.PrintJobInfo;
 import android.util.Log;
 
-/** Android opens this where the print dialog would be: it takes the job and is gone before it shows. */
+/** Android opens this where the print dialog would be: it takes the job and is gone before it shows, in a task of its own so that the app stays where it is. */
 public class PrintActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {

@@ -1719,6 +1719,7 @@ Before, the pages were still there 60 s later. Called without a phone (Linux 6.1
 
 **How.** Android's own `PrintManagerService` runs again, with `apps/printspooler` in place of the package it expects, `com.android.printspooler`. There is no dialog, no printer and no preview. Where the dialog would open, an activity without a window takes the job and is gone at once. The spooler then asks the app's document adapter for the layout and the pages, checks that the result begins and ends as a PDF, and publishes it through the media store in `Download` of the app's user. The app sees the job completed, failed or cancelled. The job's name becomes the file's, without what a file's name can't hold; the media store adds a number when it is taken.
 
+- **The activity has a task of its own.** In the task of the app that prints, it brought that task to the front. An app opened a moment before was then stopped before it had started and stayed so, and an app that printed from behind took the screen.
 - **Paper.** The one the app asks for; otherwise A4, or Letter in the regions where CLDR says so. An app that only asks for landscape gets that.
 - **Limits.** 2 minutes for the layout, 2 minutes without a byte, 15 minutes and 512 MiB for one document, 60 documents of one app within ten minutes. The last one is there because nobody has to press a button any more.
 - **Faults.** An app that dies, closes its page, says that it failed, or writes rubbish leaves nothing: the PDF is first written to the spooler's cache, and only a whole one goes to the media store.

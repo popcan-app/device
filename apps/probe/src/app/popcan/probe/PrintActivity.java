@@ -59,6 +59,7 @@ public class PrintActivity extends Activity {
         else if (how.equals("again")) again();
         else if (how.equals("burst")) burst();
         else if (how.equals("knock")) knock();
+        else if (how.equals("later")) later();
         else print(new Pages(how.equals("many") ? 200 : 2));
     }
 
@@ -144,6 +145,11 @@ public class PrintActivity extends Activity {
             }
         });
         web.loadDataWithBaseURL(null, "<h1>Invoice</h1><p>Printed from a WebView.</p>", "text/html", "UTF-8", null);
+    }
+
+    private void later() {
+        log("waits");
+        main.postDelayed(() -> print(new Pages(2)), 3000);
     }
 
     private void helper() {
