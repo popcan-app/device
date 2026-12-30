@@ -405,6 +405,15 @@ final class Packages {
         } catch (ReflectiveOperationException | RuntimeException e) {
             throw new IOException("can't give Android/obb/" + pkg + " to the app: " + e);
         }
+        for (Bundles.Obb o : plan.obb) forget(pkg, o.name);
+    }
+
+    private static void forget(String pkg, String obb) {
+        try {
+            DataHelper.call(new JSONObject().put("op", "forget").put("package", pkg).put("part", "obb").put("path", "/" + obb), 15000);
+        } catch (Server.Failure | org.json.JSONException e) {
+            Log.w(App.TAG, "obb stays in memory: " + e.getMessage());
+        }
     }
 
     private static void check(Bundles.Plan plan, boolean replace, boolean downgrade) {

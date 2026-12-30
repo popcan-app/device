@@ -91,7 +91,7 @@ func decodeRequest(line []byte) (request, *failure) {
 		return r, nil
 	case "mcs_events":
 		return r, nil
-	case "list", "usage", "stat", "mkdir", "delete", "read", "write":
+	case "list", "usage", "stat", "mkdir", "delete", "read", "write", "forget":
 		part, err := normAppPart(r.Part)
 		if err != nil {
 			return r, fail("bad_params", "%v", err)
@@ -232,6 +232,11 @@ func runJob(ctx context.Context, j job, l layout, in io.Reader, out io.Writer) (
 			return nil, nil, f
 		}
 		return nil, nil, nil
+	case "forget":
+		if f := forgetAppFile(l, a.Package, j.Req.Part, j.Req.Path); f != nil {
+			return nil, nil, f
+		}
+		return struct{}{}, nil, nil
 	case "write":
 		var off *int64
 		if j.Req.HasOffset {

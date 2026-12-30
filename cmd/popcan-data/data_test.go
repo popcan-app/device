@@ -364,6 +364,7 @@ func TestWorkerGroups(t *testing.T) {
 		{"clone_import", []string{"obb"}, "", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
 		{"export", []string{"obb"}, "", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
 		{"list", nil, "data", []uint32{20075}},
+		{"forget", nil, "obb", []uint32{20075, 1023, 1078, 1079, 9997}},
 		{"write", nil, "external", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
 		{"read", nil, "obb", []uint32{20075, mediaRW, extDataRW, extObbRW, everybody}},
 	} {

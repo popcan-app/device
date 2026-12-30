@@ -43,7 +43,7 @@ func workerGroups(a app, op string, parts []string, part string) []uint32 {
 		if slices.Contains(parts, "external") || slices.Contains(parts, "obb") {
 			g = append(g, mediaRW, extDataRW, extObbRW, everybody)
 		}
-	case "list", "stat", "mkdir", "move", "delete", "read", "write":
+	case "list", "stat", "mkdir", "move", "delete", "read", "write", "forget":
 		if part == "external" || part == "obb" {
 			g = append(g, mediaRW, extDataRW, extObbRW, everybody)
 		}

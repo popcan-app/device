@@ -544,44 +544,65 @@ func removeCount(dirfd int, name string, depth int) (int, error) {
 	return deleted + 1, nil
 }
 
-func readAppFile(out io.Writer, l layout, pkg, part, rawPath string, offset int64, size *int64) *failure {
+func openAppFile(l layout, pkg, part, rawPath string) (*os.File, string, unix.Stat_t, *failure) {
+	var s unix.Stat_t
 	segs, rel, err := normAppPath(rawPath)
 	if err != nil {
-		return fail("bad_params", "%v", err)
+		return nil, rel, s, fail("bad_params", "%v", err)
 	}
 	if len(segs) == 0 {
-		return fail("not_found", "no file %s", rel)
+		return nil, rel, s, fail("not_found", "no file %s", rel)
 	}
 	rootFD, failRes := openPartRoot(l, pkg, part)
 	if failRes != nil {
-		return failRes
+		return nil, rel, s, failRes
 	}
 	defer unix.Close(rootFD)
 	dfd, failRes := openRelDir(rootFD, segs[:len(segs)-1], rel)
 	if failRes != nil {
-		return failRes
+		return nil, rel, s, failRes
 	}
 	defer unix.Close(dfd)
 	fd, err := unix.Openat(dfd, segs[len(segs)-1], unix.O_RDONLY|unix.O_CLOEXEC|nofollow, 0)
 	if errors.Is(err, unix.ENXIO) {
-		return fail("rejected", "%s is not a regular file", rel)
+		return nil, rel, s, fail("rejected", "%s is not a regular file", rel)
 	}
 	if err != nil {
-		return mapFSFailure(err, rel)
+		return nil, rel, s, mapFSFailure(err, rel)
 	}
 	f := os.NewFile(uintptr(fd), rel)
-	defer f.Close()
-	var s unix.Stat_t
 	if err := unix.Fstat(fd, &s); err != nil {
-		return fail("internal", "%v", err)
+		_ = f.Close()
+		return nil, rel, s, fail("internal", "%v", err)
 	}
 	switch uint32(s.Mode) & unix.S_IFMT {
 	case unix.S_IFREG:
+		return f, rel, s, nil
 	case unix.S_IFDIR:
-		return fail("not_found", "no file %s", rel)
+		_ = f.Close()
+		return nil, rel, s, fail("not_found", "no file %s", rel)
 	default:
-		return fail("rejected", "%s is not a regular file", rel)
+		_ = f.Close()
+		return nil, rel, s, fail("rejected", "%s is not a regular file", rel)
 	}
+}
+
+func forgetAppFile(l layout, pkg, part, rawPath string) *failure {
+	f, _, s, failRes := openAppFile(l, pkg, part, rawPath)
+	if failRes != nil {
+		return failRes
+	}
+	defer f.Close()
+	dropWritten(int(f.Fd()), s.Size)
+	return nil
+}
+
+func readAppFile(out io.Writer, l layout, pkg, part, rawPath string, offset int64, size *int64) *failure {
+	f, rel, s, failRes := openAppFile(l, pkg, part, rawPath)
+	if failRes != nil {
+		return failRes
+	}
+	defer f.Close()
 	total := s.Size
 	off := min(max(0, offset), total)
 	n := total - off
@@ -600,7 +621,9 @@ func readAppFile(out io.Writer, l layout, pkg, part, rawPath string, offset int6
 	if _, err := out.Write(append(hdr, '\n')); err != nil {
 		return fail("internal", "%v", err)
 	}
-	copied, err := io.CopyN(out, f, n)
+	once := readOnce(f)
+	defer once.drop()
+	copied, err := io.CopyN(out, once, n)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return fail("internal", "%v", err)
 	}
@@ -688,6 +711,7 @@ func writeAppFile(in io.Reader, l layout, pkg, part, rawPath string, size int64,
 	if err := unix.Fstat(fd, &st); err != nil {
 		return writeResult{}, fail("internal", "%v", err)
 	}
+	dropWritten(fd, size)
 	return writeResult{
 		Part:   part,
 		Path:   rel,

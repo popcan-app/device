@@ -248,7 +248,9 @@ func exportFile(tw *tar.Writer, dirfd int, name, full string, st *stats) error {
 	if err := writeHeader(tw, full, &s, "", fd, st); err != nil {
 		return err
 	}
-	n, err := io.Copy(tw, io.LimitReader(f, s.Size))
+	once := readOnce(f)
+	defer once.drop()
+	n, err := io.Copy(tw, io.LimitReader(once, s.Size))
 	if err != nil {
 		return err
 	}

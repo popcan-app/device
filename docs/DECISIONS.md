@@ -1676,3 +1676,39 @@ Found with it, and mended:
 - **`KILL_BACKGROUND_PROCESSES`** is in the manifest: ending a Chromium without windows (168) failed without it, and so did the removal that asked for it. If it fails again, the files wait for the next start and the removal still answers.
 
 **Verified** (amd64, Alpine guest, browser 1.1): the four new tests in `it/sessions_test.go` pass and fail on the image before; six windows are listed in 0.01 s instead of 4 s; removing the session of the last window takes 0.2 s and leaves no folder.
+
+## 177. Files read once leave the phone's memory (2026-12-30)
+
+The kernel keeps the pages of every file that was read or written and charges them to the phone until something else needs the room. After a backup, the reading half of a copy into a clone, or an OBB file, these are pages nobody reads again soon.
+
+Where they come from, measured with files of 200 MiB:
+
+- **Uploads.** An archive stays in memory from the upload to the end of the install, which reads it. Then it is deleted, and its pages go with it. Nothing to do.
+- **The installed APK.** Android reads all of it to verify it, and the app starts from it. Its pages stay.
+- **OBB files.** Written by the system app, and used only when the app is opened: dropped after the install by popcan-data's `forget`, which works on the file below the shared storage's FUSE layer.
+- **App data.** `export`, `clone` and `read` drop what they read, and `write` what it wrote. `import` and the writing half of `clone` keep it, see below.
+
+How:
+
+- **Written pages** can be dropped only once they are on the disk. `write` and the OBB files are synced anyway, so dropping them costs nothing. Dirty pages are never lost: the kernel passes over them.
+- **Small files stay.** Below 1 MiB a written file is not dropped: it is settings or a database the app reads at its next start.
+- **Files in use stay.** A file of which half or more was in memory before the read keeps its pages (`cachestat`, Linux 6.5). On an older kernel every file that was read is dropped, except the pages an app has mapped.
+
+| Option | Why not |
+|---|---|
+| Restores drop their pages too, each 8 MiB sent to the disk with `sync_file_range` | tried: a restore of 313 MiB took 1.15 s instead of 0.74 s and a clone 2.7 s instead of 1.9 s (5 pairs), since they wait for the disk; the kernel gives these pages back by itself when memory is short |
+| Drop later, when the kernel has written the pages by itself | needs a timer and a list of files |
+| Drop the installed APK | the app is usually opened next |
+
+**Verified** (amd64, Alpine guest with Linux 7.3.11, ext4, 6 processors; 4 runs each, popcan-data from before and this one in turn on one phone; medians; app data of one file of 200 MiB, 30 of 3 MiB and 3,000 of 8 KiB):
+
+| | File pages before | after | Time before | after |
+|---|---|---|---|---|
+| Install with an OBB file of 200 MiB | +200 MiB | -2 MiB | 0.9 s | 1.0 s, within the spread |
+| Backup of 313 MiB, `data` | +313 MiB | 0 | 0.9 s | 0.9 s |
+| Backup of 313 MiB, `external` | +313 MiB | 0 | 0.9 s | 0.8 s |
+| Restore of 313 MiB, `data` or `external` | +313 MiB | the same | 0.6 s | 0.5 s |
+
+Before, the pages were still there 60 s later. Called without a phone (Linux 6.12, one file of 300 MiB, 7 pairs), `read` and `write` leave 0 of 300 MiB too, and freeing the pages takes about 35 ms of an export.
+
+**Not done**: sending an app's APK out (`export` on `@popcan.packages`) leaves the whole APK in memory, 200 MiB of 200. **Not verified**: a copy into a clone with this version, which runs the same reading half, a phone short of memory, arm64, file systems other than ext4.
