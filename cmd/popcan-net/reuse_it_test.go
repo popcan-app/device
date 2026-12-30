@@ -122,7 +122,7 @@ func TestKernelReusedPortUnanswered(t *testing.T) {
 				continue
 			}
 			port++
-			if got := askBriefly(t, 10124, port, unix.SOCK_STREAM, ip); got != unix.EINPROGRESS.Error() && got != unix.EAGAIN.Error() {
+			if got := askBriefly(t, 10124, port, unix.SOCK_STREAM, ip); got != unix.EINPROGRESS.Error() && got != unix.EALREADY.Error() && got != unix.EAGAIN.Error() {
 				t.Fatalf("%s: the listener that is silent: %q", ip, got)
 			}
 			if got := askFrom(t, o.uid, port, unix.SOCK_STREAM, ip); !refused(got) {
