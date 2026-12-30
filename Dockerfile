@@ -189,7 +189,7 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/src/app/popcan/device/AutofillIdentity.java /w/app/src/app/popcan/device/AutofillFields.java \
       /w/app/src/app/popcan/device/AutofillEntries.java /w/app/src/app/popcan/device/AutofillPending.java /w/app/src/app/popcan/device/AutofillTargets.java /w/app/src/app/popcan/device/AutofillWords.java /w/app/src/app/popcan/device/PasskeyAsker.java \
       /w/app/src/app/popcan/device/UiIds.java /w/app/src/app/popcan/device/UiDiff.java \
-      /w/app/src/app/popcan/device/InputTypes.java /w/app/src/app/popcan/device/ReachPolicy.java /w/app/src/app/popcan/device/UiLease.java /w/app/src/app/popcan/device/StreamCount.java /w/app/src/app/popcan/device/ActiveDisplays.java /w/app/src/app/popcan/device/SessionNames.java /w/app/src/app/popcan/device/StillKeyframe.java /w/app/src/app/popcan/device/ScreenFrames.java /w/app/src/app/popcan/device/FirstTouch.java /w/app/src/app/popcan/device/Lane.java /w/app/src/app/popcan/device/EmptyPage.java /w/app/src/app/popcan/device/CacheAge.java /w/app/src/app/popcan/device/WaitLimit.java /w/app/src/app/popcan/device/Scrolls.java /w/app/src/app/popcan/device/PlatformApps.java /w/app/src/app/popcan/device/AgentPolicy.java /w/app/src/app/popcan/device/Overwrite.java /w/app/src/app/popcan/device/CalendarPage.java /w/app/src/app/popcan/device/BrowserWindows.java /w/app/src/app/popcan/device/SavedFiles.java \
+      /w/app/src/app/popcan/device/InputTypes.java /w/app/src/app/popcan/device/ReachPolicy.java /w/app/src/app/popcan/device/UiLease.java /w/app/src/app/popcan/device/StreamCount.java /w/app/src/app/popcan/device/ActiveDisplays.java /w/app/src/app/popcan/device/SessionNames.java /w/app/src/app/popcan/device/StillKeyframe.java /w/app/src/app/popcan/device/ScreenFrames.java /w/app/src/app/popcan/device/FirstTouch.java /w/app/src/app/popcan/device/Lane.java /w/app/src/app/popcan/device/EmptyPage.java /w/app/src/app/popcan/device/CacheAge.java /w/app/src/app/popcan/device/WaitLimit.java /w/app/src/app/popcan/device/Scrolls.java /w/app/src/app/popcan/device/PlatformApps.java /w/app/src/app/popcan/device/AgentPolicy.java /w/app/src/app/popcan/device/Overwrite.java /w/app/src/app/popcan/device/CalendarPage.java /w/app/src/app/popcan/device/BrowserWindows.java /w/app/src/app/popcan/device/SavedFiles.java /w/app/src/app/popcan/device/PrintTouch.java \
       /w/app/test/app/popcan/device/SplitsTest.java /w/app/test/app/popcan/device/PointersTest.java /w/app/test/app/popcan/device/PcmTest.java \
       /w/app/test/app/popcan/device/LevelsTest.java /w/app/test/app/popcan/device/NetChoiceTest.java /w/app/test/app/popcan/device/FrameSizeTest.java \
       /w/app/test/app/popcan/device/GrantsTest.java /w/app/test/app/popcan/device/OcclusionTest.java \
@@ -204,7 +204,7 @@ RUN set -eux; mkdir /w/test-classes; \
       /w/app/test/app/popcan/device/FirstTouchTest.java /w/app/test/app/popcan/device/LaneTest.java \
       /w/app/test/app/popcan/device/EmptyPageTest.java /w/app/test/app/popcan/device/CacheAgeTest.java /w/app/test/app/popcan/device/WaitLimitTest.java /w/app/test/app/popcan/device/ScrollsTest.java \
       /w/app/test/app/popcan/device/PlatformAppsTest.java /w/app/test/app/popcan/device/AgentPolicyTest.java \
-      /w/app/test/app/popcan/device/OverwriteTest.java /w/app/test/app/popcan/device/LockedAgainTest.java /w/app/test/app/popcan/device/CalendarPageTest.java /w/app/test/app/popcan/device/BrowserWindowsTest.java /w/app/test/app/popcan/device/SavedFilesTest.java; \
+      /w/app/test/app/popcan/device/OverwriteTest.java /w/app/test/app/popcan/device/LockedAgainTest.java /w/app/test/app/popcan/device/CalendarPageTest.java /w/app/test/app/popcan/device/BrowserWindowsTest.java /w/app/test/app/popcan/device/SavedFilesTest.java /w/app/test/app/popcan/device/PrintTouchTest.java; \
     java -cp /w/test-classes app.popcan.device.SplitsTest; \
     java -cp /w/test-classes app.popcan.device.PointersTest; \
     java -cp /w/test-classes app.popcan.device.PcmTest; \
@@ -248,8 +248,10 @@ RUN set -eux; mkdir /w/test-classes; \
     java -cp /w/test-classes app.popcan.device.CalendarPageTest; \
     java -cp /w/test-classes app.popcan.device.BrowserWindowsTest; \
     java -cp /w/test-classes app.popcan.device.SavedFilesTest; \
-    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/printspooler/src/com/android/printspooler/Paper.java /w/printspooler/test/com/android/printspooler/PaperTest.java; \
+    java -cp /w/test-classes app.popcan.device.PrintTouchTest; \
+    javac --release 11 -encoding UTF-8 -d /w/test-classes /w/printspooler/src/com/android/printspooler/Paper.java /w/printspooler/src/com/android/printspooler/Turns.java /w/printspooler/test/com/android/printspooler/PaperTest.java /w/printspooler/test/com/android/printspooler/TurnsTest.java; \
     java -cp /w/test-classes com.android.printspooler.PaperTest; \
+    java -cp /w/test-classes com.android.printspooler.TurnsTest; \
     rm -rf /w/test-classes
 RUN KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/app device; \
     KEY=/key/platform.pk8 CERT=/key/platform.x509.pem sh /w/build.sh /w/printspooler printspooler; \
@@ -672,10 +674,13 @@ RUN set -eux; mkdir -p /w/app/libs; \
     unzip -p print.aar classes.jar > /w/app/libs/print.jar; rm print.aar
 COPY apps/probe/ /w/app/
 COPY apps/build.sh /w/
-RUN sh /w/build.sh /w/app probe
+RUN set -eux; sh /w/build.sh /w/app probe; \
+    sed -i 's/android:authorities="app.popcan.probe.files"/android:authorities="app.popcan.probe.second.files"/' /w/app/AndroidManifest.xml; \
+    RENAME=app.popcan.probe.second sh /w/build.sh /w/app probe-second; \
+    [ "$(aapt2 dump packagename /out/probe-second.apk)" = app.popcan.probe.second ]
 
 FROM scratch AS probe
-COPY --from=probe-build /out/probe.apk /
+COPY --from=probe-build /out/probe.apk /out/probe-second.apk /
 
 FROM sdk AS fixtures-build
 COPY apps/fixtures/build.sh /w/

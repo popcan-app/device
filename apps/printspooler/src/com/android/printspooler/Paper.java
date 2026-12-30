@@ -50,6 +50,11 @@ final class Paper {
         return out.substring(from, to);
     }
 
+    /** Whether a file has this name, also with what is added when the name is taken. */
+    static boolean named(String file, String name) {
+        return file != null && file.startsWith(name) && file.substring(name.length()).matches("( \\(\\d+\\)| \\d{13})?( \\(\\d+\\))?\\.pdf");
+    }
+
     static boolean pdf(byte[] head, byte[] tail) {
         return holds(head, "%PDF-") && holds(tail, "%%EOF");
     }

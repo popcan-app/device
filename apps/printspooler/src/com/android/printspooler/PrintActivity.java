@@ -19,7 +19,7 @@ public class PrintActivity extends Activity {
             PrintJobInfo job = in == null ? null : in.getParcelable("android.print.intent.extra.EXTRA_PRINT_JOB", PrintJobInfo.class);
             String app = in == null ? null : in.getString(Intent.EXTRA_PACKAGE_NAME);
             if (saved == null && adapter != null && job != null && app != null) {
-                Jobs.start(createDisplayContext(getDisplay()), new PrintJobInfo(job), IPrintDocumentAdapter.Stub.asInterface(adapter), app);
+                Jobs.start(createDisplayContext(getDisplay()), new PrintJobInfo(job), IPrintDocumentAdapter.Stub.asInterface(adapter), app, getDisplay().getDisplayId());
             }
         } catch (RuntimeException e) {
             Log.w(Jobs.TAG, "a job that can't be read: " + e);

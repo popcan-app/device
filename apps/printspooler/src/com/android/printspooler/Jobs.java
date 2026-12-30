@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.print.IPrintDocumentAdapter;
 import android.print.IPrintSpoolerClient;
 import android.print.PrintJobId;
@@ -25,21 +26,55 @@ final class Jobs {
     private static final long IDLE_MS = 5000;
     private static final Map<PrintJobId, Run> running = new LinkedHashMap<>();
     private static final List<PrintJobInfo> unsaid = new ArrayList<>();
-    private static final ExecutorService lane = Executors.newFixedThreadPool(4);
+    private static final Turns<Run> turns = new Turns<>();
+    private static final ExecutorService lane = Executors.newCachedThreadPool();
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final Runnable rest = Jobs::rest;
     private static IPrintSpoolerClient client;
 
     private Jobs() {}
 
-    static void start(Context c, PrintJobInfo info, IPrintDocumentAdapter adapter, String app) {
-        Run run = new Run(c, info, adapter, app);
+    static void start(Context c, PrintJobInfo info, IPrintDocumentAdapter adapter, String app, int display) {
+        boolean page = Asked.browser(c, app);
+        Run run = new Run(c, info, adapter, app, page);
         synchronized (running) {
             if (running.putIfAbsent(info.getId(), run) != null) return;
         }
         stayAwake();
         connect(c.getApplicationContext() == null ? c : c.getApplicationContext());
-        lane.execute(run);
+        run.listen();
+        if (page && !Asked.paid(c, display)) {
+            run.stop(PrintJobInfo.STATE_FAILED, "a page printed and nobody had touched it");
+            lane.execute(run);
+            return;
+        }
+        switch (turns.enter(app, run, SystemClock.elapsedRealtime())) {
+            case NOW:
+                lane.execute(run);
+                break;
+            case LATER:
+                if (run.stopped()) leave(run);
+                break;
+            case FULL:
+                run.stop(PrintJobInfo.STATE_FAILED, "too many jobs of the app wait");
+                lane.execute(run);
+                break;
+            default:
+                run.stop(PrintJobInfo.STATE_FAILED, "the app still writes an earlier job");
+                lane.execute(run);
+        }
+    }
+
+    /** A job that ends while it waits needs no turn. */
+    static void leave(Run run) {
+        if (turns.leave(run.app, run)) lane.execute(run);
+    }
+
+    /** The app has answered or is gone: its next job may begin. */
+    static void free(Run run) {
+        Run next = turns.free(run.app, run);
+        if (next != null) lane.execute(next);
+        stayAwake();
     }
 
     /** The system binds the spooler when somebody asks for jobs, and only then hears what becomes of them. */
@@ -74,7 +109,15 @@ final class Jobs {
         }
     }
 
-    static void done(PrintJobInfo info) {
+    static void done(Run run) {
+        PrintJobInfo info = run.info();
+        turns.ended(run.app, run, SystemClock.elapsedRealtime());
+        main.postDelayed(() -> {
+            for (Run r : turns.stuck(run.app, run)) {
+                r.stop(PrintJobInfo.STATE_FAILED, "the app still writes an earlier job");
+                lane.execute(r);
+            }
+        }, Turns.PATIENCE_MS);
         synchronized (running) {
             running.remove(info.getId());
             if (client != null) tell(info);
@@ -122,7 +165,7 @@ final class Jobs {
 
     private static void rest() {
         synchronized (running) {
-            if (!running.isEmpty()) return;
+            if (!running.isEmpty() || !turns.idle()) return;
             if (client != null) {
                 try {
                     client.onAllPrintJobsHandled();

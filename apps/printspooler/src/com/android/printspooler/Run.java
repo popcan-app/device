@@ -41,7 +41,7 @@ import java.io.RandomAccessFile;
 final class Run implements Runnable {
     private static final long LAYOUT_MS = 120_000, SILENT_MS = 120_000, WRITE_MS = 900_000, CLOSE_MS = 10_000;
     private static final long MAX_BYTES = 512L << 20;
-    private static final int MANY = 60;
+    private static final int MANY = 60, MANY_ALIKE = 20;
     private static final long MANY_SECONDS = 600;
     private static final int ENDS = 1024;
 
@@ -57,18 +57,62 @@ final class Run implements Runnable {
     private final Context context;
     private final PrintJobInfo job;
     private final IPrintDocumentAdapter adapter;
-    private final String app;
-    private final IBinder.DeathRecipient death = () -> stop(PrintJobInfo.STATE_FAILED, "the app is gone");
+    final String app;
+    private final boolean page;
+    private final IBinder.DeathRecipient death = () -> {
+        stop(PrintJobInfo.STATE_FAILED, "the app is gone");
+        answered();
+    };
     private ICancellationSignal signal;
     private Stopped stopped;
     private PrintDocumentInfo laidOut;
-    private boolean written;
+    private boolean written, owed, ended, freed;
 
-    Run(Context context, PrintJobInfo job, IPrintDocumentAdapter adapter, String app) {
+    Run(Context context, PrintJobInfo job, IPrintDocumentAdapter adapter, String app, boolean page) {
         this.context = context;
         this.job = job;
         this.adapter = adapter;
         this.app = app;
+        this.page = page;
+    }
+
+    void listen() {
+        try {
+            adapter.asBinder().linkToDeath(death, 0);
+            adapter.setObserver(new IPrintDocumentAdapterObserver.Stub() {
+                @Override
+                public void onDestroy() {
+                    stop(PrintJobInfo.STATE_CANCELED, "the app closed what it prints");
+                }
+            });
+        } catch (RemoteException e) {
+            stop(PrintJobInfo.STATE_FAILED, "the app is gone");
+        }
+    }
+
+    synchronized boolean stopped() {
+        return stopped != null;
+    }
+
+    private void answered() {
+        synchronized (this) {
+            owed = false;
+        }
+        free();
+    }
+
+    /** Chromium forgets a job at finish and then never says that its writing ended, so finish waits for that. */
+    private void free() {
+        synchronized (this) {
+            if (!ended || owed || freed) return;
+            freed = true;
+        }
+        try {
+            adapter.finish();
+            adapter.asBinder().unlinkToDeath(death, 0);
+        } catch (RemoteException | RuntimeException ignored) {
+        }
+        Jobs.free(this);
     }
 
     synchronized PrintJobInfo info() {
@@ -82,7 +126,7 @@ final class Run implements Runnable {
         stop(PrintJobInfo.STATE_CANCELED, "cancelled");
     }
 
-    private void stop(int state, String why) {
+    void stop(int state, String why) {
         ICancellationSignal s;
         synchronized (this) {
             if (stopped != null) return;
@@ -94,6 +138,7 @@ final class Run implements Runnable {
             if (s != null) s.cancel();
         } catch (RemoteException ignored) {
         }
+        Jobs.leave(this);
     }
 
     private synchronized void signal(ICancellationSignal s) {
@@ -109,14 +154,8 @@ final class Run implements Runnable {
         int state = PrintJobInfo.STATE_FAILED;
         File pdf = new File(context.getCacheDir(), job.getId().hashCode() + "-" + SystemClock.elapsedRealtimeNanos() + ".pdf");
         try {
-            adapter.asBinder().linkToDeath(death, 0);
-            adapter.setObserver(new IPrintDocumentAdapterObserver.Stub() {
-                @Override
-                public void onDestroy() {
-                    stop(PrintJobInfo.STATE_CANCELED, "the app closed what it prints");
-                }
-            });
             adapter.start();
+            check();
             layout();
             set(PrintJobInfo.STATE_STARTED);
             write(pdf);
@@ -130,16 +169,15 @@ final class Run implements Runnable {
             Log.w(Jobs.TAG, "a job of " + app + " failed: " + e);
         } finally {
             pdf.delete();
-            try {
-                adapter.finish();
-                adapter.asBinder().unlinkToDeath(death, 0);
-            } catch (RemoteException | RuntimeException ignored) {
-            }
             synchronized (this) {
                 job.setState(state);
                 job.setCancelling(false);
             }
-            Jobs.done(info());
+            Jobs.done(this);
+            synchronized (this) {
+                ended = true;
+            }
+            free();
         }
     }
 
@@ -221,6 +259,10 @@ final class Run implements Runnable {
         ParcelFileDescriptor[] ends = ParcelFileDescriptor.createPipe();
         try (ParcelFileDescriptor in = ends[0]; FileOutputStream out = new FileOutputStream(pdf)) {
             try (ParcelFileDescriptor to = ends[1]) {
+                synchronized (this) {
+                    check();
+                    owed = true;
+                }
                 adapter.write(new PageRange[] {PageRange.ALL_PAGES}, to, new IWriteResultCallback.Stub() {
                     @Override
                     public void onWriteStarted(ICancellationSignal cancellation, int sequence) {
@@ -231,22 +273,25 @@ final class Run implements Runnable {
                     public void onWriteFinished(PageRange[] pages, int sequence) {
                         if (pages == null || pages.length == 0) {
                             stop(PrintJobInfo.STATE_FAILED, "wrote no page");
-                            return;
+                        } else {
+                            synchronized (Run.this) {
+                                written = true;
+                                Run.this.notifyAll();
+                            }
                         }
-                        synchronized (Run.this) {
-                            written = true;
-                            Run.this.notifyAll();
-                        }
+                        answered();
                     }
 
                     @Override
                     public void onWriteFailed(CharSequence error, int sequence) {
                         stop(PrintJobInfo.STATE_FAILED, "the app could not write");
+                        answered();
                     }
 
                     @Override
                     public void onWriteCanceled(int sequence) {
                         stop(PrintJobInfo.STATE_CANCELED, "the app cancelled its writing");
+                        answered();
                     }
                 }, 2);
             }
@@ -308,11 +353,14 @@ final class Run implements Runnable {
         ContentResolver r = context.getContentResolver();
         Uri asker = Uri.parse("android-app://" + app);
         long since = System.currentTimeMillis() / 1000 - MANY_SECONDS;
-        try (Cursor c = r.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[] {MediaStore.MediaColumns._ID},
+        String name = Paper.name(job.getLabel(), laidOut.getName());
+        try (Cursor c = r.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[] {MediaStore.MediaColumns.DISPLAY_NAME},
                 MediaStore.Downloads.REFERER_URI + "=? AND " + MediaStore.MediaColumns.DATE_ADDED + ">?", new String[] {asker.toString(), "" + since}, null)) {
             if (c != null && c.getCount() >= MANY) throw new Stopped(PrintJobInfo.STATE_FAILED, "it printed " + MANY + " documents within ten minutes");
+            int alike = 0;
+            while (page && c != null && c.moveToNext()) if (Paper.named(c.getString(0), name)) alike++;
+            if (alike >= MANY_ALIKE) throw new Stopped(PrintJobInfo.STATE_FAILED, "a page printed " + MANY_ALIKE + " times within ten minutes");
         }
-        String name = Paper.name(job.getLabel(), laidOut.getName());
         Uri row;
         try {
             row = insert(r, name, asker);
