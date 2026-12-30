@@ -1,7 +1,9 @@
 package com.android.server.storage;
 
+import android.app.AppGlobals;
 import android.app.job.IJobScheduler;
 import android.app.job.JobInfo;
+import android.content.ContentProviderClient;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.UserInfo;
 import android.net.LocalSocket;
@@ -193,7 +195,21 @@ public final class PopcanStorage {
             scans = scans(uid);
             if (scans) SystemClock.sleep(LOOK_MS);
         }
+        if (stops(user)) settle(user, end - SystemClock.uptimeMillis());
         if (stops(user)) release(user, uid);
+    }
+
+    private static void settle(int user, long limit) throws InterruptedException {
+        Thread t = new Thread(() -> {
+            try (ContentProviderClient media = AppGlobals.getInitialApplication().getContentResolver().acquireUnstableContentProviderClient("media")) {
+                if (media != null) media.call("wait_for_idle", null, null);
+            } catch (Exception | LinkageError e) {
+                Log.w(TAG, "the storage service doesn't say when it is done with the files of profile " + user + ": " + e);
+            }
+        }, TAG);
+        t.start();
+        t.join(Math.max(limit, 1));
+        if (t.isAlive()) Log.w(TAG, "the storage service still works on new files, profile " + user + " doesn't wait for it");
     }
 
     private static void release(int user, int uid) throws IOException {

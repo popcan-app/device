@@ -1104,7 +1104,7 @@ Decided by the agent; the maintainer may revisit.
 - **Answers to autofill and passkey requests are not for agents.** They put text into the app that asked, and only the server gives them. `autofill.fill` stays, it checks the display before it looks for a field.
 - **The other ways were gone through.** `input.*`, `ui.act` and `ui.global` check the display, `web.*` the app of the page, `browser.open` the browser, `notifications.action` the app of the notification, `display.launch` the app it leads to. `clipboard.set` reaches an app only through a paste, which is a key or an action. `nfc.*`, camera and microphone carry no text or keys and are not held to the list.
 
-## 143. The storage service outlives a stopped profile, and a profile's storage that failed is mounted again (2026-12-25, amends 130, 132)
+## 143. The storage service outlives a stopped profile, and a profile's storage that failed is mounted again (2026-12-25, amends 130, 132, amended by 180)
 
 - **What went wrong.** One process, MediaProvider, serves the shared storage of every user. Before `vold` unmounts a profile's storage it sends a signal to each process that has files open there. Android spares MediaProvider, which `vold` knows by its SELinux label. The container has no SELinux labels, so MediaProvider was ended like any app, and the storage of the whole phone went away and came back. It had such files open in two cases: a scan, which it queues at each mount and which can begin after the profile has begun to stop, and an app of another user that has a file of the profile open, because MediaProvider then holds the file too.
 - **Before the unmount.** `onUserStopped` in `services.jar` calls `PopcanStorage.stopping` first. It tells MediaProvider that the volume is leaving, which cancels a scan, waits until no scan is queued (at most 5 s), and asks `popcan-storage` whether MediaProvider still has files of the profile open. A late word that the volume was mounted is not passed on, so no new scan begins. All of it runs on a thread of its own, and the stop goes on after 11 s whatever MediaProvider does.
@@ -1782,3 +1782,13 @@ An app that never answers gets its waiting and new jobs back as failed after two
 **Verified** (amd64, Alpine guest): the tests of printing in `it/print_test.go`, with the probe writing as a WebView does. On the image before, two jobs at once end the probe with `IllegalStateException: printing is already pending`. `TestPrintOfAnAppThatHangs` waits for the limits of two minutes, two of them in a row, for most of its time. The limits stay as they are for the test too, so it runs as a part of CI of its own (`print_hang`), beside the other prints and the downloads (`print`).
 
 **Not verified**: a WebView and Chromium built with printing, and arm64.
+
+## 180. A profile's storage goes only after the storage service is done with its new files (2026-12-30, amends 143)
+
+- **What went wrong.** For each file that is new to its index, or changed there, MediaProvider opens the file once more on a background thread to mark it for the quotas of the file system. A scan leaves a queue of them that outlives the scan's job. `PopcanStorage` waited for the job, and `popcan-storage` then looked whether a file was open; between two files of the queue none is. `vold` looked a moment later, met one and ended MediaProvider.
+- **What it cost.** The shared storage of the main user and of every running profile was gone for 5.5 s in one run and 31 s in another, an app with a file open there was ended by `vold` too, and a profile started meanwhile ran into its time limit. Files that were already whole stayed in `files.recent`.
+- **The change.** After the scans and before the question to `popcan-storage`, `PopcanStorage` calls `wait_for_idle` of the media provider, which answers when everything that waited on its two threads is done. Both waits together end after the 5 s of 143. With 2,000 new files it took up to 0.2 s, with nothing to do it does not show.
+- **What is left.** With a queue longer than the rest of the 5 s the stop goes on as before, and Android's log says so.
+- **Rejected.** Looking several times whether a file is open: it makes the moment rarer and doesn't end it. A longer limit: the stop holds the thread on which every user starts and stops.
+
+**Verified** (amd64, Alpine guest): `TestStorageServiceOutlivesWorkOnNewFilesOfAProfile`. On the image before, the service still worked on about 100 files while `vold` looked, in every round, and died in some.

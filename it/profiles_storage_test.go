@@ -157,13 +157,57 @@ func TestStorageServiceOutlivesAScanOfAProfile(t *testing.T) {
 	since := time.Now().UnixMilli()
 	user := cloneProfile(t, "it-scanned", true)
 	storageUp(t, since, user)
+	service := storageService(t)
 	probeDoes(t, "fill", url.Values{"fill": {fmt.Sprintf("/storage/emulated/%d/Download/many", user)}, "count": {"600"}})
 	stopStorage(t, user)
-	service := storageService(t)
 	for round := range 16 {
 		startAgain(t, user)
 		time.Sleep(time.Duration(round) * 10 * time.Millisecond)
 		stopStorage(t, user)
+		if now := storageService(t); now != service {
+			t.Fatalf("round %d: the storage service of the phone died with the profile's storage: %d is now %d", round, service, now)
+		}
+	}
+}
+
+// Android can't mark files for quotas on this file system and says so for each file it opened to try.
+func workAfterUnmount(t *testing.T, since int64, user int) (late int) {
+	t.Helper()
+	log, err := dev.LogsRead(ctxFor(t, 30*time.Second), proto.LogFilter{Since: since, Max: 5000, Tags: []string{"vold", "StorageManager"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	looks := false
+	for _, e := range log.Entries {
+		looks = looks || e.Message == fmt.Sprintf("Killing all processes referencing /storage/emulated/%d", user)
+		if looks && strings.HasPrefix(e.Message, fmt.Sprintf("Failed to set extended attributes for /storage/emulated/%d/", user)) {
+			late++
+		}
+	}
+	if !looks {
+		t.Fatalf("vold did not look for who uses the files of profile %d", user)
+	}
+	return late
+}
+
+// The first scan of so many new files gives the storage service work on each of them, which goes on after the scan.
+func TestStorageServiceOutlivesWorkOnNewFilesOfAProfile(t *testing.T) {
+	phase(t, "")
+	allFiles(t)
+	since := time.Now().UnixMilli()
+	user := cloneProfile(t, "it-new-files", true)
+	storageUp(t, since, user)
+	service := storageService(t)
+	probeDoes(t, "fill", url.Values{"fill": {fmt.Sprintf("/storage/emulated/%d/Download/new", user)}, "count": {"2000"}})
+	stopStorage(t, user)
+	for round := range 8 {
+		startAgain(t, user)
+		time.Sleep(100*time.Millisecond + time.Duration(round)*60*time.Millisecond)
+		since := time.Now().UnixMilli()
+		stopStorage(t, user)
+		if late := workAfterUnmount(t, since, user); late > 0 {
+			t.Errorf("round %d: the storage service still worked on %d files when vold looked for who uses them", round, late)
+		}
 		if now := storageService(t); now != service {
 			t.Fatalf("round %d: the storage service of the phone died with the profile's storage: %d is now %d", round, service, now)
 		}
