@@ -7,12 +7,16 @@ public final class PopcanBrowser {
     // build/chromium/policies.sh reads these lines: one entry each.
     static final Map<String, Object> POLICIES = Map.ofEntries(
             Map.entry("DnsOverHttpsMode", "off"),
-            Map.entry("GenAiDefaultSettings", 2),
+            Map.entry("URLBlocklist", "[\"chrome://policy/test\"]"),
             Map.entry("GeminiSettings", 1),
             Map.entry("GeminiActOnWebSettings", 1),
             Map.entry("AIModeSettings", 1),
             Map.entry("SearchContentSharingSettings", 1),
+            Map.entry("ThirdPartyAiChatSettings", 1),
             Map.entry("GenAILocalFoundationalModelSettings", 1),
+            Map.entry("GeminiSparkSettings", 1),
+            Map.entry("AutofillGenAiSettings", 2),
+            Map.entry("FindsSettings", 2),
             Map.entry("EditBookmarksEnabled", false),
             Map.entry("BrowserSignin", 0),
             Map.entry("TranslateEnabled", false),

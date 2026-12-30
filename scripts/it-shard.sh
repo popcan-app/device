@@ -10,7 +10,7 @@ files() {
   case $1 in
     pages) echo scroll ui_place ui_watch ui_silent ui_unanswered anr ;;
     touch) echo input ui_wait device typing displays keyframe camera audio ;;
-    browser) echo chromium sessions reading_off agents agents_owner dns net routes clone_routes ;;
+    browser) echo chromium browser_fixed sessions reading_off agents agents_owner dns net routes clone_routes ;;
     print) echo print downloads ;;
     print_hang) echo print_hang ;;
     rest) ;;

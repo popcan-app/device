@@ -4,7 +4,7 @@
 # scripts/boot.sh does on an internal management network plus an uplink, starts a peer on the
 # management network (and, as a far host behind the uplink, on the uplink), runs the suite from a sidecar sharing the device's network namespace,
 # counting what every app uid sends from the first second of a boot (phase count),
-# does in the phone what a test asks for through the fifo /hand/ask and only the phone's root can (remove a user, kill an app, bring a task to the front),
+# does in the phone what a test asks for through the fifo /hand/ask and only the phone's root can (remove a user, kill an app, bring a task to the front, have Chromium ask an encrypted DNS of its own),
 # checks that the node's sysrq and kernel settings are out of Android's reach, that Android's freezer is off and that a phone whose guard fails ends,
 # stops the device cleanly (exit code 0 within the 30 s Popcan gives it, after which Docker kills it with 137) and starts it for the restart and again
 # phases, and removes every container, network and volume
@@ -65,6 +65,9 @@ serve_hand() {
       remove-user:[1-9]*) set -- pm remove-user "$arg" ;;
       kill:org.chromium.chrome) set -- sh -c 'kill -9 $(pidof org.chromium.chrome)' ;;
       show:[1-9]*) set -- am start --task "$arg" -f 0x10000000 -n org.chromium.chrome/org.chromium.chrome.browser.ChromeTabbedActivity ;;
+      own-dns:[0-9]*) set -- sh -c 'am force-stop --user $0 org.chromium.chrome; f="/data/user/$0/org.chromium.chrome/app_chrome/Local State"
+        was=$(sed "s/\"dns_over_https\":{[^{}]*},\{0,1\}//" "$f") && [ -n "$was" ] &&
+          printf %s "{\"dns_over_https\":{\"mode\":\"secure\",\"templates\":\"https://127.0.0.1:1/dns-query\"},${was#?}" > "$f"' "$arg" ;;
       *) echo "it: no hand for $what $arg"; continue ;;
     esac
     echo "it: hand: $what $arg: $(docker exec "$name-device" "/system/bin/$1" "${@:2}" </dev/null 2>&1 || true)"

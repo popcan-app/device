@@ -11,6 +11,7 @@ sed -n 's/^ *Map\.entry("\([A-Za-z]*\)", \([^)]*\)).*/\1 \2/p' "$source" > /tmp/
 while read -r name value; do
   case $value in
     true|false) type=1 ;;
+    '"['*) type=6 ;;
     *) type=2 ;;
   esac
   grep -F -A 3 "key(0x010101e8)=\"$name\"" /tmp/restrictions | grep -m 1 restrictionType | grep -q "=$type\$" ||
