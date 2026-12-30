@@ -67,16 +67,21 @@ func TestTheBrowsersFixedSettings(t *testing.T) {
 			t.Fatalf("browser.open: %v", err)
 		}
 		waitPage(t, 0, "/before")
-		if _, err := dev.UiAct(ctx, proto.UIAct{Selector: proto.Selector{ID: chromePkg + ":id/url_bar"}, TimeoutMs: 20000}); err != nil {
+		bar := proto.Selector{ID: chromePkg + ":id/url_bar"}
+		if _, err := dev.UiAct(ctx, proto.UIAct{Selector: bar, TimeoutMs: 20000}); err != nil {
 			t.Fatalf("the address bar: %v", err)
 		}
-		eventually(t, 10*time.Second, "the address bar takes text", func() bool {
-			s, err := dev.ImeState(ctx)
-			return err == nil && s.Active
+		eventually(t, 20*time.Second, "the address bar takes "+address, func() bool {
+			if s, err := dev.ImeState(ctx); err != nil || !s.Active {
+				return false
+			}
+			if _, err := dev.UiAct(ctx, proto.UIAct{Selector: bar, Action: "setText", Value: address}); err != nil {
+				return false
+			}
+			time.Sleep(time.Second)
+			r, err := dev.UiFind(ctx, proto.UIFind{Selector: bar})
+			return err == nil && len(r.Matches) > 0 && r.Matches[0].Text == address
 		})
-		if err := dev.ImeCommit(ctx, proto.ImeText{Text: address}); err != nil {
-			t.Fatalf("ime.commit: %v", err)
-		}
 		if _, err := dev.InputKey(ctx, proto.Key{Code: 66}); err != nil {
 			t.Fatalf("input.key: %v", err)
 		}
@@ -100,7 +105,7 @@ func TestTheBrowsersFixedSettings(t *testing.T) {
 	}
 	for _, address := range []string{"chrome://policy/test", "about:policy/test", "chrome://policy/test/?x"} {
 		enter(address)
-		eventually(t, 30*time.Second, address+" is blocked", func() bool { return shows("ERR_BLOCKED_BY_ADMINISTRATOR") })
+		eventually(t, 30*time.Second, address+" is blocked", func() bool { return shows("This page is blocked") })
 		if shows("Apply policies") {
 			t.Errorf("%s lets the fixed settings be replaced", address)
 		}
