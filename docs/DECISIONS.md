@@ -1712,3 +1712,45 @@ How:
 Before, the pages were still there 60 s later. Called without a phone (Linux 6.12, one file of 300 MiB, 7 pairs), `read` and `write` leave 0 of 300 MiB too, and freeing the pages takes about 35 ms of an export.
 
 **Not done**: sending an app's APK out (`export` on `@popcan.packages`) leaves the whole APK in memory, 200 MiB of 200. **Not verified**: a copy into a clone with this version, which runs the same reading half, a phone short of memory, arm64, file systems other than ext4.
+
+## 178. Printing makes a PDF, and the phone says which files apps saved (2026-12-30, amends 98 and 102)
+
+**Why printing comes back.** Without the feature, `getSystemService(PRINT_SERVICE)` still returns a manager, but `print()` returns null. Apps don't expect that: a probe that prints with `PrintManager.print`, from a view of its own or from a WebView, ended with a `NullPointerException`; only `PrintHelper` of androidx did nothing in silence. So "apps get the answer of a phone without printing" (98) was wrong.
+
+**How.** Android's own `PrintManagerService` runs again, with `apps/printspooler` in place of the package it expects, `com.android.printspooler`. There is no dialog, no printer and no preview. Where the dialog would open, an activity without a window takes the job and is gone at once. The spooler then asks the app's document adapter for the layout and the pages, checks that the result begins and ends as a PDF, and publishes it through the media store in `Download` of the app's user. The app sees the job completed, failed or cancelled. The job's name becomes the file's, without what a file's name can't hold; the media store adds a number when it is taken.
+
+- **Paper.** The one the app asks for; otherwise A4, or Letter in the regions where CLDR says so. An app that only asks for landscape gets that.
+- **Limits.** 2 minutes for the layout, 2 minutes without a byte, 15 minutes and 512 MiB for one document, 60 documents of one app within ten minutes. The last one is there because nobody has to press a button any more.
+- **Faults.** An app that dies, closes its page, says that it failed, or writes rubbish leaves nothing: the PDF is first written to the spooler's cache, and only a whole one goes to the media store.
+
+**Why the fault of 98 does not return.** The wait came from two places that bind the spooler though nobody prints: `PrintManagerImpl.handleUserUnlocked`, for every user that starts, and `UserState.prunePrintServices`, for every change of a package. Both exist to forget jobs and print services of before; our spooler keeps neither. `build/services` makes both do nothing, so a spooler is bound only once an app prints. When its last job is done it lets the system unbind it and ends its process.
+
+Measured on amd64 (Alpine guest, 10 processors, one phone at a time, the published image and this one in turn, 3 boots each, four clone profiles):
+
+| | Before | After |
+|---|---|---|
+| A new profile starts | 0.60 to 0.93 s | 0.59 to 0.96 s |
+| A stopped one starts again | 0.19 to 0.25 s | 0.19 to 0.26 s |
+| Four stopped at once: the last process gone | 1.6, 1.5, 1.6 s | 1.6, 1.8, 1.6 s |
+| Four removed at once: the last process gone | 1.2, 1.2, 1.2 s | 1.1, 1.2, 1.2 s |
+| Anonymous memory of the phone, a minute after the boot | 705, 716, 727 MiB | 716, 723, 724 MiB |
+| `popcan-storage` | 6.6 MB | 9.5 to 11.4 MB |
+
+No spooler process runs at rest.
+
+**Saved files.** `files.saved` and `files.recent` tell which files apps left on the shared storage, with the app, the profile and the kind. Two sources are needed, since neither knows both things:
+
+- **That a file is whole** comes from `popcan-storage`, which watches the folders below `/data/media` with inotify. The media store can't say it: a file that an app writes by its path keeps `is_pending=1` and no size there long after it was closed (seen in the published image).
+- **Whose it is** comes from the media store's row. For a print the owner is the spooler, which puts the app into the row's referrer; another app that writes the same there is not the spooler and is not believed. For Android's downloads the media store names a service of its own while one runs, and always in a clone profile, so the downloads' own list is asked, which also tells a download that broke off from one that finished: Android gives the file its full size at the start.
+
+| Option | Why not |
+|---|---|
+| Follow only the media store | doesn't know when a file written by a path is whole |
+| Scan each file so that the media store learns of it | writes to every app's rows, and a scan of a growing file is wrong again |
+| fanotify on the file system | sees every write below `/data`, of all apps' own data too |
+| Android's spooler without its dialog | 98: its size, its printer discovery, and a patch of its activity for each release |
+| No print service, and a `PrintManager` that saves by itself in each app | runs in the app, under its name and permissions, and has to be loaded into every process |
+
+None of these was built; they were ruled out on paper.
+
+**Not done**: the image's WebView and Chromium are built with `enable_printing = false`. A WebView's print job ends as failed instead of crashing the app, and Chromium has no print command. Pages print once popcan-app/browser builds them with printing. **Not verified**: arm64; apps from the store; a document near the limits of size and time.
