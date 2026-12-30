@@ -40,7 +40,10 @@ public class PrintActivity extends Activity {
         id = getIntent().getStringExtra("id");
         how = getIntent().getStringExtra("print");
         name = getIntent().getStringExtra("name");
-        if (state != null) return;
+        if (state != null) {
+            finish();
+            return;
+        }
         if (how.equals("web")) web();
         else if (how.equals("helper")) helper();
         else print(new Pages(how.equals("many") ? 200 : 2));
@@ -89,9 +92,12 @@ public class PrintActivity extends Activity {
         PrintJobInfo i = j.getInfo();
         int s = i.getState();
         String end = s == PrintJobInfo.STATE_COMPLETED ? "completed" : s == PrintJobInfo.STATE_FAILED ? "failed" : s == PrintJobInfo.STATE_CANCELED ? "cancelled" : null;
-        if (end != null) log(end);
-        else if (tries > 3000) log("stuck " + s);
-        else main.postDelayed(() -> follow(j, tries + 1), 100);
+        if (end == null && tries <= 3000) {
+            main.postDelayed(() -> follow(j, tries + 1), 100);
+            return;
+        }
+        log(end == null ? "stuck " + s : end);
+        finish();
     }
 
     private final class Pages extends PrintDocumentAdapter {
