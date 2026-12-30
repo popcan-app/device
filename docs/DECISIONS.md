@@ -1778,4 +1778,6 @@ An app that never answers gets its waiting and new jobs back as failed after two
 | The rule of a touch for every app | a WebView ignores `window.print()`, so there an app's own code prints |
 | Chromium's own brake for scripts | it only spaces the prints, up to 32 seconds |
 
-**Not verified**: a WebView and Chromium built with printing; both rules were tried with the probe, which writes as a WebView does.
+**Verified** (amd64, Alpine guest): the tests of printing in `it/print_test.go`, with the probe writing as a WebView does. On the image before, two jobs at once end the probe with `IllegalStateException: printing is already pending`. They wait for limits of two minutes for most of their time, so CI runs them as a part of their own (`print`).
+
+**Not verified**: a WebView and Chromium built with printing, and arm64.
