@@ -17,7 +17,7 @@ It guarantees, in this order, before it execs `/init`:
 11. A second filter refuses `swapoff(2)`, which init's shutdown calls on `/dev/block/zram0`, the node's, and three ioctls: the binder driver's `BINDER_FREEZE` and `BINDER_GET_FROZEN_INFO`, always (DECISIONS 147), and, when `/data` is on f2fs, the one that shuts that filesystem down. The ioctls are refused for 64-bit and 32-bit callers alike. Everything `/init` starts inherits the filter.
 12. A third filter refuses new user namespaces: `unshare` and `clone` with `CLONE_NEWUSER` get `EPERM`, `clone3` gets `ENOSYS`, so libraries fall back to `clone`.
 13. Android has no `CAP_SYS_BOOT`: without it init takes SIGTERM from the container runtime as a request to shut down and exits with code 0 at the end, also when Android restarts itself (DECISIONS 120).
-14. `/init` gets the remaining arguments plus `androidboot.serialno` (the configured serial, else one kept in `/data/.popcan-serial`); `POPCAN_*` variables are removed from its environment.
+14. `/init` gets the remaining arguments plus `androidboot.serialno` (the configured serial, else one kept in `/data/.popcan-serial`); `POPCAN_*` variables are removed from its environment, and `LD_PRELOAD` names `libpopcan_init.so`, with which init's property service refuses apps (DECISIONS 185).
 
 Any failure before the exec stops the container with a message on stderr; it never boots Android half-configured. Linux only (`main_other.go` exits).
 

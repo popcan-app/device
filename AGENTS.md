@@ -23,6 +23,7 @@ Status: the arm64 image builds and boots unprivileged in a Lima VM, and every ch
 - `apps/fixtures`: test packages for the installer (split bundles in every format, packages the device must refuse), built as the `fixtures` target, never shipped
 - `build/biometrics`: fake AIDL fingerprint and face HALs in one process (C++, NDK)
 - `build/adb`: empty stand-ins for the two adb libraries `libandroid_servers.so` links against; the image has no adbd
+- `build/init`: the library preloaded into init that keeps apps from setting properties (DECISIONS 185); `peer_test.c` runs in `make check`
 - `build/gralloc`: `gralloc.popcan.so`, the guest-mode gralloc module that adds YUV 4:2:0 and BLOB buffers on top of the base's `gralloc.redroid` (DECISIONS 63)
 - `build/camera`, `build/kernel-compat`, `build/caps`, `build/netd`, `build/servicemanager`: patches inherited from the redroid-derived base the repository started from
 - `build/contacts`: the ContactsProvider rewrite that filters what each app reads (`PopcanVisibility`, DECISIONS 59)

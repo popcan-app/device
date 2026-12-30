@@ -1842,3 +1842,10 @@ An app that never answers gets its waiting and new jobs back as failed after two
 - **Why.** In a user namespace of its own an app holds every capability over what it makes there. The kernel refused it a fresh procfs only because parts of the phone's `/proc` are covered, and much of the kernel's code is reachable no other way.
 - **The change.** A third seccomp filter of popcan-init answers `EPERM` to `unshare` and `clone` with `CLONE_NEWUSER`, for 64-bit and 32-bit callers. `clone3` keeps its flags in memory, where a filter can't look, so it is `ENOSYS`, and callers fall back to `clone`, as in Docker's own profile. Android uses no user namespace, and Chromium on Android isolates its pages by uid and seccomp.
 - **Rejected.** `user.max_user_namespaces=0`: it is the node's setting, and other containers may need them.
+
+## 185. An app can't set Android's properties (2026-12-30, amends 183)
+
+- **Why.** On a phone SELinux says who may set which property. There is none in the container, and init checks nobody else, so every app could set nearly all of them: start and stop init's services, turn on what Android keeps for debugging, and name a command to start another app with (`wrap.<package>`), which then ran with that app's rights.
+- **The change.** `build/init` is a library preloaded into init. When init asks who is at its property socket and it is an app of any user, the answer is an error and init closes the connection. Everything below uid 10000 sets properties as before, and so does the system app, by the uid of `packages.list`. The build fails when a new base's init doesn't ask any more, and init doesn't start without the library.
+- **Crash dumps.** `tombstoned` hands the dump of any process to whoever asks at its intercept socket first. That socket is for root and system now; the ones on which an app delivers its own dump stay open.
+- **Rejected.** Closing `/dev/socket/property_service` by its mode: a dozen users of Android's own services need it, and no group holds them all without the apps.
