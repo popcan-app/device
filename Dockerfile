@@ -511,7 +511,7 @@ RUN set -eux; \
     sh /lmkd.sh /lmkd.prop /out/vendor/build.prop /out/system/build.prop /out/odm/etc/build.prop /out/system/product/etc/build.prop
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS rc
-COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /system/etc/init/init-debug.rc /system/etc/init/tradeinmode.rc /system/etc/init/atrace.rc /system/etc/init/atrace_userdebug.rc /system/etc/init/hw/init.usb.rc /system/etc/init/hw/init.usb.configfs.rc /vendor/etc/init/rild.rc /in/
+COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /system/etc/init/init-debug.rc /system/etc/init/tradeinmode.rc /system/etc/init/tombstoned.rc /system/etc/init/atrace.rc /system/etc/init/atrace_userdebug.rc /system/etc/init/hw/init.usb.rc /system/etc/init/hw/init.usb.configfs.rc /vendor/etc/init/rild.rc /in/
 COPY --from=redroid /system/etc/init/perfetto.rc /system/etc/init/traced_perf.rc /system/etc/init/heapprofd.rc /system/etc/init/dmesgd.rc /system/etc/init/profcollectd.rc /system/etc/init/llkd.rc /in/
 COPY build/memory/services.sh /
 RUN set -eux; \
@@ -544,6 +544,8 @@ RUN set -eux; \
     grep -q '^    stop adbd$' /in/tradeinmode.rc; \
     : > /out/tradeinmode.rc; \
     if grep adbd /out/*.rc; then exit 1; fi; \
+    grep -qx '    socket tombstoned_intercept seqpacket 0666 system system' /in/tombstoned.rc; \
+    sed 's/^    socket tombstoned_intercept seqpacket 0666 /    socket tombstoned_intercept seqpacket 0660 /' /in/tombstoned.rc > /out/tombstoned.rc; \
     for f in wificond.rc incidentd.rc rild.rc; do \
       awk '{print} /^service (wificond|incidentd|vendor\.ril-daemon) / {print "    disabled"}' "/in/$f" > "/out/$f"; \
       grep -q '^    disabled$' "/out/$f"; \
@@ -557,7 +559,7 @@ FROM redroid AS assembled
 COPY --from=emu /out/ /
 COPY --from=rc --chown=0:0 --chmod=644 /out/init.rc /system/etc/init/hw/init.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/init.usb.rc /out/init.usb.configfs.rc /system/etc/init/hw/
-COPY --from=rc --chown=0:0 --chmod=644 /out/tradeinmode.rc /system/etc/init/tradeinmode.rc
+COPY --from=rc --chown=0:0 --chmod=644 /out/tradeinmode.rc /out/tombstoned.rc /system/etc/init/
 COPY --from=rc --chown=0:0 --chmod=644 /out/atrace.rc /out/atrace_userdebug.rc /system/etc/init/
 COPY --from=rc --chown=0:0 --chmod=644 /out/wifi.rc /system/etc/init/wifi.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/init-debug.rc /system/etc/init/init-debug.rc
@@ -669,11 +671,18 @@ COPY --from=redroid /system/lib64/libandroid_servers.so /in/
 COPY build/adb/pairing.c build/adb/pairing.map build/adb/build.sh /w/
 RUN sh /w/build.sh
 
+FROM sdk AS init-build
+ARG TARGETARCH
+COPY --from=redroid /system/bin/init /in/
+COPY build/init/peer.c build/init/peer.h build/init/build.sh /w/
+RUN sh /w/build.sh
+
 FROM capped AS full
 COPY --from=netd --chown=0:2000 /out/system/bin/ /system/bin/
 COPY --from=servicemanager-build --chown=0:0 /out/system/lib64/ /system/lib64/
 COPY --from=mediaplayer-build --chown=0:0 /out/system/lib64/ /system/lib64/
 COPY --from=adb-build --chown=0:0 /out/system/lib64/ /system/lib64/
+COPY --from=init-build --chown=0:0 /out/system/lib64/ /system/lib64/
 COPY --from=servicemanager-rc --chown=0:0 /out/system/etc/init/ /system/etc/init/
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS prune

@@ -7,8 +7,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/system_properties.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -51,6 +53,19 @@ static int own_proc(void) {
 
 static int opened(void) { return code(syscall(SYS_fsopen, "proc", 0)); }
 
+static int set(const char *name) {
+    char v[PROP_VALUE_MAX] = "";
+    __system_property_set(name, "probe");
+    __system_property_get(name, v);
+    return strcmp(v, "probe") == 0;
+}
+
+static int connected(const char *path) {
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    strncpy(a.sun_path, path, sizeof a.sun_path - 1);
+    return code(connect(socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0), (struct sockaddr *)&a, sizeof a));
+}
+
 int main(void) {
     static const char *props[] = {"ro.debuggable", "ro.build.type", "ro.build.tags", "ro.adb.secure", "service.adb.root", "init.svc.adbd", "persist.sys.usb.config"};
     for (unsigned i = 0; i < sizeof props / sizeof *props; i++) {
@@ -60,6 +75,8 @@ int main(void) {
     }
     printf("su=%d ", code(access("/system/xbin/su", F_OK)));
     printf("probes=%d ", code(open("/sys/kernel/tracing/kprobe_events", O_WRONLY | O_CLOEXEC)));
+    printf("setprop=%d wrap=%d ", set("debug.popcan.probe"), set("wrap.app.popcan.probe.none"));
+    printf("intercept=%d ", connected("/dev/socket/tombstoned_intercept"));
     printf("userns=%d clone=%d clone3=%d mount=%d fsopen=%d procfs=%d\n", in_child(userns), in_child(cloned), in_child(cloned3),
            in_child(mounted), in_child(opened), in_child(own_proc));
     return 0;

@@ -48,6 +48,8 @@ var nodeProc = []string{"/proc/irq", "/proc/bus", "/proc/fs", "/proc/scsi", "/pr
 
 const decoyDir = "/dev/.popcan-sysctl"
 
+const initShim = "/system/lib64/libpopcan_init.so"
+
 const sysrqTrigger = "/proc/sysrq-trigger"
 
 func main() {
@@ -358,13 +360,13 @@ func ensureLoopDevices() {
 }
 
 func androidEnv(env []string) []string {
-	out := make([]string, 0, len(env))
+	out := make([]string, 0, len(env)+1)
 	for _, e := range env {
-		if !strings.HasPrefix(e, "POPCAN_") {
+		if !strings.HasPrefix(e, "POPCAN_") && !strings.HasPrefix(e, "LD_PRELOAD=") {
 			out = append(out, e)
 		}
 	}
-	return out
+	return append(out, "LD_PRELOAD="+initShim)
 }
 
 // applyIdentity appends the identity to a copy of the product build.prop,

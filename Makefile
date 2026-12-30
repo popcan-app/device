@@ -28,6 +28,7 @@ test:
 	bash scripts/it-shard_test.sh
 	bash scripts/image-changed_test.sh
 	cc -std=c11 -O2 -Wall -Wextra -Werror -o "$${TMPDIR:-/tmp}/popcan-rate-test" build/hwcomposer/rate_test.c && "$${TMPDIR:-/tmp}/popcan-rate-test"
+	cc -std=c11 -O2 -Wall -Wextra -Werror -o "$${TMPDIR:-/tmp}/popcan-peer-test" build/init/peer_test.c && "$${TMPDIR:-/tmp}/popcan-peer-test"
 	sh scripts/go-licenses.sh check
 	go test ./...
 	GOOS=linux GOARCH=amd64 go vet ./...

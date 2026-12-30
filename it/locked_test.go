@@ -35,6 +35,7 @@ func TestAppsSeeNoDebugBuild(t *testing.T) {
 	for name, want := range map[string]string{
 		"ro.debuggable": "0", "ro.build.type": "user", "ro.build.tags": "release-keys", "ro.adb.secure": "1",
 		"service.adb.root": "", "init.svc.adbd": "", "persist.sys.usb.config": "none", "adb": "0", "probes": "13",
+		"setprop": "0", "wrap": "0", "intercept": "13",
 	} {
 		if seen[name] != want {
 			t.Errorf("%s: %q, want %q", name, seen[name], want)
