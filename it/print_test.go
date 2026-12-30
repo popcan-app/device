@@ -243,18 +243,185 @@ func TestPrintsOfOneAppWaitForEachOther(t *testing.T) {
 	noSpooler(t)
 }
 
-func TestPrintOfAPageThatNobodyTouched(t *testing.T) {
+func secondProbe(t *testing.T) string {
+	t.Helper()
+	const second = probePkg + ".second"
+	if _, err := install(ctxFor(t, 2*time.Minute), filepath.Join(assets, "probe-second.apk"), "it-probe-second", true); err != nil {
+		t.Fatalf("install the second probe: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := dev.PackagesUninstall(ctxFor(t, time.Minute), proto.Uninstall{Package: second}); err != nil {
+			t.Errorf("uninstall the second probe: %v", err)
+		}
+	})
+	return second
+}
+
+// knocks starts a page that prints again and again and waits until nothing done before pays for it any more. It returns how
+// many of its prints were let through until then and a check that exactly n more were.
+func knocks(t *testing.T, pkg string, user, display int, name string) (int, func(what string, n int)) {
+	t.Helper()
+	since := time.Now().UnixMilli() - 1000
+	id := "p" + strconv.FormatInt(time.Now().UnixNano()+launches.Add(1), 36)
+	uri := "popcanprobe://run?" + url.Values{"print": {"knock"}, "name": {name}, "id": {id}}.Encode()
+	if _, err := dev.DisplayLaunch(ctxFor(t, time.Minute), proto.DisplayLaunch{Display: display, User: user, Package: pkg, URI: uri}); err != nil {
+		t.Fatalf("display.launch: %v", err)
+	}
+	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: pkg, User: user}) })
+	count := func() (done, refused int) {
+		r, err := dev.LogsRead(ctxFor(t, 10*time.Second), proto.LogFilter{Tag: "PopcanProbe", Since: since, Max: 5000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range r.Entries {
+			if s, ok := strings.CutPrefix(e.Message, "PROBE print "+id+" "); ok && strings.HasSuffix(s, " completed") {
+				done++
+			} else if ok && strings.HasSuffix(s, " failed") {
+				refused++
+			}
+		}
+		return done, refused
+	}
+	settled := func(what string) int {
+		t.Helper()
+		was, before := count()
+		eventually(t, 30*time.Second, what+": the page is refused again", func() bool {
+			done, refused := count()
+			if done != was {
+				was, before = done, refused
+			}
+			return refused >= before+3
+		})
+		return was
+	}
+	eventually(t, 30*time.Second, "its launch pays for a print", func() bool { done, _ := count(); return done > 0 })
+	first := settled("after its launch")
+	return first, func(what string, n int) {
+		t.Helper()
+		eventually(t, 30*time.Second, fmt.Sprintf("%s: %d prints", what, n), func() bool { done, _ := count(); return done >= first+n })
+		if done := settled(what); done != first+n {
+			t.Fatalf("%s: %d prints, want %d", what, done-first, n)
+		}
+	}
+}
+
+func TestPrintOfAPageIsPaidOnItsDisplay(t *testing.T) {
 	phase(t, "")
 	needPrint(t)
-	n := strings.TrimSuffix(fresh("page "), dnsSuffix)
-	page := printed(t, 0, "browser", n)
-	page("1 completed", time.Minute)
-	page("2 failed", time.Minute)
-	page("waits for a touch", 10*time.Second)
-	if _, err := dev.InputTap(ctxFor(t, time.Minute), proto.Tap{X: 540, Y: 1200}); err != nil {
+	owner := ctxFor(t, 6*time.Minute)
+	agent := proto.AsAgent(owner)
+	second := secondProbe(t)
+	web, _ := serveLinks(t)
+	d, err := dev.DisplayCreate(owner, proto.DisplayCreate{Width: 720, Height: 1280, DPI: 280})
+	if err != nil {
 		t.Fatal(err)
 	}
-	page("3 completed", time.Minute)
+	t.Cleanup(func() { _ = dev.DisplayRemove(ctxFor(t, time.Minute), proto.DisplayRef{ID: d.ID}) })
+	must := func(what string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	_, err = dev.BrowserOpen(owner, proto.BrowserOpen{Display: d.ID, URL: web + "/paid"})
+	must("browser.open", err)
+	page := waitPage(t, d.ID, "/paid")
+	imeEditor(t, owner)
+	imeState(t, owner, func(s proto.ImeState) bool { return s.Active && s.Editor != nil && s.Editor.Package == probePkg })
+
+	_, prints := knocks(t, second, 0, d.ID, strings.TrimSuffix(fresh("paid "), dnsSuffix))
+	at := proto.Tap{Display: d.ID, X: 360, Y: 700}
+	touch := func(kind string) error {
+		_, err := dev.InputTouch(owner, proto.Touch{Display: d.ID, Events: []proto.TouchEvent{{Type: kind, Pointers: []proto.Pointer{{X: at.X, Y: at.Y}}}}})
+		return err
+	}
+
+	_, err = dev.InputTap(owner, proto.Tap{X: 540, Y: 300})
+	must("a tap beside", err)
+	imeEditor(t, owner)
+	imeState(t, owner, func(s proto.ImeState) bool { return s.Active && s.Editor != nil && s.Editor.Package == probePkg })
+	must("ime.commit", dev.ImeCommit(owner, proto.ImeText{Text: "beside"}))
+	prints("what was done on another display", 0)
+	_, err = dev.UiAct(agent, proto.UIAct{Selector: proto.Selector{Name: "No such button", Display: &d.ID}, TimeoutMs: 300})
+	if !proto.IsCode(err, proto.CodeNotFound) && !proto.IsCode(err, proto.CodeTimeout) {
+		t.Errorf("a button that is not there: %v", err)
+	}
+	prints("a call that did nothing", 0)
+
+	must("a finger goes down", touch("down"))
+	must("the finger goes up", touch("up"))
+	prints("one touch in two calls", 1)
+	for range 2 {
+		_, err = dev.InputTap(owner, at)
+		must("a tap", err)
+	}
+	prints("two taps at once", 3)
+
+	_, err = dev.UiAct(agent, proto.UIAct{Selector: proto.Selector{Name: "Print it", Package: second}})
+	must("ui.act of an agent", err)
+	prints("an agent presses a button and names no display", 4)
+	_, err = dev.InputTap(agent, at)
+	must("input.tap of an agent", err)
+	prints("an agent taps", 5)
+	_, err = dev.WebNavigate(agent, proto.WebNavigate{Page: page.Page, URL: web + "/paid/next"})
+	must("web.navigate of an agent", err)
+	prints("an agent opens an address on this display", 6)
+}
+
+func TestPrintsOfAPageWithOneName(t *testing.T) {
+	phase(t, "")
+	needPrint(t)
+	since := time.Now().UnixMilli() - 1000
+	n := strings.TrimSuffix(fresh("alike "), dnsSuffix)
+	first, prints := knocks(t, secondProbe(t), 0, 0, n)
+	tap := func() {
+		t.Helper()
+		if _, err := dev.InputTap(ctxFor(t, time.Minute), proto.Tap{X: 540, Y: 1200}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 1; i <= 20-first; i++ {
+		tap()
+		prints("a tap", i)
+	}
+	tap()
+	prints("one more", 20-first)
+	r, err := dev.LogsRead(ctxFor(t, 10*time.Second), proto.LogFilter{Tag: "PopcanPrint", Since: since, Max: 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(r.Entries, func(e proto.LogEntry) bool { return strings.Contains(e.Message, "20 times within ten minutes") }) {
+		t.Error("the last tap did not pay for a print")
+	}
+	if left := downloads(t, 0, n); len(left) != 20 {
+		t.Errorf("in Download: %d", len(left))
+	}
+}
+
+func TestPrintThatIsNotAnswered(t *testing.T) {
+	phase(t, "")
+	needPrint(t)
+	n := strings.TrimSuffix(fresh("silence "), dnsSuffix)
+	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
+	flood := printed(t, 0, "flood", n+"flood")
+	if got := flood("end", 2*time.Minute); got != "failed" {
+		t.Errorf("writes without an end: %s", got)
+	}
+	flood("write ", time.Minute)
+	if got := printed(t, 0, "view", n+"dry")("end", time.Minute); got != "completed" {
+		t.Errorf("a print after one without an end: %s", got)
+	}
+
+	gone := printed(t, 0, "let-go", n+"gone")
+	gone("paper", 30*time.Second)
+	next := printed(t, 0, "exported", n+"next")
+	if got := gone("end", 30*time.Second); got != "cancelled" {
+		t.Errorf("lets go of what it writes to: %s", got)
+	}
+	if got := next("end", time.Minute); got != "completed" {
+		t.Errorf("a print after an app let go: %s", got)
+	}
+	noSpooler(t)
 	if left := downloads(t, 0, n); len(left) != 2 {
 		t.Errorf("in Download: %q", left)
 	}
@@ -263,16 +430,8 @@ func TestPrintOfAPageThatNobodyTouched(t *testing.T) {
 func TestPrintOfAnAppThatHangs(t *testing.T) {
 	phase(t, "")
 	needPrint(t)
-	const second = probePkg + ".second"
 	ctx := ctxFor(t, 10*time.Minute)
-	if _, err := install(ctx, filepath.Join(assets, "probe-second.apk"), "it-probe-second", true); err != nil {
-		t.Fatalf("install the second probe: %v", err)
-	}
-	t.Cleanup(func() {
-		if _, err := dev.PackagesUninstall(ctxFor(t, time.Minute), proto.Uninstall{Package: second}); err != nil {
-			t.Errorf("uninstall the second probe: %v", err)
-		}
-	})
+	second := secondProbe(t)
 	n := strings.TrimSuffix(fresh("hang "), dnsSuffix)
 	t.Cleanup(func() { _, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg}) })
 	burst := printed(t, 0, "burst", n+"burst")
@@ -290,6 +449,14 @@ func TestPrintOfAnAppThatHangs(t *testing.T) {
 	if got := printedBy(t, second, 0, "view", n+"after")("end", 30*time.Second); got != "completed" {
 		t.Errorf("a print after a layout that hung: %s", got)
 	}
+	waits := printedBy(t, second, 0, "wait-cancel", n+"waits")
+	if got := waits("end", 3*time.Minute); got != "failed" {
+		t.Errorf("answers only once it is told to stop: %s", got)
+	}
+	waits("told to cancel", 10*time.Second)
+	if got := printedBy(t, second, 0, "view", n+"told")("end", 30*time.Second); got != "completed" {
+		t.Errorf("a print after an app was told to stop: %s", got)
+	}
 	burst("ended 10 failed", 3*time.Minute)
 	if got := printed(t, 0, "view", n+"stuck")("end", 30*time.Second); got != "failed" {
 		t.Errorf("a print of an app that still writes: %s", got)
@@ -301,7 +468,7 @@ func TestPrintOfAnAppThatHangs(t *testing.T) {
 		t.Errorf("a print of the app's new process: %s", got)
 	}
 	noSpooler(t)
-	if left := downloads(t, 0, n); len(left) != 3 {
+	if left := downloads(t, 0, n); len(left) != 4 {
 		t.Errorf("in Download: %q", left)
 	}
 }
@@ -323,9 +490,7 @@ func TestPrintInAProfile(t *testing.T) {
 		t.Errorf("a print in a profile: %+v", f)
 	}
 	isPDF(t, user, "/Download/"+n+".pdf")
-	page := printed(t, user, "browser", n+" page")
-	page("1 completed", time.Minute)
-	page("2 failed", time.Minute)
+	knocks(t, probePkg, user, 0, n+" page")
 	if at := downloads(t, 0, n); at != nil {
 		t.Errorf("a profile's print at the main user: %q", at)
 	}

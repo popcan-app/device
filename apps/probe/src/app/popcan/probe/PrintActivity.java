@@ -23,9 +23,9 @@ import android.print.PrintJobInfo;
 import android.print.PrintManager;
 import android.print.pdf.PrintedPdfDocument;
 import android.util.Log;
-import android.view.MotionEvent;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import androidx.print.PrintHelper;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -38,7 +38,6 @@ public class PrintActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private String id, how, name;
     private WebView web;
-    private Runnable touched;
     private int ended;
 
     @Override
@@ -54,11 +53,12 @@ public class PrintActivity extends Activity {
         if (how.equals("web")) web();
         else if (how.equals("helper")) helper();
         else if (how.equals("exported")) follow(job(name, exporter(100)), 0);
+        else if (how.equals("let-go")) letGo();
         else if (how.equals("away")) away();
         else if (how.equals("twice")) twice();
         else if (how.equals("again")) again();
         else if (how.equals("burst")) burst();
-        else if (how.equals("browser")) browser();
+        else if (how.equals("knock")) knock();
         else print(new Pages(how.equals("many") ? 200 : 2));
     }
 
@@ -69,6 +69,12 @@ public class PrintActivity extends Activity {
     private void twice() {
         PrintJob one = job(name + " 1", exporter(1500)), two = job(name + " 2", exporter(1500));
         watch(one, "1", () -> watch(two, "2", this::finish));
+    }
+
+    private void letGo() {
+        PrintJob j = job(name, exporter(100));
+        main.postDelayed(j::cancel, 1500);
+        follow(j, 0);
     }
 
     private void away() {
@@ -99,15 +105,18 @@ public class PrintActivity extends Activity {
         else log("ended " + ++ended + " " + end(j));
     }
 
-    private void browser() {
+    /** A page that prints again and again. */
+    private void knock() {
         asBrowser(true);
-        watch(job(name + " 1", exporter(100)), "1", () -> watch(job(name + " 2", exporter(100)), "2", () -> {
-            touched = () -> watch(job(name + " 3", exporter(100)), "3", () -> {
-                asBrowser(false);
-                finish();
-            });
-            log("waits for a touch");
-        }));
+        Button b = new Button(this);
+        b.setText("Print it");
+        setContentView(b);
+        knock(1);
+    }
+
+    private void knock(int n) {
+        if (isDestroyed()) return;
+        watch(job(name, exporter(10)), "" + n, () -> main.postDelayed(() -> knock(n + 1), 300));
     }
 
     private void asBrowser(boolean on) {
@@ -116,19 +125,9 @@ public class PrintActivity extends Activity {
     }
 
     @Override
-    public boolean dispatchTouchEvent(MotionEvent e) {
-        if (e.getAction() == MotionEvent.ACTION_UP && touched != null) {
-            Runnable r = touched;
-            touched = null;
-            r.run();
-        }
-        return super.dispatchTouchEvent(e);
-    }
-
-    @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (how.equals("browser")) asBrowser(false);
+        if (how.equals("knock")) asBrowser(false);
     }
 
     private PrintJob job(String label, PrintDocumentAdapter adapter) {
@@ -192,7 +191,7 @@ public class PrintActivity extends Activity {
             return;
         }
         log(end == null ? "stuck " + j.getInfo().getState() : end);
-        finish();
+        if (!how.equals("wait-cancel") && !how.equals("flood")) finish();
     }
 
     /** Writes as a WebView does: one document at a time, deaf to a cancel, and a second one ends the app. */
@@ -204,6 +203,15 @@ public class PrintActivity extends Activity {
                 exporting = true;
                 kept = to;
                 if (ms < 0) return;
+                if (how.equals("let-go")) {
+                    exporting = false;
+                    try {
+                        to.close();
+                    } catch (IOException e) {
+                        log("close " + e);
+                    }
+                    return;
+                }
                 main.postDelayed(() -> {
                     try (FileOutputStream out = new FileOutputStream(to.getFileDescriptor())) {
                         write(out);
@@ -240,7 +248,14 @@ public class PrintActivity extends Activity {
 
         @Override
         public void onWrite(PageRange[] pages, ParcelFileDescriptor to, CancellationSignal cancel, WriteResultCallback done) {
-            if (how.equals("hang-write")) return;
+            if (how.equals("wait-cancel")) {
+                kept = to;
+                cancel.setOnCancelListener(() -> {
+                    log("told to cancel");
+                    done.onWriteCancelled();
+                });
+                return;
+            }
             if (how.equals("leave")) {
                 finish();
                 return;
@@ -256,6 +271,7 @@ public class PrintActivity extends Activity {
                         done.onWriteCancelled();
                         return;
                     }
+                    if (how.equals("flood")) for (byte[] b = new byte[1 << 20]; ; ) out.write(b);
                     if (how.equals("rubbish")) out.write("this is no document".getBytes());
                     else if (!how.equals("empty")) write(out);
                     if (how.equals("die")) {
