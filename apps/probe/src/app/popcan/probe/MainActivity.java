@@ -61,6 +61,10 @@ public class MainActivity extends Activity {
         setContentView(root);
         edit.requestFocus();
         setIntent(expand(getIntent()));
+        if (state != null) {
+            getIntent().removeExtra("print");
+            getIntent().removeExtra("save");
+        }
         handle();
     }
 
