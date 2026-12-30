@@ -444,7 +444,27 @@ func TestPrintInAProfile(t *testing.T) {
 		t.Errorf("a print in a profile: %+v", f)
 	}
 	isPDF(t, user, "/Download/"+n+".pdf")
-	knocks(t, probePkg, user, 0, n+" page")
+	twice := printed(t, user, "twice", n+" twice")
+	twice("1 completed", time.Minute)
+	twice("2 completed", time.Minute)
+	away := printed(t, user, "away", n+" away")
+	away("paper", 30*time.Second)
+	time.Sleep(3 * time.Second)
+	if got := printed(t, user, "exported", n+" next")("end", time.Minute); got != "completed" {
+		t.Errorf("a print in a profile after the activity of one that still wrote was closed: %s", got)
+	}
+	d, err := dev.DisplayCreate(ctxFor(t, time.Minute), proto.DisplayCreate{Width: 720, Height: 1280, DPI: 280})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dev.DisplayRemove(ctxFor(t, time.Minute), proto.DisplayRef{ID: d.ID}) })
+	_, prints := knocks(t, probePkg, user, d.ID, n+" page")
+	for i, on := range []int{0, d.ID} {
+		if _, err := dev.InputTap(ctxFor(t, time.Minute), proto.Tap{Display: on, X: 360, Y: 700}); err != nil {
+			t.Fatal(err)
+		}
+		prints(fmt.Sprintf("a page of a profile on display %d, a tap on %d", d.ID, on), i)
+	}
 	if at := downloads(t, 0, n); at != nil {
 		t.Errorf("a profile's print at the main user: %q", at)
 	}
