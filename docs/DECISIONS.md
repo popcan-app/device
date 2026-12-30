@@ -1754,3 +1754,27 @@ No spooler process runs at rest.
 None of these was built; they were ruled out on paper.
 
 **Not done**: the image's WebView and Chromium are built with `enable_printing = false`. A WebView's print job ends as failed instead of crashing the app, and Chromium has no print command. Pages print once popcan-app/browser builds them with printing. **Not verified**: arm64; apps from the store; a document near the limits of size and time.
+
+## 179. One print of an app at a time, and a page prints only after a touch (2026-12-30, amends 178)
+
+**Four hanging jobs of one app held up everybody**, because four threads served all of them. And two jobs of one WebView at once end its app: `AwPdfExporter.exportToPdf` throws `IllegalStateException` on the main thread while its callback of the write before is set.
+
+**The rule.** Each app has one running job and a line of eight. The turn goes on only when the app has answered `onWrite` (finished, failed or cancelled) or its process is gone, not when the job ends. Read in Chromium 160.0.8195.60 and Android 16:
+
+- WebView ignores the cancellation signal. Its callback is cleared only in `didExportPdf` and when the WebView is destroyed; both call us first and clear it in the same turn of the main thread, so a write that we ask for after the answer finds it free.
+- The answer still comes after a cancel, a time limit or the end of the activity: Android's `PrintDocumentAdapterDelegate` has a field for the callback it would drop then, but never sets it.
+- Chromium's `PrintSession.onFinish` drops the callback, and a late result of its renderer would then count for the next session of the window. So the spooler calls `finish()` only after the answer. Until then Chromium takes no other print from that window.
+- The spooler closes its end of the pipe when a job ends, so a late write fails at once instead of blocking.
+
+An app that never answers gets its waiting and new jobs back as failed after two minutes, and prints again in a new process; everything else in it goes on. The spooler stays while an answer is owed, otherwise it would forget it.
+
+**A page prints by itself.** `window.print()` needs no gesture, and there is no dialog. A job of a browser needs something done on its display within 60 seconds before, by a person or an agent, and each such call pays for one job (`PrintTouch`). 60 seconds, because a print view often opens in a new tab, loads and then prints. The system app counts, since every touch, key and call of an agent comes through it. A browser is an app that opens every web address, so others than Chromium are held to it too. Besides, a browser gets 20 documents of one name within ten minutes: pages of a shop often share one title, so a lower number would stop an agent that saves invoices.
+
+| Option | Why not |
+|---|---|
+| The next job after a fixed time | a slow document takes longer than any time chosen |
+| End the app that does not answer | it may be working otherwise |
+| The rule of a touch for every app | a WebView ignores `window.print()`, so there an app's own code prints |
+| Chromium's own brake for scripts | it only spaces the prints, up to 32 seconds |
+
+**Not verified**: a WebView and Chromium built with printing; both rules were tried with the probe, which writes as a WebView does.

@@ -2247,6 +2247,10 @@ Names, paths and types come from apps and web pages and are untrusted display te
 
 With feature `print` an app that prints gets a PDF in `Download` of its own user at once, without a dialog. The name comes from the print job, with a number added when it is taken. The paper is the one the app asks for, otherwise A4, or Letter where the phone's region uses it. The app sees its job completed, failed or cancelled as with a printer, and the file is announced with `kind:"print"`. A job fails when the app lays nothing out or writes nothing for 2 minutes, writes for longer than 15 minutes or more than 512 MiB, writes something that is no PDF, or has printed 60 documents within ten minutes; then nothing stays in `Download`.
 
+One job of an app runs at a time and eight more wait; further ones fail. The next one begins once the app has answered the one before, also when that was cancelled or took too long. An app that gives no answer within 2 minutes after such an end gets its waiting jobs and new ones back as failed until its process ends. Other apps don't wait for it.
+
+A page in a browser can print by itself. A job of a browser (any app that opens every web address) therefore fails, without a word on the screen, unless somebody did something on its display within the 60 seconds before: a call of `input.*`, `ime.commit`, `ime.key`, `ime.action`, `ime.text`, `ui.act`, `ui.global`, `ui.scrollTo`, `display.launch`, `apps.launch`, `browser.open`, `web.navigate`, `notifications.open` or `notifications.action`, by a person or an agent. Each pays for one job, and a call that names no display counts for any. A browser gets 20 documents of one name within ten minutes.
+
 ## Logs
 
 Android's log (logcat's `main`, `system` and `crash` buffers by default; `radio` and `kernel` on request) is read through the root helper `popcan-data`, which runs `logcat` as the `log` user. `LogEntry`:
