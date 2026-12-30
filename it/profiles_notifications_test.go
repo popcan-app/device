@@ -185,3 +185,30 @@ func TestNotificationsOfACopy(t *testing.T) {
 	}
 	eventually(t, 20*time.Second, "the main user's is cleared", func() bool { return len(shownFor(t)) == 0 })
 }
+
+func TestNotificationsRightAfterAnInstall(t *testing.T) {
+	phase(t, "")
+	ctx := ctxFor(t, 5*time.Minute)
+	keepPolicy(t)
+	user := cloneProfile(t, "it-first-note", true)
+	posted := dev.Subscribe(256, proto.EventNotificationPosted)
+	defer posted.Close()
+	for range 5 {
+		start := time.Now()
+		if _, err := dev.ProfilesInstall(ctx, proto.ProfileInstall{Package: probePkg, User: user}); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("installed in %v", time.Since(start).Round(time.Millisecond))
+		if _, err := dev.AppsPermissionsSet(ctx, proto.AppPermissionSet{Package: probePkg, User: user, Group: "notifications", Level: proto.PermissionAllow}); err != nil {
+			t.Fatal(err)
+		}
+		postIn(t, posted, user)
+		time.Sleep(time.Second)
+		if got := shownFor(t); !slices.Contains(got, user) {
+			t.Errorf("the first notification of a copy is gone, listed for users %v", got)
+		}
+		if _, err := dev.PackagesUninstall(ctx, proto.Uninstall{Package: probePkg, User: user}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

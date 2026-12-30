@@ -417,7 +417,7 @@ final class Profiles {
             throw new Server.Failure("not_found", pkg + " is not installed in primary user");
         }
         require(c, userId);
-        link(c, pkg, userId);
+        Heard.install(c, pkg, userId);
         PermissionPolicy.reconcileUser(pkg, userId, false);
         Network.packagesChanged();
         return new JSONObject().put("package", pkg).put("user", userId);
