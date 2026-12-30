@@ -1817,7 +1817,7 @@ An app that never answers gets its waiting and new jobs back as failed after two
 
 **What a person sees.** The last line of Chromium's menu is "Managed browser", the page of encrypted DNS says "Managed by your organization", and `chrome://management` speaks of an administrator who can change the browser remotely. The words are Chromium's own; changing them takes a patch in popcan-app/browser.
 
-**Verified** (amd64, Alpine guest): `TestTheBrowserKeepsToTheGivenDNS` writes an encrypted DNS into Chromium's settings, in the main user and in a new clone profile; on the image before both go past the given DNS. `TestTheBrowsersFixedSettings` reads `chrome://policy`. By hand: with 1.1.1.1 and nothing steered, three pages sent 216 packets to Cloudflare's encrypted DNS before and none now; the setting written before a restart of the phone has no effect after it.
+**Verified** (amd64, Alpine guest): `TestTheBrowserKeepsToTheGivenDNS` writes an encrypted DNS into Chromium's settings, in the main user and in a new clone profile; on the image before both go past the given DNS. `TestTheBrowsersFixedSettings` reads `chrome://policy`. By hand: with 1.1.1.1 and nothing steered, a capture of three pages holds 216 packets to Cloudflare's encrypted DNS before and none now; the setting written before a restart of the phone has no effect after it.
 
 **Not verified**: arm64.
 
