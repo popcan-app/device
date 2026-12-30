@@ -147,8 +147,16 @@ final class Run implements Runnable {
         Jobs.leave(this);
     }
 
-    private synchronized void signal(ICancellationSignal s) {
-        signal = s;
+    /** The app may take a write only after its job was stopped, so it hears of the stop here. */
+    private void signal(ICancellationSignal s) {
+        synchronized (this) {
+            signal = s;
+            if (stopped == null) return;
+        }
+        try {
+            if (s != null) s.cancel();
+        } catch (RemoteException ignored) {
+        }
     }
 
     private synchronized void check() throws Stopped {
@@ -175,6 +183,7 @@ final class Run implements Runnable {
             Log.w(Jobs.TAG, "a job of " + app + " failed: " + e);
         } finally {
             pdf.delete();
+            if (!wrote()) stop(state, "ended");
             synchronized (this) {
                 job.setState(state);
                 job.setCancelling(false);
@@ -321,12 +330,21 @@ final class Run implements Runnable {
         return owed;
     }
 
-    /** An app that let go of the pipe writes no more, even if it never says so. */
+    private synchronized boolean wrote() {
+        return written;
+    }
+
+    /** An app that let go of the pipe writes no more, even if it never says so. One that writes without an end finds the pipe closed. */
     private void drain(ParcelFileDescriptor in) {
         byte[] buf = new byte[1 << 16];
+        long until = SystemClock.elapsedRealtime() + WRITE_MS, total = 0;
         try (in) {
             while (owes()) {
-                if (poll(in, (int) CLOSE_MS) == 0 || Os.read(in.getFileDescriptor(), buf, 0, buf.length) > 0) continue;
+                if (poll(in, (int) CLOSE_MS) == 0) continue;
+                int n = Os.read(in.getFileDescriptor(), buf, 0, buf.length);
+                total += Math.max(0, n);
+                if (total > MAX_BYTES || n > 0 && SystemClock.elapsedRealtime() > until) return;
+                if (n > 0) continue;
                 SystemClock.sleep(CLOSE_MS);
                 answered();
             }
