@@ -53,17 +53,17 @@ func TestBuildGuard(t *testing.T) {
 		dns     []string
 		wantErr bool
 	}{
-		{name: "nothing configured", ports: []int{5555}, nets: []string{"169.254.0.0/16"}},
-		{name: "extra subnets", cfg: GuardConfig{Subnets: []string{"192.168.1.0/24", "2001:db8::/48"}}, ports: []int{5555},
+		{name: "nothing configured", nets: []string{"169.254.0.0/16"}},
+		{name: "extra subnets", cfg: GuardConfig{Subnets: []string{"192.168.1.0/24", "2001:db8::/48"}},
 			nets: []string{"169.254.0.0/16", "192.168.1.0/24", "2001:db8::/48"}},
 		{name: "listeners and extra ports", cfg: GuardConfig{Ports: []int{9000}}, s: State{Routes: []Route{{ID: "a", TCP: 7000, UDP: 7001}}, Mitm: &Mitm{TCP: 8000}},
-			ports: []int{5555, 7000, 7001, 8000, 9000}, nets: []string{"169.254.0.0/16"}},
-		{name: "subnets without link-local, resolvers only inside them", c: testContainer, ports: []int{5555},
+			ports: []int{7000, 7001, 8000, 9000}, nets: []string{"169.254.0.0/16"}},
+		{name: "subnets without link-local, resolvers only inside them", c: testContainer,
 			nets: []string{"10.10.0.0/24", "169.254.0.0/16", "172.18.0.0/16", "fd00:18::/64"}, dns: []string{"172.18.0.1"}},
-		{name: "a link-local resolver stays reachable", c: Container{DNS: []string{"169.254.169.253"}}, ports: []int{5555},
+		{name: "a link-local resolver stays reachable", c: Container{DNS: []string{"169.254.169.253"}},
 			nets: []string{"169.254.0.0/16"}, dns: []string{"169.254.169.253"}},
 		{name: "overlapping prefixes merge", c: Container{Interfaces: []Iface{{Name: "eth0", Prefixes: []string{"10.0.0.1/24", "10.0.0.9/16"}}}},
-			ports: []int{5555}, nets: []string{"10.0.0.0/16", "169.254.0.0/16"}},
+			nets: []string{"10.0.0.0/16", "169.254.0.0/16"}},
 		{name: "bad interface name", c: Container{Interfaces: []Iface{{Name: "eth0\"; drop"}}}, wantErr: true},
 		{name: "lo is not a container interface", c: Container{Interfaces: []Iface{{Name: "lo"}}}, wantErr: true},
 		{name: "bad prefix", c: Container{Interfaces: []Iface{{Name: "eth0", Prefixes: []string{"nope"}}}}, wantErr: true},
@@ -213,7 +213,7 @@ func TestGuardianFollowsStateAndRestores(t *testing.T) {
 	k := &fakeGuard{}
 	d.g = &guardian{k: k, path: filepath.Join(t.TempDir(), "guard.json"), container: testContainer, cfg: GuardConfig{Ports: []int{}}, logf: t.Logf}
 	d.g.sync(d.state, true)
-	if len(k.applied) != 1 || !slices.Equal(k.applied[0].Ports, []int{5555}) {
+	if len(k.applied) != 1 || len(k.applied[0].Ports) != 0 {
 		t.Fatalf("applied %+v", k.applied)
 	}
 	d.reconcile()
@@ -229,15 +229,15 @@ func TestGuardianFollowsStateAndRestores(t *testing.T) {
 	if !r.OK {
 		t.Fatalf("apply: %+v", r.Error)
 	}
-	if last := k.applied[len(k.applied)-1]; !slices.Equal(last.Ports, []int{5555, 7102}) {
+	if last := k.applied[len(k.applied)-1]; !slices.Equal(last.Ports, []int{7102}) {
 		t.Fatalf("route listener not protected: %v", last.Ports)
 	}
 	n := len(k.applied)
 	r = call(t, d, `{"id":5,"method":"apply","params":{"routes":[{"id":"no","tcp":7202}],"uids":{"10057":{"route":"no"}}}}`)
-	if !r.OK || len(k.applied) != n+1 || !slices.Equal(k.applied[n].Ports, []int{5555, 7102, 7202}) {
+	if !r.OK || len(k.applied) != n+1 || !slices.Equal(k.applied[n].Ports, []int{7102, 7202}) {
 		t.Fatalf("new listener not guarded before steering, or removed one dropped: %+v", k.applied[n:])
 	}
-	if last := len(k.binds) - 1; len(k.binds) != 3 || !slices.Equal(k.binds[last], []int{5555, 7102, 7202}) || !slices.Equal(k.evicted[last], k.binds[last]) {
+	if last := len(k.binds) - 1; len(k.binds) != 3 || !slices.Equal(k.binds[last], []int{7102, 7202}) || !slices.Equal(k.evicted[last], k.binds[last]) {
 		t.Fatalf("binds refused %v, evicted %v", k.binds, k.evicted)
 	}
 	r = call(t, d, `{"id":2,"method":"guard.set","params":{"ports":[9000]}}`)
@@ -248,7 +248,7 @@ func TestGuardianFollowsStateAndRestores(t *testing.T) {
 	if err := json.Unmarshal(r.Result.(json.RawMessage), &st); err != nil {
 		t.Fatal(err)
 	}
-	if !st.Applied || !slices.Equal(st.Ports, []int{5555, 7102, 7202, 9000}) || !slices.Equal(st.ExtraPorts, []int{9000}) || !slices.Equal(st.Interfaces, []string{"eth0", "eth1"}) {
+	if !st.Applied || !slices.Equal(st.Ports, []int{7102, 7202, 9000}) || !slices.Equal(st.ExtraPorts, []int{9000}) || !slices.Equal(st.Interfaces, []string{"eth0", "eth1"}) {
 		t.Fatalf("status %+v", st)
 	}
 	cfg, err := loadGuardConfig(d.g.path)

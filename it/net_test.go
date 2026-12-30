@@ -318,14 +318,14 @@ func TestIsolation(t *testing.T) {
 		t.Fatalf("net.isolation.set: %+v: %v", iso, err)
 	}
 	t.Cleanup(func() { _, _ = dev.NetIsolationSet(ctxFor(t, 30*time.Second), proto.IsolationSet{Ports: []int{}}) })
-	for _, p := range []int{5555, routeTCP, routeUDP, sidecarAPI} {
+	for _, p := range []int{routeTCP, routeUDP, sidecarAPI} {
 		if !contains(iso.Ports, p) {
 			t.Fatalf("port %d not guarded: %v", p, iso.Ports)
 		}
 	}
-	tcpTargets := []string{"127.0.0.1:5555", "[::1]:5555", "127.0.0.2:5555", "127.0.0.1:" + strconv.Itoa(sidecarAPI), "[::1]:" + strconv.Itoa(sidecarAPI), peer}
+	tcpTargets := []string{"127.0.0.1:" + strconv.Itoa(sidecarAPI), "[::1]:" + strconv.Itoa(sidecarAPI), "127.0.0.2:" + strconv.Itoa(sidecarAPI), peer}
 	for _, a := range localAddrs(t) {
-		tcpTargets = append(tcpTargets, a+":5555", a+":"+strconv.Itoa(sidecarAPI))
+		tcpTargets = append(tcpTargets, a+":"+strconv.Itoa(sidecarAPI))
 	}
 	sockets := []string{"popcan.device", "popcan.net", "popcan.data", "popcan.web", "popcan.packages", "popcan.screen", "popcan.files", "popcan.logs", "popcan.appdata"}
 	var targets []string

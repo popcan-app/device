@@ -489,7 +489,9 @@ RUN set -eux; \
     grep -q '^    setprop ro.hardware.gralloc redroid$' /in/gpu_config.sh; \
     sed "s/^    setprop ro.hardware.gralloc redroid\$/    setprop ro.hardware.gralloc popcan/" /in/gpu_config.sh > /out/vendor/bin/gpu_config.sh; \
     grep -q "^    setprop ro.hardware.gralloc popcan\$" /out/vendor/bin/gpu_config.sh; \
-    cp /in/build.prop /out/vendor/build.prop; cp /in/odm.prop /out/odm/etc/build.prop; cp /in/system.prop /out/system/build.prop; \
+    cp /in/build.prop /out/vendor/build.prop; cp /in/odm.prop /out/odm/etc/build.prop; \
+    grep -qx 'persist.sys.usb.config=adb' /in/system.prop; \
+    sed 's/^persist\.sys\.usb\.config=adb$/persist.sys.usb.config=none/' /in/system.prop > /out/system/build.prop; \
     grep -qx 'ro.dalvik.vm.enable_uffd_gc=true' /in/product.prop; \
     sed 's/^ro\.dalvik\.vm\.enable_uffd_gc=true$/ro.dalvik.vm.enable_uffd_gc=false/' /in/product.prop > /out/system/product/etc/build.prop; \
     grep -qx 'ro.dalvik.vm.enable_uffd_gc=false' /out/system/product/etc/build.prop; \
@@ -498,14 +500,13 @@ RUN set -eux; \
     if grep -h '^ro.control_privapp_permissions=' /in/build.prop /in/odm.prop /in/system.prop /in/product.prop; then exit 1; fi; \
     sh /abi.sh "$TARGETARCH" "$NDK_TRANSLATION" /in/ndk_translation.prop /out/vendor/build.prop /out/odm/etc/build.prop /out/system/build.prop; \
     grep -qx 'ro.boot.use_redroid_c2=1' /out/vendor/build.prop; \
-    echo 'service.adb.root=1' >> /out/vendor/build.prop; \
-    echo 'ro.adb.secure=1' >> /out/vendor/build.prop; \
+    printf 'ro.adb.secure=1\ndalvik.vm.jdwp-provider=none\n' >> /out/vendor/build.prop; \
     printf 'ro.logd.kernel=false\nro.logd.auditd=false\nro.camera.enableLazyHal=true\n' >> /out/vendor/build.prop; \
     sh /boot-props.sh /out/vendor/build.prop /in/system.prop; \
     sh /lmkd.sh /lmkd.prop /out/vendor/build.prop /out/system/build.prop /out/odm/etc/build.prop /out/system/product/etc/build.prop
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS rc
-COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /system/etc/init/init-debug.rc /vendor/etc/init/rild.rc /in/
+COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /system/etc/init/init-debug.rc /system/etc/init/tradeinmode.rc /system/etc/init/hw/init.usb.rc /system/etc/init/hw/init.usb.configfs.rc /vendor/etc/init/rild.rc /in/
 COPY --from=redroid /system/etc/init/perfetto.rc /system/etc/init/traced_perf.rc /system/etc/init/heapprofd.rc /system/etc/init/dmesgd.rc /system/etc/init/profcollectd.rc /system/etc/init/llkd.rc /in/
 COPY build/memory/services.sh /
 RUN set -eux; \
@@ -523,6 +524,12 @@ RUN set -eux; \
     : > /out/wifi.rc; \
     grep -q '^    mount debugfs debugfs /sys/kernel/debug$' /in/init-debug.rc; \
     : > /out/init-debug.rc; \
+    grep -q '^service adbd /system/bin/adbd ' /in/init.usb.rc; \
+    sed -E '/^service adbd /,/^$/d; /^    (start|stop) adbd$/d; /^# adbd is /d' /in/init.usb.rc > /out/init.usb.rc; \
+    sed -E '/^    (start|stop) adbd$/d; /^on property:init\.svc\.adbd=stopped$/,/^$/d' /in/init.usb.configfs.rc > /out/init.usb.configfs.rc; \
+    grep -q '^    stop adbd$' /in/tradeinmode.rc; \
+    : > /out/tradeinmode.rc; \
+    if grep adbd /out/*.rc; then exit 1; fi; \
     for f in wificond.rc incidentd.rc rild.rc; do \
       awk '{print} /^service (wificond|incidentd|vendor\.ril-daemon) / {print "    disabled"}' "/in/$f" > "/out/$f"; \
       grep -q '^    disabled$' "/out/$f"; \
@@ -535,6 +542,8 @@ COPY --from=init /licenses/ /go/
 FROM redroid AS assembled
 COPY --from=emu /out/ /
 COPY --from=rc --chown=0:0 --chmod=644 /out/init.rc /system/etc/init/hw/init.rc
+COPY --from=rc --chown=0:0 --chmod=644 /out/init.usb.rc /out/init.usb.configfs.rc /system/etc/init/hw/
+COPY --from=rc --chown=0:0 --chmod=644 /out/tradeinmode.rc /system/etc/init/tradeinmode.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/wifi.rc /system/etc/init/wifi.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/init-debug.rc /system/etc/init/init-debug.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/wificond.rc /system/etc/init/wificond.rc
@@ -639,10 +648,17 @@ COPY --from=redroid /system/lib64/libmediaplayerservice.so /in/
 COPY build/mediaplayer/patch.py /
 RUN mkdir -p /out/system/lib64 && python3 /patch.py /in/libmediaplayerservice.so /out/system/lib64/libmediaplayerservice.so
 
+FROM sdk AS adb-build
+ARG TARGETARCH
+COPY --from=redroid /system/lib64/libandroid_servers.so /in/
+COPY build/adb/pairing.c build/adb/pairing.map build/adb/build.sh /w/
+RUN sh /w/build.sh
+
 FROM capped AS full
 COPY --from=netd --chown=0:2000 /out/system/bin/ /system/bin/
 COPY --from=servicemanager-build --chown=0:0 /out/system/lib64/ /system/lib64/
 COPY --from=mediaplayer-build --chown=0:0 /out/system/lib64/ /system/lib64/
+COPY --from=adb-build --chown=0:0 /out/system/lib64/ /system/lib64/
 COPY --from=servicemanager-rc --chown=0:0 /out/system/etc/init/ /system/etc/init/
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS prune

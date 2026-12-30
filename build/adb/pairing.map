@@ -1,0 +1,1 @@
+LIBADB_PAIRING_SERVER { global: pairing_server_*; local: *; };

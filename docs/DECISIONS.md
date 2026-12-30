@@ -1792,3 +1792,11 @@ An app that never answers gets its waiting and new jobs back as failed after two
 - **Rejected.** Looking several times whether a file is open: it makes the moment rarer and doesn't end it. A longer limit: the stop holds the thread on which every user starts and stops.
 
 **Verified** (amd64, Alpine guest): `TestStorageServiceOutlivesWorkOnNewFilesOfAProfile`. On the image before, the service still worked on about 100 files while `vold` looked, in every round, and died in some.
+
+## NEXT. The image has no adbd (2026-12-30, amends 1, 34)
+
+- **Nothing used it.** Everything the server does goes through the device API, and the tests drive the phone the same way. adbd ran as root all the same.
+- **What went.** The module `com.android.adbd` with its two libraries, the service and every trigger that starts it, `/adb_keys` and `service.adb.root`; `persist.sys.usb.config` is `none`. `ADB_ENABLED` reads 0, so an app that looks sees a phone with USB debugging off. `ro.adb.secure=1` stays, as on every phone.
+- **What hung on it.** ART loads its debugger connection, which links against a library of that module, so the runtime starts with `dalvik.vm.jdwp-provider=none`: there is no debugger of Java code any more. `libandroid_servers.so` links against adb's pairing server; `build/adb` gives it two empty libraries, and the build fails when a new base asks for another function.
+- **The guard keeps no port of its own.** Port 5555 left the list of 34. The ports of the listeners and those of `net.isolation.set` are refused as before.
+- **Rejected.** Keeping the module and only not starting adbd: the program would wait in the image for whoever can start it.

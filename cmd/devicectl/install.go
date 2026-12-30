@@ -35,7 +35,7 @@ type installOptions struct {
 func parseInstall(args []string) (installOptions, error) {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	o := installOptions{}
-	fs.StringVar(&o.packages, "packages", "127.0.0.1:7103", "forwarded upload socket (localabstract:popcan.packages)")
+	fs.StringVar(&o.packages, "packages", "@popcan.packages", "upload socket: @name or host:port")
 	fs.StringVar(&o.splits, "splits", "device", "device: the splits this device needs; all: every APK in the bundle")
 	fs.BoolVar(&o.grant, "grant", true, "grant every runtime permission the app requests")
 	fs.BoolVar(&o.replace, "replace", true, "replace an installed version")

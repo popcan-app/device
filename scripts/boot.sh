@@ -3,17 +3,13 @@
 # every capability dropped but Android's list, the loop and binder device cgroup rules, a
 # private cgroup namespace and a fresh /data volume. Extra arguments go to /init after
 # the image's own boot arguments (popcan.model=..., androidboot.redroid_width=...).
-# adbd needs an authorized key (ro.adb.secure=1): ADB_KEY (default ~/.android/adbkey.pub,
-# created by adb if missing) is written to /data/misc/adb/adb_keys; ADB_KEY= skips it.
 # MGMT_NETWORK creates the container on that (internal) network and connects UPLINK_NETWORK
 # (default bridge) before the start, as Popcan's provider does with its sidecar network.
 # DOCKER_ARGS (split at spaces) are more arguments for docker create.
-# ADB_PORT (default 5555) is published on 127.0.0.1; ADB_PORT= publishes nothing.
 set -euo pipefail
 
 image=${IMAGE:-popcan-device:16}
 name=${NAME:-popcan-device}
-port=${ADB_PORT-5555}
 seccomp=${SECCOMP:-}
 mgmt=${MGMT_NETWORK:-}
 
@@ -31,7 +27,6 @@ args+=(--device /dev/null:/dev/kmsg:rwm)
 args+=(--device-cgroup-rule 'b 7:* rwm')
 for major in $majors; do args+=(--device-cgroup-rule "c $major:* rwm"); done
 args+=(--cgroupns private --stop-timeout 30 -v "$name-data:/data")
-[ -z "$port" ] || args+=(-p "127.0.0.1:$port:5555")
 while IFS= read -r e; do args+=(-e "$e"); done < <(compgen -e | grep '^POPCAN_' || true)
 
 read -ra extra <<< "${DOCKER_ARGS:-}"
@@ -52,13 +47,3 @@ if [ -z "$uplink" ]; then
 fi
 [ -z "$mgmt" ] || docker network connect "$uplink" "$name"
 docker start "$name"
-
-key=${ADB_KEY-$HOME/.android/adbkey.pub}
-[ -z "$key" ] || [ -f "$key" ] || ! command -v adb >/dev/null || adb start-server >/dev/null 2>&1 || true
-if [ -n "$key" ] && [ -f "$key" ]; then
-  for _ in $(seq 120); do
-    docker exec "$name" /system/bin/sh -c 'test -d /data/misc/adb' 2>/dev/null && break
-    sleep 1
-  done
-  docker exec -i "$name" /system/bin/sh -c 'cat > /data/misc/adb/adb_keys && chown 1000:2000 /data/misc/adb/adb_keys && chmod 0640 /data/misc/adb/adb_keys' < "$key"
-fi

@@ -1,8 +1,6 @@
 // Command devicectl talks to the Popcan system app's control socket
-// (docs/PROTOCOL.md), directly from the device's network namespace
-// (-addr @popcan.device, as a sidecar does) or through a forwarded port:
+// (docs/PROTOCOL.md) from the device's network namespace, as a sidecar does:
 //
-//	adb forward tcp:7100 localabstract:popcan.device
 //	devicectl hello
 //	devicectl screenshot -display 0 -format jpeg -max-side 720 screen.jpg
 //	devicectl call ime.commit '{"text":"привет"}'
@@ -11,12 +9,9 @@
 //	devicectl authenticator passkeys.json
 //	devicectl card -uid 08112233 apdus.json
 //
-//	adb forward tcp:7101 localabstract:popcan.camera.feed
-//	devicectl -addr 127.0.0.1:7101 camera -camera front a.jpg b.jpg
-//	adb forward tcp:7102 localabstract:popcan.microphone
-//	devicectl -addr 127.0.0.1:7102 microphone -tone 440
+//	devicectl -addr @popcan.camera.feed camera -camera front a.jpg b.jpg
+//	devicectl -addr @popcan.microphone microphone -tone 440
 //
-//	adb forward tcp:7103 localabstract:popcan.packages
 //	devicectl install game.xapk
 //	devicectl uninstall com.example.game
 //
@@ -51,7 +46,7 @@ type wireError struct {
 }
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:7100", "control socket: host:port, or @name for an abstract socket in this network namespace")
+	addr := flag.String("addr", "@popcan.device", "control socket: host:port, or @name for an abstract socket in this network namespace")
 	timeout := flag.Duration("timeout", 30*time.Second, "how long to wait for a reply or an event")
 	flag.IntVar(&peerUID, "peer-uid", -1, "with -addr @name, refuse a socket not served by this uid (the system app's, from hello's uid)")
 	flag.Usage = func() {

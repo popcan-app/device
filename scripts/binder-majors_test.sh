@@ -20,7 +20,7 @@ cp "$here/boot.sh" "$tmp/scripts/"
 printf '#!/bin/sh\nprintf "510\\n509\\n"\n' > "$tmp/scripts/binder-majors.sh"
 printf '#!/bin/sh\n[ "$1" != create ] || printf "%%s\\n" "$@" > "%s/args"\n' "$tmp" > "$tmp/bin/docker"
 chmod +x "$tmp/bin/docker"
-PATH="$tmp/bin:$PATH" ADB_KEY='' ADB_PORT='' bash "$tmp/scripts/boot.sh" >/dev/null || fail "boot.sh failed"
+PATH="$tmp/bin:$PATH" bash "$tmp/scripts/boot.sh" >/dev/null || fail "boot.sh failed"
 for major in 510 509; do
   grep -qx "c $major:\* rwm" "$tmp/args" || fail "boot.sh gives the phone no rule for major $major"
 done

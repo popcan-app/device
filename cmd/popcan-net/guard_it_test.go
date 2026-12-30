@@ -41,7 +41,7 @@ func TestGuardKernel(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = exec.Command("ip", "link", "del", "eth9").Run() })
 	c := Container{Interfaces: []Iface{{Name: "eth9", Prefixes: []string{"10.99.0.1/24"}}}}
-	g, err := buildGuard(c, GuardConfig{Ports: []int{9000}}, nil)
+	g, err := buildGuard(c, GuardConfig{Ports: []int{9000, 9010}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestGuardKernel(t *testing.T) {
 	if out, err := exec.Command("nft", "list", "table", "inet", guardTableName).CombinedOutput(); err == nil {
 		t.Logf("%s", out)
 	}
-	listen(t, "0.0.0.0:5555")
+	listen(t, "0.0.0.0:9010")
 	listen(t, "127.0.0.1:9000")
 	listen(t, "127.0.0.1:7777")
 	listen(t, "10.99.0.1:8080")
@@ -65,7 +65,7 @@ func TestGuardKernel(t *testing.T) {
 	bin := copyExecutable(t)
 	refused := func(out string) bool { return strings.Contains(out, "refused") }
 	for _, uid := range []uint32{10123, 20123, 99001, 1010123, 1099001, 12310123, 100012345} {
-		for _, addr := range []string{"127.0.0.1:5555", "127.0.0.2:5555", "10.99.0.1:5555", "127.0.0.1:9000", "10.99.0.1:8080", "10.99.0.2:80"} {
+		for _, addr := range []string{"127.0.0.1:9010", "127.0.0.2:9010", "10.99.0.1:9010", "127.0.0.1:9000", "10.99.0.1:8080", "10.99.0.2:80"} {
 			if out := runAs(t, bin, uid, "tcp", addr); !refused(out) {
 				t.Errorf("app uid %d reached %s: %s", uid, addr, out)
 			}
@@ -75,13 +75,13 @@ func TestGuardKernel(t *testing.T) {
 		}
 	}
 	for _, uid := range []uint32{0, 1000, 2000, 65532, 101000} {
-		for _, addr := range []string{"127.0.0.1:5555", "10.99.0.1:5555", "127.0.0.1:9000", "10.99.0.1:8080"} {
+		for _, addr := range []string{"127.0.0.1:9010", "10.99.0.1:9010", "127.0.0.1:9000", "10.99.0.1:8080"} {
 			if out := runAs(t, bin, uid, "tcp", addr); out != "ok" {
 				t.Errorf("uid %d could not reach %s: %s", uid, addr, out)
 			}
 		}
 	}
-	for _, addr := range []string{"127.0.0.1:5555", "10.99.0.1:8080"} {
+	for _, addr := range []string{"127.0.0.1:9010", "10.99.0.1:8080"} {
 		if out := runAs(t, bin, aidMedia, "tcp", addr); !refused(out) {
 			t.Errorf("the media server reached %s: %s", addr, out)
 		}
@@ -197,7 +197,7 @@ func TestGuardKernelWhileItChanges(t *testing.T) {
 		t.Errorf("%d datagrams of an app passed the guard", n)
 	}
 	out, err := exec.Command("nft", "list", "sets", "inet").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "{ 5555, 9001 }") || strings.Count(string(out), "set ports_") != 1 {
+	if err != nil || !strings.Contains(string(out), "{ 9001 }") || strings.Count(string(out), "set ports_") != 1 {
 		t.Errorf("the guarded ports after the changes: %v %s", err, out)
 	}
 	if out, err := exec.Command("nft", "list", "chain", "inet", guardTableName, "app").CombinedOutput(); err != nil || strings.Count(string(out), "reject") != 6 {

@@ -11,13 +11,11 @@ calendar, passkeys, notifications, email, SMS and dial requests, virtual display
   namespace. Popcan's server reaches it, and every other socket in this
   document, from a sidecar container that shares that namespace (Podman
   `--network container:<android>`) and runs as uid 0: abstract sockets
-  belong to the network namespace, so a plain `connect()` works and no adb
-  is involved. For debugging, `adb forward tcp:7100
-  localabstract:popcan.device` and TCP to `127.0.0.1:7100` work too.
+  belong to the network namespace, so a plain `connect()` works. The
+  image has no adbd.
 - Only peers whose uid is root (0), shell (2000) or system (1000) are
-  accepted; any other app's connection is closed at once. adbd's forward
-  connects as shell. This is the channel's authentication (RULES SEC-7):
-  whoever can reach adb already controls the device.
+  accepted; any other app's connection is closed at once. This is the
+  channel's authentication (RULES SEC-7).
 - Abstract names have no owner: an app could bind one while the system app
   restarts. A client that wants to be sure checks the server's uid with
   SO_PEERCRED before sending anything: `hello`'s `uid` is the system app's,
@@ -138,7 +136,7 @@ Features and what they bring, beyond the methods named after them:
 | Feature | Brings |
 |---|---|
 | `clipboard` | `clipboard.*`, event `clipboard.changed` |
-| `isolation` | `net.isolation.*`; app uids can't reach adbd, the listener ports or the container's network ([App isolation](#app-isolation)) |
+| `isolation` | `net.isolation.*`; app uids can't reach the listener ports or the container's network ([App isolation](#app-isolation)) |
 | `screenshots` | `display.screenshot` of display 0, `format`, `quality` and `maxSide` |
 | `launchUri` | `display.launch` with `uri`, `action` and `type` |
 | `uiWatchDisplays` | `ui.watch {display}` and `ui.changed` coalesced per display |
@@ -1048,8 +1046,7 @@ protocol only reports and sets still pictures.
 
 ### Camera feed: `@popcan.camera.feed`
 
-`adb forward tcp:7101 localabstract:popcan.camera.feed`. The client sends
-one JSON line, the server answers `{"ok":true}` or `{"ok":false,"error":…}`
+The client sends one JSON line, the server answers `{"ok":true}` or `{"ok":false,"error":…}`
 and closes, then the client sends frames, each a big-endian uint32 length
 and that many bytes, up to 16 MiB:
 
@@ -1078,7 +1075,7 @@ when one does and with what size, `camera.closed` when it stops, and
 
 ### Microphone: `@popcan.microphone`
 
-`adb forward tcp:7102 localabstract:popcan.microphone`. The client sends
+The client sends
 
 ```json
 {"format":"s16le","rate":48000,"channels":1}
@@ -1482,9 +1479,9 @@ Steering an app to the MITM listener (`mitm:true`) never changes while a task ru
 
 ## App isolation
 
-Apps must not reach what only the portal should: root adbd, the sidecars' listeners and the container's own network. From before Android starts, popcan-net's table `inet popcan_guard` rejects (TCP reset, ICMP unreachable otherwise) connections from every app uid (apps, SDK sandboxes and isolated processes, of every user and work profile) to:
+Apps must not reach what only the portal should: the sidecars' listeners and the container's own network. From before Android starts, popcan-net's table `inet popcan_guard` rejects (TCP reset, ICMP unreachable otherwise) connections from every app uid (apps, SDK sandboxes and isolated processes, of every user and work profile) to:
 
-- port 5555 (adbd) and every listener port popcan-net knows (each route's `tcp`, `udp` and `dns`, the MITM port, the [DNS steering](#dns-steering) port) on any of the device's own addresses, loopback included;
+- every listener port popcan-net knows (each route's `tcp`, `udp` and `dns`, the MITM port, the [DNS steering](#dns-steering) port) on any of the device's own addresses, loopback included;
 - the extra ports set with `net.isolation.set`, such as a sidecar's API port, on the same addresses;
 - anything through the interfaces the container runtime created (every interface present before Android starts, such as `eth0` and `eth1`, and any `eth<N>` connected later) and anything in their subnets, except DNS (port 53) to the runtime's resolvers there;
 - `169.254.0.0/16` (cloud metadata services such as `169.254.169.254`), always;
@@ -1494,7 +1491,7 @@ A route's or the MITM's listener port stays guarded for the rest of the boot aft
 
 App uids can't listen on those ports either (feature `guardedBinds`), so no app takes a sidecar's place, and other apps' traffic with it, while the sidecar is down or before it starts: a bind of a guarded port, TCP or UDP, on any address, fails with `EPERM`, the ports are never picked as a client's source port, and an app already listening on a port when it becomes guarded has that socket closed. A UDP socket bound before its port was guarded gets an error and loses its peer but the kernel leaves it bound, and a TCP socket an app bound there without listening yet stays bound too and can still start listening, since only listeners can be closed and `listen` isn't checked, so set listener ports before starting apps, or pick ones no app holds (a route's `udp` is safe either way: only a transparent socket receives there). Root and the sidecars bind them as before.
 
-Android's media server, which plays `rtsp://` for apps, is refused like an app, and so is UDP from sockets the system server opened, which it hands to apps for IPsec. Otherwise root, system, shell and the sidecars are not app uids and reach everything. The system app is an app uid and is guarded too; it talks to the helpers and the sidecar over unix sockets only. Apps keep the internet through Wi-Fi (or the Ethernet `uplink0`) and any loopback port not in the list. adbd also wants an authorized key (`ro.adb.secure=1`), so even a process that got past the table would need the key.
+Android's media server, which plays `rtsp://` for apps, is refused like an app, and so is UDP from sockets the system server opened, which it hands to apps for IPsec. Otherwise root, system, shell and the sidecars are not app uids and reach everything. The system app is an app uid and is guarded too; it talks to the helpers and the sidecar over unix sockets only. Apps keep the internet through Wi-Fi (or the Ethernet `uplink0`) and any loopback port not in the list.
 
 `Isolation`: `{applied, error?, ports, extraPorts, extraSubnets, interfaces, subnets, dns, binds}`. `ports` is every port protected now, `extraPorts` and `extraSubnets` those from `net.isolation.set`, `interfaces` the container runtime's interfaces (recorded at boot, plus any `eth<N>` connected since; a disconnected one stays listed), `dns` its resolvers as recorded at boot, `subnets` every guarded subnet (the container's, `169.254.0.0/16` and the extra ones), `binds` whether app binds of `ports` are refused (false when the kernel doesn't take the BPF program). `applied:false` with `error` means the kernel refused the last rebuild; the previous table stays in place, and popcan-init stops the container if the first one fails, so the device never runs apps without it.
 
@@ -1859,7 +1856,7 @@ The system app installs apps itself, from the files the portal uploads: a plain 
 
 ### Upload socket: `@popcan.packages`
 
-`adb forward tcp:7103 localabstract:popcan.packages`, the same peer rule as `@popcan.device` (root, shell, system). One upload per connection:
+The same peer rule as `@popcan.device` (root, shell, system). One upload per connection:
 
 1. The client sends a header line: `{"id":"game","name":"game.xapk","size":1234567}`. `id` matches `[A-Za-z0-9._-]{1,64}` and names the upload in `packages.*` calls; `name` (at most 256 characters) is shown back, never used as a path.
 2. The server answers `{"ok":true}`, or `{"ok":false,"error":{"code","message"}}` and closes: `bad_params` (header, id, `size` outside 1 byte to 4 GiB), `busy` (16 uploads are kept already, or that id is being written or installed), `storage` (the size plus every unfinished upload plus 512 MiB would not fit).
@@ -1920,7 +1917,7 @@ With `splits:"device"` (the default) the base and every feature split and asset 
 
 Before the PackageInstaller session the device checks, and fails with the code in brackets: one base and consistent package name and `versionCode` across splits (`invalid`); `minSdkVersion` not above the device's API level and native code for one of its ABIs (`incompatible`); a signature at all, and one the installed version accepts (`hasSigningCertificate`, so rotated keys pass) (`signature`); no lower `versionCode` than the installed one unless `downgrade` (`downgrade`); no installed version when `replace` is false (`conflict`); free space for the chosen APKs and OBB files plus 512 MiB (`storage`). The system app refuses to install or uninstall itself.
 
-The session is a full install with install reason `user`, package source `other` (so Android's restricted settings for sideloaded apps don't apply) and no user action; `testOnly` APKs are allowed, and with `grant` the permissions the [permission policy](#permission-policy) would grant are granted in the session itself (`setPermissionState`), restricted ones (SMS, call log, background location) allowlisted; the policy's other steps run right after the commit, before `packages.installed`. Only permissions whose protection is `dangerous` without the `development` or `appop` flag count, so development and signature permissions an app asks for (`WRITE_SECURE_SETTINGS`, `READ_LOGS`, `DUMP`, `SYSTEM_ALERT_WINDOW`, `FAKE_PACKAGE_SIGNATURE`…) are never granted by an install. The system app does not ask to become the update owner, so `adb install` and other installers can still update the app. `downgrade` asks Android to accept a lower `versionCode`, which it does on this image because the build is debuggable. One install runs at a time; up to 8 wait, more are refused with `busy`.
+The session is a full install with install reason `user`, package source `other` (so Android's restricted settings for sideloaded apps don't apply) and no user action; `testOnly` APKs are allowed, and with `grant` the permissions the [permission policy](#permission-policy) would grant are granted in the session itself (`setPermissionState`), restricted ones (SMS, call log, background location) allowlisted; the policy's other steps run right after the commit, before `packages.installed`. Only permissions whose protection is `dangerous` without the `development` or `appop` flag count, so development and signature permissions an app asks for (`WRITE_SECURE_SETTINGS`, `READ_LOGS`, `DUMP`, `SYSTEM_ALERT_WINDOW`, `FAKE_PACKAGE_SIGNATURE`…) are never granted by an install. The system app does not ask to become the update owner, so other installers can still update the app. `downgrade` asks Android to accept a lower `versionCode`, which it does on this image because the build is debuggable. One install runs at a time; up to 8 wait, more are refused with `busy`.
 
 `packages.failed` codes, from the device's own checks or from the PackageInstaller status (refined by the legacy `INSTALL_FAILED_*` code; `blocked` also means an APK signed with the platform's own key, or with a `sharedUserId` of `android.uid.*`): `invalid`, `incompatible`, `signature`, `downgrade`, `conflict`, `storage`, `blocked`, `aborted`, `timeout`, `failed` (any other failure), `internal`. `message` is for logs.
 

@@ -126,7 +126,7 @@ unfrozen() {
 
 unguarded() {
   local state=
-  IMAGE=$image NAME=$name-unguarded ADB_KEY= ADB_PORT= DOCKER_ARGS="-v /dev/null:/dev/.popcan-sysctl" bash scripts/boot.sh >/dev/null
+  IMAGE=$image NAME=$name-unguarded DOCKER_ARGS="-v /dev/null:/dev/.popcan-sysctl" bash scripts/boot.sh >/dev/null
   for _ in $(seq 60); do
     state=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$name-unguarded")
     [ "${state% *}" = running ] || break
@@ -157,7 +157,7 @@ run() {
   far=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$name-uplink\").IPAddress}}" "$name-peer")
   peer=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$name-mgmt\").IPAddress}}:$peer_port" "$name-peer")
 
-  IMAGE=$image NAME=$name-device MGMT_NETWORK=$name-mgmt UPLINK_NETWORK=$name-uplink ADB_KEY= ADB_PORT= \
+  IMAGE=$image NAME=$name-device MGMT_NETWORK=$name-mgmt UPLINK_NETWORK=$name-uplink \
     bash scripts/boot.sh >/dev/null
   record
   serve_hand

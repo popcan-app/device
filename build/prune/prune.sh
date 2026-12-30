@@ -43,6 +43,12 @@ for f in vendor/bin/hw/android.hardware.bluetooth@1.1-service.sim vendor/etc/ini
   test -f "$f" || { echo "prune: $f is missing upstream" >&2; exit 1; }
   rm "$f"
 done
+test -h adb_keys || { echo "prune: /adb_keys is missing upstream" >&2; exit 1; }
+for f in system/apex/com.android.adbd* system/lib64/libadbd_auth.so system/lib64/libadbd_fs.so; do
+  test -e "$f" || { echo "prune: $f is missing upstream" >&2; exit 1; }
+  rm -rf "$f"
+done
+rm adb_keys
 chmod 755 system/priv-app/PopcanDevice system/app/PopcanPrint system/priv-app/GmsCore system/priv-app/FakeStore system/priv-app/PopcanStore system/product/app/Chromium system/etc/popcan system/etc/popcan/LICENSES system/etc/default-permissions
 bad=$(find system vendor -type d ! -perm -0001 ! -path system/xbin ! -path vendor/lost+found)
 [ -z "$bad" ] || { echo "prune: directories others can't enter: $bad" >&2; exit 1; }

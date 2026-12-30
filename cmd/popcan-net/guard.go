@@ -13,7 +13,6 @@ import (
 const (
 	guardTableName = "popcan_guard"
 	guardPriority  = -250
-	adbPort        = 5555
 	maxGuardPorts  = 64
 	maxGuardIfaces = 16
 	maxGuardNets   = 64
@@ -188,7 +187,7 @@ func buildGuard(c Container, cfg GuardConfig, listeners []int) (Guard, error) {
 	if len(c.DNS) > maxGuardDNS {
 		return g, badState("more than %d resolvers", maxGuardDNS)
 	}
-	ports := append([]int{adbPort}, cfg.Ports...)
+	ports := slices.Clone(cfg.Ports)
 	ports = append(ports, listeners...)
 	slices.Sort(ports)
 	g.Ports = slices.Compact(ports)

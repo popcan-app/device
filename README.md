@@ -40,7 +40,7 @@ What it adds to redroid:
 - **Timeouts for a software device**: `ro.hw_timeout_multiplier=3` gives apps 15 s instead of 5 s to take an input event before Android declares an ANR, so Chromium's cold start on a loaded host isn't killed ([docs/DECISIONS.md](docs/DECISIONS.md) 83).
 - **Swap before kills**: lmkd runs on PSI and leaves cold memory for the kernel to compress into the host's zram; it no longer kills cached apps merely because free memory is under the host's watermarks, only when swap runs low, the page cache thrashes, compaction falls behind, memory stalls or a kill freed too little ([docs/DECISIONS.md](docs/DECISIONS.md) 107, 110). The tracing, profiling and kernel-log daemons (`traced`, `traced_probes`, `heapprofd`, `dmesgd`, `profcollectd`, `llkd`) never start. Android's cached-apps freezer is off: the binder driver's freeze ioctls don't work in a pid namespace, and the phone refuses them (DECISIONS 146, 147).
 - **Fewer system apps**, removed before the final `FROM scratch` so the download shrinks: the list is in [docs/DECISIONS.md](docs/DECISIONS.md) (4).
-- Kept from the redroid-derived base the repository started from: adbd as root (for debugging only: apps can't reach it, see [App isolation](#app-isolation)), Codec2 software video encoders, a camera HAL (now with a front camera, fed by the system app over `@popcan.camera`), an init wrapper that keeps Android off the node's cgroups and sysctls, capability trimming for unprivileged containers, Android 16 on mainline kernels (ashmem and uname shims), and fewer first-boot packages.
+- Kept from the redroid-derived base the repository started from: Codec2 software video encoders, a camera HAL (now with a front camera, fed by the system app over `@popcan.camera`), an init wrapper that keeps Android off the node's cgroups and sysctls, capability trimming for unprivileged containers, Android 16 on mainline kernels (ashmem and uname shims), and fewer first-boot packages.
 
 ## Running it
 
@@ -48,7 +48,6 @@ The host kernel needs binder (built-in `CONFIG_ANDROID_BINDERFS=y` on Alpine `li
 
 ```sh
 IMAGE=ghcr.io/popcan-app/device:16 bash scripts/boot.sh
-adb connect 127.0.0.1:5555
 ```
 
 That is: `--cap-drop ALL` plus Android's capabilities and `MKNOD`, `apparmor=unconfined`, the devices `/dev/fuse`, `/dev/net/tun`, `/dev/loop-control` and `/dev/null` as `/dev/kmsg` (plus `/dev/dma_heap/system` when the host has it, for the screen stream with software rendering), the device cgroup rules `b 7:* rwm` and `c <binder major>:* rwm`, a private cgroup namespace and a volume on `/data`. `SECCOMP=<profile.json>` sets the seccomp profile; the verification below used an Android profile built on Docker's default.
@@ -109,7 +108,7 @@ Connect the uplink before the start; a management network connected while the de
 
 ### App isolation
 
-Apps can't reach root adbd, the sidecars' listener ports or the container's own network: popcan-init applies popcan-net's table `inet popcan_guard` before Android starts and stops the container if the kernel refuses it. Every app uid of every user is rejected on port 5555 and on each route, DNS and MITM listener port (plus the ports set with `net.isolation.set`) at any of the device's own addresses, loopback included, on the interfaces and subnets the container runtime created, except DNS to its resolvers, on `169.254.0.0/16` (cloud metadata) and on any subnet set with `net.isolation.set` (the Docker host, its LAN). Apps can't bind those ports either, so none takes a sidecar's place while it is down. Root, system, shell and sidecars are unaffected, and reach the container network without binding a source address; apps keep the internet through Wi-Fi and every other loopback port. adbd also needs an authorized key (`ro.adb.secure=1`): `scripts/boot.sh` installs `~/.android/adbkey.pub` (or `ADB_KEY`). Details: [cmd/popcan-net](cmd/popcan-net/README.md#app-isolation), [docs/DECISIONS.md](docs/DECISIONS.md) (34).
+Apps can't reach the sidecars' listener ports or the container's own network: popcan-init applies popcan-net's table `inet popcan_guard` before Android starts and stops the container if the kernel refuses it. Every app uid of every user is rejected on each route, DNS and MITM listener port (plus the ports set with `net.isolation.set`) at any of the device's own addresses, loopback included, on the interfaces and subnets the container runtime created, except DNS to its resolvers, on `169.254.0.0/16` (cloud metadata) and on any subnet set with `net.isolation.set` (the Docker host, its LAN). Apps can't bind those ports either, so none takes a sidecar's place while it is down. Root, system, shell and sidecars are unaffected, and reach the container network without binding a source address; apps keep the internet through Wi-Fi and every other loopback port. Details: [cmd/popcan-net](cmd/popcan-net/README.md#app-isolation), [docs/DECISIONS.md](docs/DECISIONS.md) (34).
 
 ### Translations
 
