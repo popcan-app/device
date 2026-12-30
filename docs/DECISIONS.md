@@ -1821,7 +1821,7 @@ An app that never answers gets its waiting and new jobs back as failed after two
 
 **Not verified**: arm64.
 
-## NEXT. The image has no adbd (2026-12-30, amends 1, 34)
+## 182. The image has no adbd (2026-12-30, amends 1, 34)
 
 - **Nothing used it.** Everything the server does goes through the device API, and the tests drive the phone the same way. adbd ran as root all the same.
 - **What went.** The module `com.android.adbd` with its two libraries, the service and every trigger that starts it, `/adb_keys` and `service.adb.root`; `persist.sys.usb.config` is `none`. `ADB_ENABLED` reads 0, so an app that looks sees a phone with USB debugging off. `ro.adb.secure=1` stays, as on every phone.
@@ -1829,7 +1829,7 @@ An app that never answers gets its waiting and new jobs back as failed after two
 - **The guard keeps no port of its own.** Port 5555 left the list of 34. The ports of the listeners and those of `net.isolation.set` are refused as before.
 - **Rejected.** Keeping the module and only not starting adbd: the program would wait in the image for whoever can start it.
 
-## NEXT. The image is no debug build (2026-12-30, amends 10)
+## 183. The image is no debug build (2026-12-30, amends 10)
 
 - **What an app saw.** `ro.build.type=user` and `release-keys`, but `ro.debuggable=1`, which no phone from a shop has. It is 0 now, and `Build.IS_DEBUGGABLE` with it.
 - **What Android opens on such a build went too.** `su`, the root shell `console`, `remount`, `overlay_remounter`, and the tools that turn verity off. The build fails on any program with a setuid or setgid bit.
@@ -1837,7 +1837,7 @@ An app that never answers gets its waiting and new jobs back as failed after two
 - **Installing an older version.** Android lets nobody but a debug build do it for an app that isn't debuggable. `PopcanInstalls` in the package manager allows it for a session of the system app that asks with `downgrade`. Another installer on the phone, which could do it before, can't any more.
 - **What stays.** `POPCAN_BUILD_TYPE=userdebug` still opens every WebView (47): it changes `ro.build.type` alone. Android's own programs were compiled as a debug build, and only a build of Android changes what is compiled into them.
 
-## NEXT. No process of the phone makes a user namespace (2026-12-30, amends 145)
+## 184. No process of the phone makes a user namespace (2026-12-30, amends 145)
 
 - **Why.** In a user namespace of its own an app holds every capability over what it makes there. The kernel refused it a fresh procfs only because parts of the phone's `/proc` are covered, and much of the kernel's code is reachable no other way.
 - **The change.** A third seccomp filter of popcan-init answers `EPERM` to `unshare` and `clone` with `CLONE_NEWUSER`, for 64-bit and 32-bit callers. `clone3` keeps its flags in memory, where a filter can't look, so it is `ENOSYS`, and callers fall back to `clone`, as in Docker's own profile. Android uses no user namespace, and Chromium on Android isolates its pages by uid and seccomp.
