@@ -1808,3 +1808,9 @@ An app that never answers gets its waiting and new jobs back as failed after two
 - **The kernel's tracing.** `/sys/kernel/tracing` is one for the whole node, and Android's init files made nearly 150 of its files writable for everyone, counting on SELinux. They are 0640 now, set again at every boot. Only `trace_marker` stays open and the directory can be passed through, because WebView's zygote opens that file anew with an app's rights and ends without it.
 - **Installing an older version.** Android lets nobody but a debug build do it for an app that isn't debuggable. `PopcanInstalls` in the package manager allows it for a session of the system app that asks with `downgrade`. Another installer on the phone, which could do it before, can't any more.
 - **What stays.** `POPCAN_BUILD_TYPE=userdebug` still opens every WebView (47): it changes `ro.build.type` alone. Android's own programs were compiled as a debug build, and only a build of Android changes what is compiled into them.
+
+## NEXT. No process of the phone makes a user namespace (2026-12-30, amends 145)
+
+- **Why.** In a user namespace of its own an app holds every capability over what it makes there. The kernel refused it a fresh procfs only because parts of the phone's `/proc` are covered, and much of the kernel's code is reachable no other way.
+- **The change.** A third seccomp filter of popcan-init answers `EPERM` to `unshare` and `clone` with `CLONE_NEWUSER`, for 64-bit and 32-bit callers. `clone3` keeps its flags in memory, where a filter can't look, so it is `ENOSYS`, and callers fall back to `clone`, as in Docker's own profile. Android uses no user namespace, and Chromium on Android isolates its pages by uid and seccomp.
+- **Rejected.** `user.max_user_namespaces=0`: it is the node's setting, and other containers may need them.

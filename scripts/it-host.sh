@@ -114,7 +114,7 @@ guarded() {
       done
     done
     n=$(grep "^Seccomp_filters:" /proc/1/status | tr -dc 0-9)
-    [ "${n:-2}" -ge 2 ] || { echo "it: init has $n seccomp filters"; exit 1; }'
+    [ "${n:-3}" -ge 3 ] || { echo "it: init has $n seccomp filters"; exit 1; }'
 }
 
 unfrozen() {

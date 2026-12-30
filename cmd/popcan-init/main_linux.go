@@ -113,6 +113,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "popcan-init: host filter:", err)
 		os.Exit(1)
 	}
+	if err := refuseUserNamespaces(); err != nil {
+		fmt.Fprintln(os.Stderr, "popcan-init: namespace filter:", err)
+		os.Exit(1)
+	}
 	if err := dropReboot(); err != nil {
 		fmt.Fprintln(os.Stderr, "popcan-init: CAP_SYS_BOOT:", err)
 		os.Exit(1)

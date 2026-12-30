@@ -63,3 +63,13 @@ func TestInstallOfAnOlderVersion(t *testing.T) {
 		t.Fatalf("version %d after the downgrade", r.VersionCode)
 	}
 }
+
+func TestAppsGetNoProcfsOfTheirOwn(t *testing.T) {
+	phase(t, "")
+	seen := inside(t)
+	for name, want := range map[string]string{"userns": "1", "clone": "1", "clone3": "38", "mount": "1", "fsopen": "1", "procfs": "200"} {
+		if seen[name] != want {
+			t.Errorf("%s: errno %q, want %q", name, seen[name], want)
+		}
+	}
+}
