@@ -143,7 +143,8 @@ public class MainActivity extends Activity {
         String cam = getIntent().getStringExtra("camera");
         if (cam != null) withPreview(getIntent().getStringExtra("preview"), surface -> camera(cam, surface));
         if (getIntent().hasExtra("record")) record();
-        if (getIntent().hasExtra("binder")) binder(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("binder")) program("binder", getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("inside")) program("inside", getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("dump")) dump(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("block")) block(getIntent().getStringExtra("id"), Integer.parseInt(getIntent().getStringExtra("block")));
         if (getIntent().hasExtra("nfc")) readTags();
@@ -921,16 +922,16 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void binder(String id) {
+    private void program(String name, String id) {
         new Thread(() -> {
             String said;
             try {
-                Process p = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/libbinder.so").redirectErrorStream(true).start();
+                Process p = new ProcessBuilder(getApplicationInfo().nativeLibraryDir + "/lib" + name + ".so").redirectErrorStream(true).start();
                 said = new String(p.getInputStream().readAllBytes()).trim() + " exit=" + p.waitFor();
             } catch (Exception e) {
                 said = "error " + e;
             }
-            log("binder " + id + " " + said);
+            log(name + " " + id + " adb=" + android.provider.Settings.Global.getInt(getContentResolver(), android.provider.Settings.Global.ADB_ENABLED, 0) + " " + said);
         }).start();
     }
 

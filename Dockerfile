@@ -492,6 +492,9 @@ RUN set -eux; \
     cp /in/build.prop /out/vendor/build.prop; cp /in/odm.prop /out/odm/etc/build.prop; \
     grep -qx 'persist.sys.usb.config=adb' /in/system.prop; \
     sed 's/^persist\.sys\.usb\.config=adb$/persist.sys.usb.config=none/' /in/system.prop > /out/system/build.prop; \
+    grep -qx 'ro.debuggable=1' /in/system.prop; \
+    sed -i 's/^ro\.debuggable=1$/ro.debuggable=0/' /out/system/build.prop; \
+    if grep -h '^ro.debuggable=' /in/build.prop /in/odm.prop /in/product.prop /in/system_ext.prop; then exit 1; fi; \
     grep -qx 'ro.dalvik.vm.enable_uffd_gc=true' /in/product.prop; \
     sed 's/^ro\.dalvik\.vm\.enable_uffd_gc=true$/ro.dalvik.vm.enable_uffd_gc=false/' /in/product.prop > /out/system/product/etc/build.prop; \
     grep -qx 'ro.dalvik.vm.enable_uffd_gc=false' /out/system/product/etc/build.prop; \
@@ -506,7 +509,7 @@ RUN set -eux; \
     sh /lmkd.sh /lmkd.prop /out/vendor/build.prop /out/system/build.prop /out/odm/etc/build.prop /out/system/product/etc/build.prop
 
 FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS rc
-COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /system/etc/init/init-debug.rc /system/etc/init/tradeinmode.rc /system/etc/init/hw/init.usb.rc /system/etc/init/hw/init.usb.configfs.rc /vendor/etc/init/rild.rc /in/
+COPY --from=redroid /system/etc/init/hw/init.rc /vendor/etc/init/redroid.common.rc /system/etc/init/wifi.rc /system/etc/init/wificond.rc /system/etc/init/incidentd.rc /system/etc/init/init-debug.rc /system/etc/init/tradeinmode.rc /system/etc/init/atrace.rc /system/etc/init/atrace_userdebug.rc /system/etc/init/hw/init.usb.rc /system/etc/init/hw/init.usb.configfs.rc /vendor/etc/init/rild.rc /in/
 COPY --from=redroid /system/etc/init/perfetto.rc /system/etc/init/traced_perf.rc /system/etc/init/heapprofd.rc /system/etc/init/dmesgd.rc /system/etc/init/profcollectd.rc /system/etc/init/llkd.rc /in/
 COPY build/memory/services.sh /
 RUN set -eux; \
@@ -519,6 +522,15 @@ RUN set -eux; \
     for f in init.rc redroid.common.rc; do \
       sed -E '/^\s*write \/proc\/sys\/(kernel|vm|fs|abi|debug|dev|user)\//d' "/in/$f" > "/out/$f"; \
       if grep -E 'write /proc/sys/' "/out/$f" | grep -v '/proc/sys/net/'; then exit 1; fi; \
+    done; \
+    grep -qx '    chmod 0755 /sys/kernel/tracing' /in/init.rc; \
+    grep -qx 'service console /system/bin/sh' /in/init.rc; \
+    sed -i -E 's#^    chmod 0755 /sys/kernel/tracing$#    chmod 0751 /sys/kernel/tracing#; /^service console /,/^$/d; /^on init && property:ro\.debuggable=1$/,/^$/d' /out/init.rc; \
+    if grep -E '^service console |^    start console$' /out/init.rc; then exit 1; fi; \
+    for f in atrace.rc atrace_userdebug.rc; do \
+      grep -q '^    chmod 0666 /sys/kernel/tracing/' "/in/$f"; \
+      sed 's/^    chmod 0666 /    chmod 0640 /' "/in/$f" > "/out/$f"; \
+      if grep -E '^ *chmod 0?[0-7]*[2367] ' "/out/$f" | grep -v '^    chmod 0222 /sys/kernel/\(debug/\)\?tracing/trace_marker$'; then exit 1; fi; \
     done; \
     sed -i '/^    mount debugfs debugfs \/sys\/kernel\/debug mode=755$/d' /out/redroid.common.rc; \
     : > /out/wifi.rc; \
@@ -544,6 +556,7 @@ COPY --from=emu /out/ /
 COPY --from=rc --chown=0:0 --chmod=644 /out/init.rc /system/etc/init/hw/init.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/init.usb.rc /out/init.usb.configfs.rc /system/etc/init/hw/
 COPY --from=rc --chown=0:0 --chmod=644 /out/tradeinmode.rc /system/etc/init/tradeinmode.rc
+COPY --from=rc --chown=0:0 --chmod=644 /out/atrace.rc /out/atrace_userdebug.rc /system/etc/init/
 COPY --from=rc --chown=0:0 --chmod=644 /out/wifi.rc /system/etc/init/wifi.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/init-debug.rc /system/etc/init/init-debug.rc
 COPY --from=rc --chown=0:0 --chmod=644 /out/wificond.rc /system/etc/init/wificond.rc

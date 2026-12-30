@@ -49,6 +49,15 @@ for f in system/apex/com.android.adbd* system/lib64/libadbd_auth.so system/lib64
   rm -rf "$f"
 done
 rm adb_keys
+# What a debug build of Android adds: root shells, tools that make the system writable, and triggers of its own.
+for f in system/xbin/su system/xbin/overlay_remounter system/bin/remount system/bin/set-verity-state system/bin/enable-verity system/bin/disable-verity \
+  system/bin/clean_scratch_files system/etc/init/clean_scratch_files.rc system/etc/init/llkd-debuggable.rc \
+  system/etc/init/bootstat-debug.rc; do
+  test -e "$f" || test -h "$f" || { echo "prune: $f is missing upstream" >&2; exit 1; }
+  rm "$f"
+done
+suid=$(find system vendor -type f -perm /6000)
+[ -z "$suid" ] || { echo "prune: programs that take another user's rights: $suid" >&2; exit 1; }
 chmod 755 system/priv-app/PopcanDevice system/app/PopcanPrint system/priv-app/GmsCore system/priv-app/FakeStore system/priv-app/PopcanStore system/product/app/Chromium system/etc/popcan system/etc/popcan/LICENSES system/etc/default-permissions
 bad=$(find system vendor -type d ! -perm -0001 ! -path system/xbin ! -path vendor/lost+found)
 [ -z "$bad" ] || { echo "prune: directories others can't enter: $bad" >&2; exit 1; }

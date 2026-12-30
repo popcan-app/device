@@ -113,6 +113,10 @@ public final class PopcanServices {
     private static boolean owner() {
         int appId = Binder.getCallingUid() % SignatureOverride.PER_USER_RANGE;
         if (appId == android.os.Process.SYSTEM_UID) return Binder.getCallingPid() == android.os.Process.myPid();
+        return owner(appId);
+    }
+
+    static boolean owner(int appId) {
         int uid = LocalServices.getService(PackageManagerInternal.class).getPackageUid(SignatureOverride.OWNER, 0, 0);
         return uid >= 0 && appId == uid % SignatureOverride.PER_USER_RANGE;
     }

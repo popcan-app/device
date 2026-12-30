@@ -19,9 +19,10 @@ else
 fi
 javac -nowarn --release 11 -encoding UTF-8 -cp "$JAR" -d stubs-classes $(find stubs -name '*.java')
 javac -nowarn --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR" -d helper-classes $(find src -name '*.java')
-javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR:helper-classes" -d test-classes PopcanMockLogicTest.java PopcanServicesTest.java PopcanStorageTest.java
+javac --release 11 -encoding UTF-8 -cp "stubs-classes:$JAR:helper-classes" -d test-classes PopcanMockLogicTest.java PopcanInstallsTest.java PopcanServicesTest.java PopcanStorageTest.java
 java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.PopcanMockLogicTest
 java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.pm.PopcanServicesTest
+java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.pm.PopcanInstallsTest
 java -cp "test-classes:helper-classes:stubs-classes:$JAR" com.android.server.storage.PopcanStorageTest
 rm -rf test-classes
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 28 --lib "$JAR" --classpath stubs-classes \
@@ -72,6 +73,8 @@ one 'invoke-virtual {v0}, Lcom/android/server/pm/PackageManagerService;.systemRe
 one 'invoke-static {}, Lcom/android/server/pm/PopcanServices;.ready:()V'
 one 'invoke-static {v2}, Lcom/android/server/pm/PopcanServices;.ignores:(Ljava/util/List;)Z'
 one 'invoke-virtual {v1, v2, v3, v4}, Lcom/android/server/pm/PackageManagerService;.setEnabledSettingsBase:(Ljava/util/List;ILjava/lang/String;)V'
+one 'invoke-virtual/range {v1, v2, v3, v4, v5, v6}, Lcom/android/server/pm/PackageInstallerService;.createSessionInternalBase:(Landroid/content/pm/PackageInstaller$SessionParams;Ljava/lang/String;Ljava/lang/String;II)I'
+one 'invoke-static {v2, v5}, Lcom/android/server/pm/PopcanInstalls;.created:(Landroid/content/pm/PackageInstaller$SessionParams;I)V'
 one 'invoke-static {v1}, Lcom/android/server/storage/PopcanStorage;.unlocking:(I)V'
 one 'invoke-virtual {v0, v1}, Lcom/android/server/storage/StorageSessionController;.onUnlockUserBase:(I)V'
 one 'Lcom/android/server/storage/PopcanStorage;.endSession:(Lcom/android/server/storage/StorageUserConnection;Ljava/lang/String;)V'
@@ -93,12 +96,13 @@ grep -q "com.android.server.pm.ComputerEngine.generatePackageInfoBase:(Lcom/andr
 grep -q 'com.android.server.wm.Dimmer$DimState.makeDimLayerBase:()Landroid/view/SurfaceControl;' dump.txt
 helpers="patched/classes$((n + 1)).dex"
 for cls in \
-  SignatureOverride PopcanServices PopcanTouches PopcanDisplays PopcanProfiles PopcanClipboard PopcanLocation PopcanStorage \
+  SignatureOverride PopcanServices PopcanInstalls PopcanTouches PopcanDisplays PopcanProfiles PopcanClipboard PopcanLocation PopcanStorage \
   ../PopcanBluetooth ../PopcanTelephony ../PopcanBluetoothManagerStub ../PopcanBluetoothAdapterStub \
   ../PopcanBluetoothScanStub ../PopcanBluetoothGattStub ../PopcanTelephonyStub ../PopcanSubStub ../PopcanPhoneSubInfoStub; do
   case "$cls" in
     SignatureOverride) desc="Lcom/android/server/pm/SignatureOverride;" ;;
     PopcanServices) desc="Lcom/android/server/pm/PopcanServices;" ;;
+    PopcanInstalls) desc="Lcom/android/server/pm/PopcanInstalls;" ;;
     PopcanTouches) desc="Lcom/android/server/wm/PopcanTouches;" ;;
     PopcanDisplays) desc="Lcom/android/server/display/PopcanDisplays;" ;;
     PopcanProfiles) desc="Lcom/android/server/pm/PopcanProfiles;" ;;

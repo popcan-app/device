@@ -140,18 +140,25 @@ func uidOf(ctx context.Context, pkg string) (int, error) {
 	return 0, fmt.Errorf("%s: no uid", pkg)
 }
 
-func install(ctx context.Context, path, id string, grant bool) (proto.PackagesInstalled, error) {
+func upload(ctx context.Context, path, id string) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return proto.PackagesInstalled{}, err
+		return err
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return proto.PackagesInstalled{}, err
+		return err
 	}
 	if _, err := dev.Upload(ctx, proto.UploadHeader{ID: id, Name: filepath.Base(path), Size: st.Size()}, f); err != nil {
-		return proto.PackagesInstalled{}, fmt.Errorf("upload: %w", err)
+		return fmt.Errorf("upload: %w", err)
+	}
+	return nil
+}
+
+func install(ctx context.Context, path, id string, grant bool) (proto.PackagesInstalled, error) {
+	if err := upload(ctx, path, id); err != nil {
+		return proto.PackagesInstalled{}, err
 	}
 	return installUploads(ctx, proto.InstallRequest{Upload: id, Grant: &grant})
 }

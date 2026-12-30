@@ -75,7 +75,7 @@ Set with `POPCAN_<KEY>` environment variables or `popcan.<key>=<value>` boot arg
 | `bt_mac` | Android's | `persist.service.bdroid.bdaddr` (amd64; arm64 has no Bluetooth) |
 | `wifi_ssid` | `FizzBuzz` | the simulated network |
 
-Values are checked: no line breaks, codenames limited to letters, digits, `.`, `_` and `-`, MACs as `02:00:00:12:34:56`; an unknown `POPCAN_` variable stops the boot. Build-time and unchangeable: the Android version and security patch of the redroid base, the ABI, and `ro.debuggable=1`, which adbd as root needs. No default contains `redroid`, `userdebug`, `test-keys` or `sdk`.
+Values are checked: no line breaks, codenames limited to letters, digits, `.`, `_` and `-`, MACs as `02:00:00:12:34:56`; an unknown `POPCAN_` variable stops the boot. Build-time and unchangeable: the Android version and security patch of the redroid base, the ABI, and `ro.debuggable=0`. No default contains `redroid`, `userdebug`, `test-keys` or `sdk`.
 
 ### Certificates
 

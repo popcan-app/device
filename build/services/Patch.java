@@ -59,6 +59,7 @@ public final class Patch {
     static final String PMS = "Lcom/android/server/pm/PackageManagerService;";
     static final String POPCAN_SERVICES = "Lcom/android/server/pm/PopcanServices;";
     static final String PARSED = "Lcom/android/internal/pm/parsing/pkg/ParsedPackage;";
+    static final String SESSION_PARAMS = "Landroid/content/pm/PackageInstaller$SessionParams;";
     static final String VOLUME = "Lcom/android/server/storage/ImmutableVolumeInfo;";
     static final String POPCAN_STORAGE = "Lcom/android/server/storage/PopcanStorage;";
     static final String STORAGE_CONNECTION = "Lcom/android/server/storage/StorageUserConnection;";
@@ -83,6 +84,8 @@ public final class Patch {
             new Target(PMS, "systemReady", List.of(), "V", Patch::servicesReady),
             new Target(PMS, "setEnabledSettings",
                     List.of("Ljava/util/List;", "I", "Ljava/lang/String;"), "V", Patch::servicesEnabled),
+            new Target("Lcom/android/server/pm/PackageInstallerService;", "createSessionInternal",
+                    List.of(SESSION_PARAMS, "Ljava/lang/String;", "Ljava/lang/String;", "I", "I"), "I", Patch::sessionCreated),
             new Target("Lcom/android/server/wm/WindowState;", "getTouchOcclusionMode", List.of(), "I", m -> constant(m, ALLOW)),
             new Target(FREEZER, "freezeBinder", List.of("I", "Z", "I"), "I", m -> constant(m, 0)),
             new Target(FREEZER, "getBinderFreezeInfo", List.of("I"), "I", m -> constant(m, 0)),
@@ -587,6 +590,16 @@ public final class Patch {
                 new ImmutableInstruction10x(Opcode.RETURN_VOID),
                 new ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 4, 1, 2, 3, 4, 0, base),
                 new ImmutableInstruction10x(Opcode.RETURN_VOID)));
+    }
+
+    static List<Method> sessionCreated(Method m) {
+        ImmutableMethodReference base = new ImmutableMethodReference(m.getDefiningClass(), m.getName() + "Base", params(m), "I");
+        ImmutableMethodReference hook = new ImmutableMethodReference("Lcom/android/server/pm/PopcanInstalls;", "created", List.of(SESSION_PARAMS, "I"), "V");
+        return List.of(renamed(m), body(m, 7,
+                new ImmutableInstruction3rc(Opcode.INVOKE_VIRTUAL_RANGE, 1, 6, base),
+                new ImmutableInstruction11x(Opcode.MOVE_RESULT, 0),
+                new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 2, 5, 0, 0, 0, hook),
+                new ImmutableInstruction11x(Opcode.RETURN, 0)));
     }
 
     static List<Method> shareStorage(Method m) {

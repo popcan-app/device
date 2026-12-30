@@ -1800,3 +1800,11 @@ An app that never answers gets its waiting and new jobs back as failed after two
 - **What hung on it.** ART loads its debugger connection, which links against a library of that module, so the runtime starts with `dalvik.vm.jdwp-provider=none`: there is no debugger of Java code any more. `libandroid_servers.so` links against adb's pairing server; `build/adb` gives it two empty libraries, and the build fails when a new base asks for another function.
 - **The guard keeps no port of its own.** Port 5555 left the list of 34. The ports of the listeners and those of `net.isolation.set` are refused as before.
 - **Rejected.** Keeping the module and only not starting adbd: the program would wait in the image for whoever can start it.
+
+## NEXT. The image is no debug build (2026-12-30, amends 10)
+
+- **What an app saw.** `ro.build.type=user` and `release-keys`, but `ro.debuggable=1`, which no phone from a shop has. It is 0 now, and `Build.IS_DEBUGGABLE` with it.
+- **What Android opens on such a build went too.** `su`, the root shell `console`, `remount`, `overlay_remounter`, and the tools that turn verity off. The build fails on any program with a setuid or setgid bit.
+- **The kernel's tracing.** `/sys/kernel/tracing` is one for the whole node, and Android's init files made nearly 150 of its files writable for everyone, counting on SELinux. They are 0640 now, set again at every boot. Only `trace_marker` stays open and the directory can be passed through, because WebView's zygote opens that file anew with an app's rights and ends without it.
+- **Installing an older version.** Android lets nobody but a debug build do it for an app that isn't debuggable. `PopcanInstalls` in the package manager allows it for a session of the system app that asks with `downgrade`. Another installer on the phone, which could do it before, can't any more.
+- **What stays.** `POPCAN_BUILD_TYPE=userdebug` still opens every WebView (47): it changes `ro.build.type` alone. Android's own programs were compiled as a debug build, and only a build of Android changes what is compiled into them.
