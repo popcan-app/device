@@ -186,7 +186,10 @@ func TestPrintOfAnAppThatHangs(t *testing.T) {
 	phase(t, "")
 	needPrint(t)
 	n := strings.TrimSuffix(fresh("hang "), dnsSuffix)
-	layout, write := printed(t, 0, "hang-layout", n+"layout"), printed(t, 0, "hang-write", n+"write")
+	layout := printed(t, 0, "hang-layout", n+"layout")
+	layout("paper", 30*time.Second)
+	write := printed(t, 0, "hang-write", n+"write")
+	write("paper", 30*time.Second)
 	removeSaved(t, 0, "/Download/"+n+"beside.pdf")
 	if got := printed(t, 0, "view", n+"beside")("end", time.Minute); got != "completed" {
 		t.Errorf("a print beside two that hang: %s", got)

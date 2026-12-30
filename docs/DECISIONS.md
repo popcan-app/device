@@ -652,7 +652,7 @@ PackageManager keeps parsed manifests in `/data/system/package_cache` and trusts
 - **Store 0.1.0.** Reviews and the richer app page of the next release come with its pin. New keys of a newer store are ignored until a decoder knows them.
 - **Tests against Google apart.** `make it` blocks the uplink and checks refusals, parameters and `network`; `make network` (build tag `network`, TEST-3) installs real free apps anonymously and isn't part of any gate.
 
-## 98. The amd64 image boots in CI before a release, and profiles being removed stop at once (2026-12-17)
+## 98. The amd64 image boots in CI before a release, and profiles being removed stop at once (2026-12-17; amended by 178)
 
 `release.yml` now boots the amd64 image it has just built on a GitHub runner (4 CPUs, software rendering, `binder_linux` from the runner's kernel) and runs all of `make it`; the release job needs it, and runs only on `main` and on `v*` tags, so a dispatch from another branch builds and tests but tags and signs nothing. arm64 has no such job: the hosted arm64 runners were not tried, and that image is still tested in a Lima VM.
 
@@ -691,7 +691,7 @@ The behaviour (foreign origin refused, lookalike cert refused, plain app still w
 - **Links stay in the profile.** `display.launch` with `uri` and `user` resolves among the profile's apps and skips Android's forwarding to the parent: `not_found` instead of opening the main user's copy. A plain web link without a package still opens the display's Chromium, which belongs to the main user.
 - **Frozen from the cgroup.** `apps.running` reads `cgroup.freeze` of each process (world-readable, `apps` or the root hierarchy), which covers both `apps.freeze` and Android's cached-app freezer (`appFrozen`).
 
-## 102. No printing (2026-12-17)
+## 102. No printing (2026-12-17; amended by 178)
 
 The image prunes the print spooler, but declared `android.software.print`, so `PrintManagerService` bound to a spooler that isn't there for every user. Stopping a clone profile waited for that bind to time out (20 s per attempt, up to a minute in all). The system config now marks the feature unavailable, so the service isn't started; no app on the image prints. A second problem showed once stops were fast, and is not fixed: with two clone profiles running, the media provider of the main user, which serves the storage of every clone and was written for one, ended the storage session only of the second profile stopped. Starting the first again made vold wait on the stale session, which held system_server's user handler until the watchdog restarted system_server (seen four times in four runs of the suite, never with one profile). Spacing stops and starts by 10 s didn't help, so the image has no workaround; it is in QUESTIONS. A process of the contacts provider that Android restarts when a booting profile stops can stay behind, cached; it is Android's and harmless, so the test looks at the stopped profile's apps.
 
@@ -1254,7 +1254,7 @@ Others that send, or could, in the image's Android 16:
 | SDK sandbox | follows its app's choice |
 | Jobs, account sync | Android only starts the app's own code, under its own uid |
 | Media providers | no permission for the network |
-| Print | the spooler and the print services are not in the image |
+| Print | the spooler has no permission for the network, and there are no print services (178) |
 | Backup | the image's transport is local, without permission for the network |
 | MMS service | no permission for the network, and telephony is not in the image |
 | Connectivity check, sign-in page of a network | fixed addresses of Android, no app chooses them; the page is an app with its own choice |

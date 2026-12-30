@@ -2245,7 +2245,7 @@ Names, paths and types come from apps and web pages and are untrusted display te
 
 ### Printing
 
-With feature `print` an app that prints gets a PDF in `Download` of its own user at once, without a dialog. The name comes from the print job, with a number added when it is taken. The paper is the one the app asks for, otherwise A4, or Letter where the phone's region uses it. The app sees its job completed, failed or cancelled as with a printer, and the file is announced with `kind:"print"`.
+With feature `print` an app that prints gets a PDF in `Download` of its own user at once, without a dialog. The name comes from the print job, with a number added when it is taken. The paper is the one the app asks for, otherwise A4, or Letter where the phone's region uses it. The app sees its job completed, failed or cancelled as with a printer, and the file is announced with `kind:"print"`. A job fails when the app lays nothing out or writes nothing for 2 minutes, writes for longer than 15 minutes or more than 512 MiB, writes something that is no PDF, or has printed 60 documents within ten minutes; then nothing stays in `Download`.
 
 ## Logs
 
