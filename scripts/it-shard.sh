@@ -11,7 +11,7 @@ files() {
     pages) echo scroll ui_place ui_watch ui_silent ui_unanswered anr ;;
     touch) echo input ui_wait device typing displays keyframe camera audio ;;
     browser) echo chromium browser_fixed sessions reading_off agents agents_owner dns net routes clone_routes ;;
-    print) echo print downloads ;;
+    print) echo print print_page downloads ;;
     print_hang) echo print_hang ;;
     rest) ;;
     *) echo "it-shard: no part $1" >&2; return 2 ;;
