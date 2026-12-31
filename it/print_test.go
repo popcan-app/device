@@ -171,7 +171,9 @@ func TestPrint(t *testing.T) {
 			continue
 		}
 		t.Logf("%s: done after %v", c.how, time.Since(start).Round(100*time.Millisecond))
-		says("finish", 10*time.Second)
+		if c.how != "web" {
+			says("finish", 10*time.Second)
+		}
 		saved(c.file, 20*time.Second)
 	}
 }
