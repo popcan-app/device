@@ -59,7 +59,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","browserSessions","webFetch","downloadsByApp","downloadsRetry","netLog","print","filesSaved","fileUsers"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","browserSessions","webFetch","downloadsByApp","downloadsRetry","netLog","print","filesSaved","fileUsers","autofillSave"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -201,6 +201,7 @@ Features and what they bring, beyond the methods named after them:
 | `screenFrames` | `framing` in a request on `@popcan.screen` and `{"bitRate":n}` while it streams ([Screen streams](#screen-streams)) |
 | `calendarOccurrences` | `originalId` and `originalStart` in `calendar.events` ([Calendars of all accounts](#calendars-of-all-accounts)) |
 | `profileLogins` | autofill and passkeys in clone profiles, `users` in `passkeys.sync` and `androidUser` in `passkey.create` and `passkey.get` ([Passkeys](#passkeys), [Autofill](#autofill)) |
+| `autofillSave` | `save` in `autofill.offer`, `autofill.take` and the event `autofill.save`: a login typed on the phone goes to the portal; listed with `autofill` ([Autofill](#autofill)) |
 | `notificationUsers` | `user` in `Notification`, `notification.removed` and every `notifications.*` call that names one, and `notifications.dismiss {all:true}` for one user ([Notifications](#notifications)) |
 | `browserSessions` | `session` in `browser.open`, `browser.opened` and `Page`, `browser.sessions.*`: one session for every display, and separate ones by name ([Browser sessions](#browser-sessions)) |
 | `webFetch` | `web.fetch`; only when the installed browser can ([Requests without a page](#requests-without-a-page)) |
@@ -271,8 +272,9 @@ may change.
 | `passkeys.sync` | `{passkeys:[{id, rpId, userName, userDisplayName?, userHandle, lastUsed?, users?}]}` | `{count}`: replaces the passkeys the device offers; no private keys; `users` are the only Android users a passkey is offered in, everywhere without it |
 | `passkeys.list` | | `{passkeys:[…]}`: what the device offers now, with passkeys created since the last sync |
 | `passkey.respond` | `{requestId, …}` | `{answered}`: answers `passkey.create` or `passkey.get` |
-| `autofill.offer` | `{requestId, entries:[{id, label, username?}]}` | `{}`: the entries the device shows for an `autofill.query`; without a connected client it offers nothing |
-| `autofill.respond` | `{requestId, username?, password?, otp?, error?}` | `{answered}`: answers `autofill.query` or `autofill.get`; `error` refuses it |
+| `autofill.offer` | `{requestId, entries:[{id, label, username?}], save?}` | `{}`: the entries the device shows for an `autofill.query`; with `save` the phone may ask whether to keep what is typed; without a connected client it offers nothing |
+| `autofill.respond` | `{requestId, username?, password?, otp?, error?}` | `{answered}`: answers `autofill.query`, `autofill.get` or `autofill.save`; `error` refuses it |
+| `autofill.take` | `{requestId}` | `{username?, password}`: the login of an `autofill.save`, given once; `nothing_pending` afterwards |
 | `autofill.fill` | `{display, entryId, user?=0}` | `{filled}`: fills a saved entry into the focused fields of the display's top app |
 | `compose.list` | | `{requests:[ComposeRequest]}`: requests not answered yet, kept 10 minutes |
 | `compose.attachment` | `{requestId, index}` | `{requestId, index, size, data}`: an attachment's bytes, base64 |
@@ -447,6 +449,7 @@ connection of its own counts as a text field, whatever it does with the text.
 | `autofill.query` | `{requestId, package, signers, user?, webDomain?, fields:[{hint?, type?, value?}]}`: an app's fillable fields; answer with `autofill.respond` |
 | `autofill.get` | `{requestId, entryId}`: the user picked an offered entry; answer with `autofill.respond` |
 | `autofill.cancel` | `{requestId}`: the app gave up or 120 s passed |
+| `autofill.save` | `{requestId, package, signers, user?, webDomain?}`: the person at the phone chose to keep a login they typed; fetch it with `autofill.take`, then answer with `autofill.respond` |
 | `autofill.done` | `{requestId, entryId, filled, reason?}`: what became of the login an `autofill.respond` gave for an `autofill.get`; `reason` is `no_value`, `gone` or `failed` ([Autofill](#autofill)) |
 | `compose.request` | `ComposeRequest`: an app asked to write an email, send an SMS or dial a number |
 | `compose.cancel` | `{requestId}`: the app waiting for a result went away, or 5 minutes passed |
@@ -803,9 +806,39 @@ not be offered in another.
    `autofill.respond`, and sets the secret on the focused field of the
    display's top app. It returns `{filled}`.
 5. `autofill.cancel {requestId}` ends a request the app gave up, that the
-   framework cancelled, or that went unanswered. Saving new or changed
-   credentials is not implemented; the service
-   acknowledges Android's save request and stores nothing.
+   framework cancelled, or that went unanswered.
+
+**Saving** (feature `autofillSave`). A portal that keeps logins from the phone
+sets `save` in its `autofill.offer`, also in one without entries. Without it
+the phone never asks, so a portal that does not know the feature sees no
+difference. A form that makes an account sends `autofill.query` too, with
+fields that have no `hint`.
+
+1. The person types a login and sends the form or leaves the app. Android asks
+   whether to save the password. A name asked for on an earlier screen of the
+   same app and site belongs to it. Of a form that changes a password the new
+   one counts.
+2. After a yes the device sends `autofill.save` with who the app is, exactly as
+   in `autofill.query`. It holds neither the name nor the password.
+3. The portal calls `autofill.take {requestId}`, which gives the login once,
+   and ends the request within 120 s with `autofill.respond {requestId}` when
+   it kept it, or with `error`: `declined` when the owner said no, anything else
+   shows a short message on the phone. `autofill.cancel` ends one that went
+   unanswered.
+
+The phone does not ask for a one-time code, a card number, a PIN without a user
+name, an app of Android itself, a page of the pinned Chromium that is not
+`https`, or any other browser: a login bound to that browser would be offered
+on every site.
+
+**Credential Manager** (feature `autofillSave`). An app that asks Android's
+Credential Manager for a password gets the same logins: the device sends
+`autofill.query` with the fields `username` and `password`, shows the entries
+that come within 2 s in Android's sheet and goes on with `autofill.get` and
+`autofill.done`. An app that hands over a password to keep leads to
+`autofill.query` without fields and, when the offer has `save` and the person
+chose Popcan, to `autofill.save`. A caller that names an origin is served only
+when it is the pinned Chromium, as for passkeys.
 
 ## Notifications
 
@@ -1834,7 +1867,7 @@ device itself keeps to the list `excludePackages` of `a11y.set`, whatever its
 - `web.pages`, `notifications.list` and `logs.read` leave out what belongs to
   such an app.
 - `a11y.set`, `ui.subscribe`, `ui.views`, `ime.text`, `autofill.offer`,
-  `autofill.respond`, `passkey.respond` and `browser.sessions.*` are
+  `autofill.respond`, `autofill.take`, `passkey.respond` and `browser.sessions.*` are
   `rejected`.
 
 What an app marks as sensitive for accessibility is withheld from agents

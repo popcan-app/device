@@ -16,7 +16,7 @@ var Methods = []string{
 	"calendar.pushCalendars", "calendar.calendars", "calendar.push", "calendar.pull", "calendar.ack", "calendar.list", "calendar.reset", "calendar.accounts", "calendar.events",
 	"notifications.list", "notifications.icon", "notifications.open", "notifications.action", "notifications.dismiss", "notifications.snooze", "notifications.settings",
 	"passkeys.sync", "passkeys.list", "passkey.respond",
-	"autofill.offer", "autofill.respond", "autofill.fill",
+	"autofill.offer", "autofill.respond", "autofill.take", "autofill.fill",
 	"compose.list", "compose.attachment", "compose.respond",
 	"display.create", "display.list", "display.remove", "display.launch", "display.screenshot", "display.keyframe", "display.streams",
 	"browser.open", "browser.close", "browser.list", "browser.sessions.list", "browser.sessions.clear", "browser.sessions.remove", "tasks.list",
@@ -68,6 +68,7 @@ const (
 	EventAutofillGet           = "autofill.get"
 	EventAutofillCancel        = "autofill.cancel"
 	EventAutofillDone          = "autofill.done"
+	EventAutofillSave          = "autofill.save"
 	EventComposeRequest        = "compose.request"
 	EventComposeCancel         = "compose.cancel"
 	EventCameraOpened          = "camera.opened"
@@ -304,6 +305,7 @@ var eventTypes = map[string]func() any{
 	EventAutofillGet:           func() any { return new(AutofillGet) },
 	EventAutofillCancel:        func() any { return new(RequestRef) },
 	EventAutofillDone:          func() any { return new(AutofillDone) },
+	EventAutofillSave:          func() any { return new(AutofillSave) },
 	EventComposeRequest:        func() any { return new(ComposeRequest) },
 	EventComposeCancel:         func() any { return new(RequestRef) },
 	EventCameraOpened:          func() any { return new(CameraOpened) },

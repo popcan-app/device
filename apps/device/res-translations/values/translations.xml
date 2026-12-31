@@ -27,12 +27,14 @@
     <string name="common_time_today">Today</string>
     <string name="common_time_yesterday">Yesterday</string>
     <string name="device_autofill_not_filled">This login was not filled in. Copy it from Stash and paste it here.</string>
+    <string name="device_autofill_not_saved">This login was not saved. Add it in Stash.</string>
     <string name="device_compose_email">Email</string>
     <string name="device_compose_messages">Messages</string>
     <string name="device_compose_phone">Phone</string>
     <string name="device_keyboard_name">Popcan keyboard</string>
     <string name="device_passkeys_name">Popcan passkeys</string>
     <string name="device_passkeys_passkey">Passkey</string>
+    <string name="device_passwords_password">Password</string>
     <string name="device_permission_fake_signature_description">Lets the Google services built into this phone show other apps the certificate those apps expect. No other app can use it.</string>
     <string name="device_permission_fake_signature_label">report a different package signature</string>
     <string name="device_print_saved">Saved to Download: %1$s</string>

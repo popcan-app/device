@@ -9,6 +9,7 @@ import (
 type Autofill struct {
 	Offers    map[string][]proto.AutofillEntry
 	Responses map[string]proto.AutofillResponse
+	Typed     map[string]proto.AutofillTyped
 }
 
 func (s *Server) autofillOn() error {
@@ -57,6 +58,18 @@ func (s *Server) autofill() {
 		}
 		s.st.Autofill.Responses[p.RequestID] = p
 		return proto.Answered{Answered: true}, nil
+	})
+	h["autofill.take"] = locked(func(c *Call) (any, error) {
+		var p proto.RequestRef
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		t, ok := s.st.Autofill.Typed[p.RequestID]
+		if !ok {
+			return nil, &proto.Error{Code: proto.CodeNothingPending}
+		}
+		delete(s.st.Autofill.Typed, p.RequestID)
+		return t, nil
 	})
 	h["autofill.fill"] = locked(func(c *Call) (any, error) {
 		var p proto.AutofillFill

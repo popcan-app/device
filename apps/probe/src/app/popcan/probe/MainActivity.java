@@ -114,6 +114,9 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("sensitive")) sensitive(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("silent")) silent(Integer.parseInt(getIntent().getStringExtra("silent")));
         if (getIntent().hasExtra("keys")) keys(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("steps")) steps(getIntent().getStringExtra("id"));
+        String password = getIntent().getStringExtra("password");
+        if (password != null) password(password);
         if (getIntent().hasExtra("login")) login(getIntent().getStringExtra("id"), getIntent().getStringExtra("login"), getIntent().getStringExtra("focus"));
         if (getIntent().hasExtra("row")) row(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("reader")) reader(getIntent().getStringExtra("id"));
@@ -804,6 +807,69 @@ public class MainActivity extends Activity {
         log("reader " + id + " " + am.isEnabled());
         String enabled = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         log("listed " + id + " " + (enabled != null && enabled.contains("app.popcan.device/")));
+    }
+
+    private void steps(String id) {
+        root.removeAllViews();
+        status = null;
+        android.widget.EditText name = new android.widget.EditText(this), password = new android.widget.EditText(this);
+        name.setHint("user");
+        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        name.setAutofillHints(android.view.View.AUTOFILL_HINT_USERNAME);
+        password.setHint("password");
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setAutofillHints(android.view.View.AUTOFILL_HINT_PASSWORD);
+        android.widget.Button next = new android.widget.Button(this);
+        next.setText("Next step");
+        next.setOnClickListener(v -> {
+            root.removeAllViews();
+            root.addView(password);
+            password.requestFocus();
+            log("steps " + id + " second");
+        });
+        root.addView(name);
+        root.addView(next);
+        name.requestFocus();
+    }
+
+    private static final String PW = android.credentials.Credential.TYPE_PASSWORD_CREDENTIAL;
+
+    private void password(String op) {
+        android.credentials.CredentialManager cm = getSystemService(android.credentials.CredentialManager.class);
+        Bundle data = new Bundle();
+        if (op.equals("create")) {
+            data.putString("androidx.credentials.BUNDLE_KEY_ID", "ada");
+            data.putString("androidx.credentials.BUNDLE_KEY_PASSWORD", "typed-in-the-probe");
+            cm.createCredential(this, new android.credentials.CreateCredentialRequest.Builder(PW, data, new Bundle()).build(), null,
+                    getMainExecutor(), new android.os.OutcomeReceiver<android.credentials.CreateCredentialResponse,
+                            android.credentials.CreateCredentialException>() {
+                        @Override
+                        public void onResult(android.credentials.CreateCredentialResponse r) {
+                            log("password created");
+                        }
+
+                        @Override
+                        public void onError(android.credentials.CreateCredentialException e) {
+                            log("password create error " + e.getType());
+                        }
+                    });
+            return;
+        }
+        android.credentials.GetCredentialRequest req = new android.credentials.GetCredentialRequest.Builder(new Bundle())
+                .addCredentialOption(new android.credentials.CredentialOption.Builder(PW, data, new Bundle()).build()).build();
+        cm.getCredential(this, req, null, getMainExecutor(), new android.os.OutcomeReceiver<android.credentials.GetCredentialResponse,
+                android.credentials.GetCredentialException>() {
+            @Override
+            public void onResult(android.credentials.GetCredentialResponse r) {
+                Bundle got = r.getCredential().getData();
+                log("password got " + got.getString("androidx.credentials.BUNDLE_KEY_ID") + "|" + got.getString("androidx.credentials.BUNDLE_KEY_PASSWORD"));
+            }
+
+            @Override
+            public void onError(android.credentials.GetCredentialException e) {
+                log("password get error " + e.getType());
+            }
+        });
     }
 
     private void login(String id, String codeHint, String focus) {

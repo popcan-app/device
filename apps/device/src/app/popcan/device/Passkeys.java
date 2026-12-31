@@ -242,36 +242,44 @@ final class Passkeys {
                 Log.w(App.TAG, "passkey begin get: " + e);
             }
         }
+        Passwords.offer(c, user, req, b);
         return b.build();
     }
 
     private static BeginCreateCredentialResponse place(Context c, int user, BeginCreateCredentialRequest req) {
         BeginCreateCredentialResponse.Builder b = new BeginCreateCredentialResponse.Builder();
-        if (!TYPE.equals(req.getType()) || !ready()) return b.build();
+        if (!ready()) return b.build();
+        if (Passwords.TYPE.equals(req.getType()) && Passwords.savable(user, c, req)) return b.addCreateEntry(createEntry(c, Passwords.create(c, user))).build();
+        if (!TYPE.equals(req.getType())) return b.build();
         Intent in = new Intent(c, Prompt.class).putExtra("create", true).putExtra("user", user)
                 .setData(Uri.parse("popcan://passkey/" + user + "/create"));
         PendingIntent pi = PendingIntent.getActivity(c, 1 << 20, in, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return b.addCreateEntry(createEntry(c, pi)).build();
+    }
+
+    private static CreateEntry createEntry(Context c, PendingIntent pi) {
         Slice.Builder s = new Slice.Builder(Uri.EMPTY, new SliceSpec("CreateEntry", 1));
         s.addText(c.getString(R.string.app_name), null, List.of(CREATE_HINT + "SLICE_HINT_USER_PROVIDER_ACCOUNT_NAME"));
         s.addIcon(Icon.createWithResource(c, R.drawable.logo), null, List.of(CREATE_HINT + "SLICE_HINT_PROFILE_ICON"));
         s.addAction(pi, new Slice.Builder(s).addHints(List.of(CREATE_HINT + "SLICE_HINT_PENDING_INTENT")).build(), null);
         s.addText("false", null, List.of(CREATE_HINT + "SLICE_HINT_AUTO_SELECT_ALLOWED"));
-        return b.addCreateEntry(new CreateEntry(s.build())).build();
+        return new CreateEntry(s.build());
     }
 
     public static class Provider extends CredentialProviderService {
         @Override
         public void onBeginGetCredential(BeginGetCredentialRequest req, CancellationSignal cancel,
                 OutcomeReceiver<BeginGetCredentialResponse, android.credentials.GetCredentialException> cb) {
-            if (Clones.user() == 0) {
-                cb.onResult(offers(this, 0, req));
-                return;
-            }
+            new Thread(() -> cb.onResult(offered(req)), "popcan-credentials").start();
+        }
+
+        private BeginGetCredentialResponse offered(BeginGetCredentialRequest req) {
+            if (Clones.user() == 0) return offers(this, 0, req);
             Bundle in = new Bundle();
             in.putParcelable("request", req);
             Bundle out = Clones.ask(this, GET, in);
             BeginGetCredentialResponse r = out == null ? null : out.getParcelable("response", BeginGetCredentialResponse.class);
-            cb.onResult(r == null ? new BeginGetCredentialResponse.Builder().build() : r);
+            return r == null ? new BeginGetCredentialResponse.Builder().build() : r;
         }
 
         private static boolean allowed(JSONArray allow, String id) {
@@ -283,12 +291,16 @@ final class Passkeys {
             return false;
         }
 
-        private static Slice entry(Context c, BeginGetCredentialOption o, JSONObject k, PendingIntent pi) {
-            Slice.Builder s = new Slice.Builder(Uri.EMPTY, new SliceSpec(TYPE, 1));
+        static Slice entry(Context c, BeginGetCredentialOption o, JSONObject k, PendingIntent pi) {
+            return entry(c, o, TYPE, R.string.device_passkeys_passkey, k, pi);
+        }
+
+        static Slice entry(Context c, BeginGetCredentialOption o, String type, int kind, JSONObject k, PendingIntent pi) {
+            Slice.Builder s = new Slice.Builder(Uri.EMPTY, new SliceSpec(type, 1));
             s.addText(o.getId(), null, List.of(HINT + "SLICE_HINT_OPTION_ID"));
             s.addText(k.optString("id"), null, List.of(HINT + "SLICE_HINT_DEDUPLICATION_ID"));
             s.addText("false", null, List.of(HINT + "SLICE_HINT_IS_DEFAULT_ICON_PREFERRED"));
-            s.addText(c.getString(R.string.device_passkeys_passkey), null, List.of(HINT + "SLICE_HINT_TYPE_DISPLAY_NAME"));
+            s.addText(c.getString(kind), null, List.of(HINT + "SLICE_HINT_TYPE_DISPLAY_NAME"));
             s.addText(k.optString("userName"), null, List.of(HINT + "SLICE_HINT_USER_NAME"));
             if (k.has("userDisplayName")) {
                 s.addText(k.optString("userDisplayName"), null, List.of(HINT + "SLICE_HINT_CREDENTIAL_TYPE_DISPLAY_NAME"));
@@ -303,15 +315,16 @@ final class Passkeys {
         @Override
         public void onBeginCreateCredential(BeginCreateCredentialRequest req, CancellationSignal cancel,
                 OutcomeReceiver<BeginCreateCredentialResponse, android.credentials.CreateCredentialException> cb) {
-            if (Clones.user() == 0) {
-                cb.onResult(place(this, 0, req));
-                return;
-            }
+            new Thread(() -> cb.onResult(placed(req)), "popcan-credentials").start();
+        }
+
+        private BeginCreateCredentialResponse placed(BeginCreateCredentialRequest req) {
+            if (Clones.user() == 0) return place(this, 0, req);
             Bundle in = new Bundle();
             in.putParcelable("request", req);
             Bundle out = Clones.ask(this, CREATE, in);
             BeginCreateCredentialResponse r = out == null ? null : out.getParcelable("response", BeginCreateCredentialResponse.class);
-            cb.onResult(r == null ? new BeginCreateCredentialResponse.Builder().build() : r);
+            return r == null ? new BeginCreateCredentialResponse.Builder().build() : r;
         }
 
         @Override

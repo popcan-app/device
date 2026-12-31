@@ -191,6 +191,8 @@
         </activity-alias>
         <activity android:name=".Passkeys$Prompt" android:exported="false" android:theme="@style/Invisible"
             android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" />
+        <activity android:name=".Passwords$Prompt" android:exported="false" android:theme="@style/Invisible"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" />
         <service android:name=".Autofill$Service" android:exported="true" android:label="@string/device_autofill_name"
             android:icon="@drawable/logo" android:permission="android.permission.BIND_AUTOFILL_SERVICE">
             <intent-filter>

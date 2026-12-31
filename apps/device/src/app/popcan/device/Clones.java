@@ -82,6 +82,9 @@ final class Clones {
                 switch (method) {
                     case Autofill.FILL:
                         return Autofill.fromClone(user, in);
+                    case Autofill.SAVE:
+                        Autofill.save(user, in);
+                        return null;
                     case Autofill.STOP:
                         Autofill.stop(in.getString("requestId"));
                         return null;

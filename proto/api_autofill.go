@@ -11,6 +11,20 @@ type AutofillEntry struct {
 type AutofillOffer struct {
 	RequestID string          `json:"requestId"`
 	Entries   []AutofillEntry `json:"entries"`
+	Save      bool            `json:"save,omitempty"`
+}
+
+type AutofillSave struct {
+	RequestID string   `json:"requestId"`
+	Package   string   `json:"package"`
+	Signers   []string `json:"signers"`
+	User      int      `json:"user,omitempty"`
+	WebDomain string   `json:"webDomain,omitempty"`
+}
+
+type AutofillTyped struct {
+	Username string `json:"username,omitempty"`
+	Password string `json:"password"`
 }
 
 type AutofillResponse struct {
@@ -64,6 +78,10 @@ func (a API) AutofillOffer(ctx context.Context, p AutofillOffer) (Empty, error) 
 
 func (a API) AutofillRespond(ctx context.Context, p AutofillResponse) (Answered, error) {
 	return call[Answered](ctx, a, "autofill.respond", p)
+}
+
+func (a API) AutofillTake(ctx context.Context, p RequestRef) (AutofillTyped, error) {
+	return call[AutofillTyped](ctx, a, "autofill.take", p)
 }
 
 func (a API) AutofillFill(ctx context.Context, p AutofillFill) (AutofillFilled, error) {

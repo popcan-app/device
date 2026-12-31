@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 final class AutofillTargets<T> {
     private static final int CLASS = 0x0f, VARIATION = 0xff0, MULTI_LINE = 0x20000;
@@ -35,7 +36,7 @@ final class AutofillTargets<T> {
         final String site;
         final boolean focused;
         final int maxLength;
-        boolean signUp;
+        boolean signUp, newName;
         Kind kind = Kind.OTHER;
         int rank;
         AutofillWords.Pass pass = AutofillWords.Pass.ANY;
@@ -104,7 +105,7 @@ final class AutofillTargets<T> {
             AutofillWords.Pass p = words(s);
             i.password(p == AutofillWords.Pass.CODE || p == AutofillWords.Pass.OTHER ? AutofillWords.Pass.ANY : p);
         } else if (hinted(s.hints, "newusername", "new-username")) {
-            i.signUp = true;
+            i.signUp = i.newName = true;
         } else if (hinted(s.hints, USERNAME)) {
             i.user(HINTED);
         } else if (hinted(s.hints, "email")) {
@@ -247,7 +248,7 @@ final class AutofillTargets<T> {
         int until = current == null ? items.size() : items.indexOf(current);
         boolean asked = current != null && current.pass == AutofillWords.Pass.OLD;
         boolean fresh = !asked && (signUp || current == null && !all.isEmpty() || of(Kind.PERSON).size() > 1 || current != null && nameAndMail(until));
-        Item<T> user = fresh ? null : current != null ? beside(until) : elsewhere ? null : alone();
+        Item<T> user = fresh ? null : current != null ? beside(items, until) : elsewhere ? null : alone();
         if (user != null) usernames = List.of(user.id);
         if (!fresh && current != null) passwords = List.of(current.id);
         List<T> found = new ArrayList<>();
@@ -308,16 +309,17 @@ final class AutofillTargets<T> {
         return name && mail;
     }
 
-    private Item<T> beside(int until) {
-        List<Item<T>> before = items.subList(0, until);
-        Item<T> anywhere = best(items), near = best(before);
+    private Item<T> beside(List<Item<T>> of, int until) {
+        List<Item<T>> before = of.subList(0, until);
+        Item<T> anywhere = best(of), near = best(before);
         if (anywhere != null && anywhere.rank == HINTED) return anywhere;
         if (near != null) return near;
         for (Kind k : new Kind[] {Kind.PLAIN, Kind.VAGUE, Kind.PHONE, Kind.NUMBER, Kind.MAYBE_CODE}) {
-            for (int i = until - 1; i >= 0; i--) if (items.get(i).kind == k) return items.get(i);
+            for (int i = until - 1; i >= 0; i--) if (of.get(i).kind == k) return of.get(i);
         }
         if (anywhere != null) return anywhere;
-        List<Item<T>> plain = of(Kind.PLAIN);
+        List<Item<T>> plain = new ArrayList<>();
+        for (Item<T> i : of) if (i.kind == Kind.PLAIN) plain.add(i);
         return plain.size() == 1 ? plain.get(0) : null;
     }
 
@@ -382,6 +384,62 @@ final class AutofillTargets<T> {
         all.addAll(passwords());
         all.addAll(codes());
         return new ArrayList<>(all);
+    }
+
+    static final class Kept<T> {
+        final T username, password;
+
+        Kept(T username, T password) {
+            this.username = username;
+            this.password = password;
+        }
+    }
+
+    /** The fields a password worth keeping is typed into; more than one when the page has several forms. */
+    List<T> keepable() {
+        settle();
+        List<T> out = new ArrayList<>();
+        for (Item<T> i : of(Kind.PASSWORD)) {
+            if (i.pass == AutofillWords.Pass.OLD && of(Kind.PASSWORD).size() > 1 || i.pass == AutofillWords.Pass.AGAIN) continue;
+            if (i.pass == AutofillWords.Pass.PIN && name(i, x -> true) == null) continue;
+            out.add(i.id);
+        }
+        return out;
+    }
+
+    /** Which of the filled fields hold the password that is valid from now on and the name that goes with it. */
+    Kept<T> kept(Predicate<T> filled) {
+        settle();
+        List<Item<T>> all = new ArrayList<>();
+        for (Item<T> i : of(Kind.PASSWORD)) if (filled.test(i.id)) all.add(i);
+        Item<T> password = lasting(all);
+        if (password == null) return null;
+        Item<T> name = name(password, filled);
+        if (name == null && password.pass == AutofillWords.Pass.PIN) return null;
+        return new Kept<>(name == null ? null : name.id, password.id);
+    }
+
+    private Item<T> lasting(List<Item<T>> all) {
+        Item<T> current = current(all);
+        for (Item<T> i : all) if (i.pass == AutofillWords.Pass.FRESH) return i;
+        for (Item<T> i : all) if (i != current && i.pass == AutofillWords.Pass.ANY) return i;
+        return current != null || all.isEmpty() ? current : all.get(0);
+    }
+
+    private Item<T> name(Item<T> password, Predicate<T> filled) {
+        for (Item<T> i : items) if (i.newName && filled.test(i.id)) return i;
+        List<Item<T>> typed = new ArrayList<>(items);
+        typed.removeIf(i -> i != password && !filled.test(i.id));
+        return beside(typed, typed.indexOf(password));
+    }
+
+    /** The field with the name on a screen that asks for the password later. */
+    T nameOnly() {
+        settle();
+        if (any(Kind.PASSWORD)) return null;
+        for (Item<T> i : items) if (i.newName) return i.id;
+        Item<T> named = best(items);
+        return named != null ? named.id : usernames.isEmpty() ? null : usernames.get(0);
     }
 
     static String part(String code, int field, int fields) {

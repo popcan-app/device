@@ -12,10 +12,11 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
-import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.service.autofill.AutofillService;
 import android.service.autofill.Dataset;
@@ -24,6 +25,7 @@ import android.service.autofill.FillContext;
 import android.service.autofill.FillRequest;
 import android.service.autofill.FillResponse;
 import android.service.autofill.SaveCallback;
+import android.service.autofill.SaveInfo;
 import android.service.autofill.SaveRequest;
 import android.util.Log;
 import android.util.Pair;
@@ -35,10 +37,12 @@ import android.widget.RemoteViews;
 import android.widget.Toast;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -50,14 +54,18 @@ final class Autofill {
     private static final int MAX_ENTRIES = Limits.LIST;
     private static final int MAX_NODES = 2000;
     private static final int MAX_FROM_CLONES = 4;
-    static final String FILL = "fill", STOP = "stop";
+    private static final int MAX_SAVES = 4;
+    static final String FILL = "fill", STOP = "stop", SAVE = "save";
+    static final String DECLINED = "declined", TIMEOUT = "timeout", UNKNOWN = "unknown";
 
     private static final Semaphore fromClones = new Semaphore(MAX_FROM_CLONES);
     private static final AutofillPending pending = new AutofillPending();
+    private static final Semaphore saves = new Semaphore(MAX_SAVES);
+    private static final Map<String, JSONObject> typed = new ConcurrentHashMap<>();
 
     private Autofill() {}
 
-    private static boolean ready() {
+    static boolean ready() {
         App a = App.instance;
         return a != null && a.server != null && a.server.hasClients();
     }
@@ -72,8 +80,152 @@ final class Autofill {
             raw.add(new AutofillEntries.Entry(o.has("id") ? o.optString("id") : null, o.optString("label"), o.optString("username")));
         }
         List<AutofillEntries.Entry> entries = AutofillEntries.normalize(raw, MAX_ENTRIES, Limits.ID, Limits.TEXT, Limits.TEXT);
-        if (!pending.deliver(id, entries)) throw new Server.Failure("nothing_pending", "no autofill request " + id);
+        if (!pending.deliver(id, new Offer(entries, p.optBoolean("save")))) throw new Server.Failure("nothing_pending", "no autofill request " + id);
         return new JSONObject();
+    }
+
+    static final class Offer {
+        final List<AutofillEntries.Entry> entries;
+        final boolean save;
+
+        Offer(List<AutofillEntries.Entry> entries, boolean save) {
+            this.entries = entries;
+            this.save = save;
+        }
+    }
+
+    /** The app that asks, as Android knows it, and the site when it is our browser. */
+    static final class Asker {
+        final int user;
+        final String pkg, webDomain;
+        final List<String> wire = new ArrayList<>(), hex = new ArrayList<>();
+
+        Asker(int user, String pkg, Signature[] signers, String site) throws Exception {
+            this.user = user;
+            this.pkg = pkg == null ? "" : pkg;
+            if (signers != null) {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                for (Signature s : signers) {
+                    byte[] d = md.digest(s.toByteArray());
+                    wire.add(b64(d));
+                    hex.add(Uploads.hex(d));
+                }
+            }
+            webDomain = AutofillIdentity.webDomain(this.pkg, hex, site);
+        }
+
+        boolean savable(Context c) {
+            try {
+                PackageManager pm = Profiles.pm(c, user);
+                boolean platform = pm.checkSignatures(pkg, "android") == PackageManager.SIGNATURE_MATCH;
+                Intent anySite = new Intent(Intent.ACTION_VIEW, Uri.parse("https://popcan.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(pkg);
+                boolean browser = !pm.queryIntentActivities(anySite, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL)).isEmpty();
+                return AutofillIdentity.savable(pkg, hex, webDomain, platform, browser);
+            } catch (Exception e) {
+                Log.w(App.TAG, "autofill place: " + e);
+                return false;
+            }
+        }
+
+        JSONObject put(JSONObject o) throws Exception {
+            o.put("package", pkg).put("signers", new JSONArray(wire));
+            if (user != 0) o.put("user", user);
+            if (!webDomain.isEmpty()) o.put("webDomain", webDomain);
+            return o;
+        }
+    }
+
+    /** What the server offers this app for fields, null without an answer in time. */
+    static Offer look(String requestId, Asker who, List<AutofillFields.Field> fields, long timeoutMs) throws Exception {
+        if (!ready() || !pending.register(requestId)) return null;
+        try {
+            JSONArray fa = new JSONArray();
+            for (AutofillFields.Field f : fields) {
+                JSONObject o = new JSONObject();
+                if (!f.hint.isEmpty()) o.put("hint", f.hint);
+                if (!f.type.isEmpty()) o.put("type", f.type);
+                if (!f.value.isEmpty()) o.put("value", f.value);
+                fa.put(o);
+            }
+            Server.emit("autofill.query", who.put(new JSONObject().put("requestId", requestId)).put("fields", fa));
+            Object v = pending.await(requestId, timeoutMs);
+            if (v == null) stop(requestId);
+            return v instanceof Offer ? (Offer) v : null;
+        } finally {
+            pending.cancel(requestId);
+        }
+    }
+
+    /** The login behind a picked entry, null when the server gives none. The caller registered the request. */
+    static JSONObject fetch(String requestId, String entryId) throws Exception {
+        Server.emit("autofill.get", new JSONObject().put("requestId", requestId).put("entryId", entryId));
+        Object v = pending.await(requestId, PICK_MS);
+        return v instanceof JSONObject && !((JSONObject) v).has("error") ? (JSONObject) v : null;
+    }
+
+    static boolean begin(String requestId) {
+        return pending.register(requestId);
+    }
+
+    static void end(String requestId) {
+        pending.cancel(requestId);
+    }
+
+    static void done(String requestId, String entryId, String reason) {
+        try {
+            JSONObject done = new JSONObject().put("requestId", requestId).put("entryId", entryId).put("filled", reason == null);
+            Server.emit("autofill.done", reason == null ? done : done.put("reason", reason));
+        } catch (Exception e) {
+            Log.w(App.TAG, "autofill done: " + e);
+        }
+    }
+
+    /** Hands a typed login to the server and waits until it is kept: null then, else why not. */
+    static String keep(String requestId, Asker who, String username, String password) {
+        if (!ready() || !pending.register(requestId)) return UNKNOWN;
+        try {
+            JSONObject login = new JSONObject().put("password", password);
+            if (!username.isEmpty()) login.put("username", username);
+            typed.put(requestId, login);
+            Server.emit("autofill.save", who.put(new JSONObject().put("requestId", requestId)));
+            Object v = pending.await(requestId, PICK_MS);
+            if (v == null) stop(requestId);
+            if (!(v instanceof JSONObject)) return TIMEOUT;
+            return ((JSONObject) v).has("error") ? ((JSONObject) v).optString("error") : null;
+        } catch (Exception e) {
+            Log.w(App.TAG, "autofill save: " + e.getClass().getSimpleName());
+            return UNKNOWN;
+        } finally {
+            typed.remove(requestId);
+            pending.cancel(requestId);
+        }
+    }
+
+    static JSONObject take(JSONObject p) throws Exception {
+        String id = Limits.id(p, "requestId");
+        JSONObject login = typed.remove(id);
+        if (login == null) throw new Server.Failure("nothing_pending", "no login to save " + id);
+        return login;
+    }
+
+    static void save(int user, Bundle in) {
+        App a = App.instance;
+        if (a == null || !saves.tryAcquire()) return;
+        new Thread(() -> {
+            String error;
+            try {
+                String pkg = in.getString("package", "");
+                Asker who = new Asker(user, pkg, signers(a, user, pkg), in.getString("site", ""));
+                error = who.savable(a) ? keep(UUID.randomUUID().toString(), who, in.getString("username", ""), in.getString("password", "")) : UNKNOWN;
+            } catch (Exception e) {
+                Log.w(App.TAG, "autofill save: " + e.getClass().getSimpleName());
+                error = UNKNOWN;
+            } finally {
+                saves.release();
+            }
+            if (error == null || error.equals(DECLINED)) return;
+            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(a, R.string.device_autofill_not_saved, Toast.LENGTH_LONG).show());
+        }, "popcan-autofill-save").start();
     }
 
     static JSONObject respond(JSONObject p) throws Exception {
@@ -96,11 +248,8 @@ final class Autofill {
         String requestId = UUID.randomUUID().toString();
         pending.register(requestId);
         try {
-            Server.emit("autofill.get", new JSONObject().put("requestId", requestId).put("entryId", entryId));
-            Object v = pending.await(requestId, PICK_MS);
-            if (!(v instanceof JSONObject)) return new JSONObject().put("filled", false);
-            JSONObject secret = (JSONObject) v;
-            if (secret.has("error")) return new JSONObject().put("filled", false);
+            JSONObject secret = fetch(requestId, entryId);
+            if (secret == null) return new JSONObject().put("filled", false);
             String password = secret.optString("password", "");
             String username = secret.optString("username", "");
             String otp = secret.optString("otp", "");
@@ -166,14 +315,15 @@ final class Autofill {
     private static final class Seen {
         final AutofillId id;
         final String[] hints;
-        final String site, type, value;
+        final String site, type, value, typed;
 
-        Seen(AutofillId id, AutofillTargets.Shape s, String value) {
+        Seen(AutofillId id, AutofillTargets.Shape s, String value, String typed) {
             this.id = id;
             hints = s.hints;
             site = s.site;
             type = String.valueOf(s.inputType);
             this.value = value;
+            this.typed = typed;
         }
     }
 
@@ -215,70 +365,85 @@ final class Autofill {
 
         @Override
         public void onSaveRequest(SaveRequest request, SaveCallback callback) {
+            List<FillContext> ctxs = request.getFillContexts();
             callback.onSuccess();
+            new Thread(() -> {
+                AutofillSaves.Login l = login(ctxs);
+                if (l == null) return;
+                Bundle in = new Bundle();
+                in.putString("package", l.packageName);
+                in.putString("site", l.site);
+                in.putString("username", l.username);
+                in.putString("password", l.password);
+                if (Clones.user() != 0) Clones.ask(this, SAVE, in);
+                else save(0, in);
+            }, "popcan-autofill-save").start();
         }
+    }
+
+    private static AutofillSaves.Login login(List<FillContext> ctxs) {
+        List<AutofillSaves.Screen<AutofillId>> screens = new ArrayList<>();
+        for (FillContext c : ctxs) {
+            Scan scan = scan(c.getStructure(), c.getFocusedId());
+            Map<AutofillId, String> values = new HashMap<>();
+            for (Seen f : scan.fields) values.put(f.id, f.typed);
+            screens.add(new AutofillSaves.Screen<>(pkg(c.getStructure()), scan.targets, values));
+        }
+        return AutofillSaves.login(screens);
+    }
+
+    private static String pkg(AssistStructure s) {
+        ComponentName component = s.getActivityComponent();
+        return component == null ? "" : component.getPackageName();
+    }
+
+    private static Scan scan(AssistStructure structure, AutofillId focused) {
+        Scan scan = new Scan(focused);
+        for (int i = 0; i < structure.getWindowNodeCount(); i++) {
+            WindowNode w = structure.getWindowNodeAt(i);
+            if (w.getRootViewNode() != null) walk(w.getRootViewNode(), scan, "", true);
+        }
+        return scan;
     }
 
     private static FillResponse offers(Context ctx, int user, String requestId, AssistStructure structure, AutofillId focused) {
-        if (ctx == null || !ready() || !pending.register(requestId)) return null;
+        if (ctx == null || !ready()) return null;
         try {
-            ComponentName component = structure.getActivityComponent();
-            String pkg = component == null ? "" : component.getPackageName();
-            List<String> wire = new ArrayList<>();
-            List<String> hex = new ArrayList<>();
-            signers(ctx, user, pkg, wire, hex);
-            Scan scan = new Scan(focused);
-            for (int i = 0; i < structure.getWindowNodeCount(); i++) {
-                WindowNode w = structure.getWindowNodeAt(i);
-                if (w.getRootViewNode() != null) walk(w.getRootViewNode(), scan, "", true);
-            }
-            if (scan.targets.all().isEmpty()) return null;
-            String webDomain = AutofillIdentity.webDomain(pkg, hex, scan.targets.site());
-            List<AutofillFields.Field> fields = AutofillFields.normalize(reported(scan), MAX_FIELDS, Limits.ID, Limits.TEXT);
-            JSONObject query = new JSONObject().put("requestId", requestId).put("package", pkg).put("signers", new JSONArray(wire));
-            if (user != 0) query.put("user", user);
-            if (!webDomain.isEmpty()) query.put("webDomain", webDomain);
-            JSONArray fa = new JSONArray();
-            for (AutofillFields.Field f : fields) {
-                JSONObject o = new JSONObject();
-                if (!f.hint.isEmpty()) o.put("hint", f.hint);
-                if (!f.type.isEmpty()) o.put("type", f.type);
-                if (!f.value.isEmpty()) o.put("value", f.value);
-                fa.put(o);
-            }
-            query.put("fields", fa);
-            Server.emit("autofill.query", query);
-            Object v = pending.await(requestId, SHEET_MS);
-            if (!(v instanceof List)) {
-                if (v == null) stop(requestId);
-                return null;
-            }
-            @SuppressWarnings("unchecked")
-            List<AutofillEntries.Entry> entries = (List<AutofillEntries.Entry>) v;
-            return response(entries, scan, requestId, user);
+            String pkg = pkg(structure);
+            Scan scan = scan(structure, focused);
+            if (scan.targets.all().isEmpty() && scan.targets.keepable().isEmpty()) return null;
+            Asker who = new Asker(user, pkg, signers(ctx, user, pkg), scan.targets.site());
+            Offer o = look(requestId, who, AutofillFields.normalize(reported(scan), MAX_FIELDS, Limits.ID, Limits.TEXT), SHEET_MS);
+            if (o == null) return null;
+            return response(o.entries, scan, requestId, user, o.save && who.savable(ctx) ? saveInfo(scan, who) : null);
         } catch (Exception e) {
             Log.w(App.TAG, "autofill query: " + e);
             return null;
-        } finally {
-            pending.cancel(requestId);
         }
     }
 
-    private static void signers(Context ctx, int user, String pkg, List<String> wire, List<String> hex) {
-        if (pkg == null || pkg.isEmpty()) return;
+    private static SaveInfo saveInfo(Scan scan, Asker who) {
+        List<AutofillId> passwords = scan.targets.keepable();
+        AutofillId name = scan.targets.nameOnly();
+        if (passwords.isEmpty()) {
+            if (name == null) return null;
+            return new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_USERNAME, new AutofillId[] {name}).setFlags(SaveInfo.FLAG_DELAY_SAVE).build();
+        }
+        SaveInfo.Builder b;
+        if (passwords.size() == 1) b = new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, new AutofillId[] {passwords.get(0)});
+        else b = new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD).setOptionalIds(passwords.toArray(new AutofillId[0]));
+        if (who.webDomain.isEmpty()) b.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE);
+        return b.build();
+    }
+
+    private static Signature[] signers(Context ctx, int user, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return null;
         try {
             PackageInfo pi = Profiles.pm(ctx, user).getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES));
-            SigningInfo si = pi.signingInfo;
-            Signature[] sigs = si == null ? null : si.getApkContentsSigners();
-            if (sigs == null) return;
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            for (Signature s : sigs) {
-                byte[] d = md.digest(s.toByteArray());
-                wire.add(b64(d));
-                hex.add(Uploads.hex(d));
-            }
+            return pi.signingInfo == null ? null : pi.signingInfo.getApkContentsSigners();
         } catch (Exception e) {
             Log.w(App.TAG, "autofill signers: " + e);
+            return null;
         }
     }
 
@@ -304,7 +469,9 @@ final class Autofill {
         shown &= n.getVisibility() == View.VISIBLE;
         if (id != null && n.getAutofillType() != View.AUTOFILL_TYPE_NONE) {
             CharSequence text = n.getText();
-            scan.fields.add(new Seen(id, s, text == null ? "" : text.toString()));
+            AutofillValue value = n.getAutofillValue();
+            CharSequence typed = value != null && value.isText() ? value.getTextValue() : text;
+            scan.fields.add(new Seen(id, s, text == null ? "" : text.toString(), typed == null ? "" : typed.toString()));
             if (n.getAutofillType() == View.AUTOFILL_TYPE_TEXT && (shown || s.focused)) scan.targets.add(id, s);
         }
         for (int i = 0; i < n.getChildCount(); i++) walk(n.getChildAt(i), scan, site, shown);
@@ -356,9 +523,10 @@ final class Autofill {
         return s == null ? "" : AutofillFields.cap(s.toString(), Limits.TEXT);
     }
 
-    private static FillResponse response(List<AutofillEntries.Entry> entries, Scan scan, String requestId, int user) {
+    private static FillResponse response(List<AutofillEntries.Entry> entries, Scan scan, String requestId, int user, SaveInfo save) {
         List<AutofillId> all = scan.targets.all();
-        if (entries.isEmpty() || all.isEmpty()) return null;
+        if (all.isEmpty()) entries = List.of();
+        if (entries.isEmpty() && save == null) return null;
         App app = App.instance;
         FillResponse.Builder rb = new FillResponse.Builder();
         int code = 0;
@@ -376,6 +544,7 @@ final class Autofill {
             db.setAuthentication(pi.getIntentSender());
             rb.addDataset(db.build());
         }
+        if (save != null) rb.setSaveInfo(save);
         return rb.build();
     }
 
@@ -416,11 +585,8 @@ final class Autofill {
             Thread t = new Thread(() -> {
                 try {
                     if (entryId == null || entryId.isEmpty()) throw new IllegalStateException("no entryId");
-                    Server.emit("autofill.get", new JSONObject().put("requestId", requestId).put("entryId", entryId));
-                    Object v = pending.await(requestId, PICK_MS);
-                    if (!(v instanceof JSONObject)) throw new IllegalStateException("timeout");
-                    JSONObject secret = (JSONObject) v;
-                    if (secret.has("error")) throw new IllegalStateException("refused");
+                    JSONObject secret = fetch(requestId, entryId);
+                    if (secret == null) throw new IllegalStateException("refused");
                     given[0] = true;
                     Map<AutofillId, String> values = AutofillTargets.values(users, passwords, otps,
                             secret.optString("username", ""), secret.optString("password", ""), secret.optString("otp", ""));
@@ -450,12 +616,7 @@ final class Autofill {
             finish();
             if (!given) return;
             if (reason != null) Toast.makeText(this, R.string.device_autofill_not_filled, Toast.LENGTH_LONG).show();
-            try {
-                JSONObject done = new JSONObject().put("requestId", requestId).put("entryId", entryId).put("filled", reason == null);
-                Server.emit("autofill.done", reason == null ? done : done.put("reason", reason));
-            } catch (Exception e) {
-                Log.w(App.TAG, "autofill done: " + e);
-            }
+            done(requestId, entryId, reason);
         }
 
         @Override

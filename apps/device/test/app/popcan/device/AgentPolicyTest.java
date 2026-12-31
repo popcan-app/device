@@ -14,7 +14,7 @@ public final class AgentPolicyTest {
     }
 
     public static void main(String[] args) {
-        for (String m : new String[] {"a11y.set", "ui.subscribe", "ui.views", "ime.text", "autofill.offer", "autofill.respond", "passkey.respond",
+        for (String m : new String[] {"a11y.set", "ui.subscribe", "ui.views", "ime.text", "autofill.offer", "autofill.respond", "autofill.take", "passkey.respond",
                 "browser.sessions.list", "browser.sessions.clear", "browser.sessions.remove"}) {
             check(m, AgentPolicy.ownerOnly(m), true);
         }

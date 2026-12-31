@@ -223,6 +223,9 @@ func TestAutofillRoundTrip(t *testing.T) {
 	if a, err := c.AutofillRespond(x, proto.AutofillResponse{RequestID: "r1", Username: "alice@example.com", Password: "s3cret", OTP: "123456"}); err != nil || !a.Answered {
 		t.Fatalf("autofill.respond %+v %v", a, err)
 	}
+	if _, err := c.AutofillTake(x, proto.RequestRef{RequestID: "r1"}); !proto.IsCode(err, proto.CodeNothingPending) {
+		t.Fatalf("autofill.take of nothing: %v", err)
+	}
 	if f, err := c.AutofillFill(x, proto.AutofillFill{Display: 0, EntryID: "e1"}); err != nil || !f.Filled {
 		t.Fatalf("autofill.fill %+v %v", f, err)
 	}
@@ -242,6 +245,7 @@ func TestAutofillRoundTrip(t *testing.T) {
 		{proto.EventAutofillGet, proto.AutofillGet{RequestID: "r2", EntryID: "e1"}},
 		{proto.EventAutofillCancel, proto.RequestRef{RequestID: "r2"}},
 		{proto.EventAutofillDone, proto.AutofillDone{RequestID: "r2", EntryID: "e1", Reason: "no_value"}},
+		{proto.EventAutofillSave, proto.AutofillSave{RequestID: "r3", Package: "app.example", Signers: []string{"ab12"}}},
 	}
 	sub := c.Subscribe(16, "autofill.*")
 	for c.Connected() < 2 {
