@@ -80,6 +80,10 @@ public final class AutofillSavesTest {
         Form name = app().app(TEXT, "username", "ada"), password = app().app(PASSWORD, "password", "secret-1");
         saved("the name first", shop + "ada/secret-1", name, password);
         saved("the name first, a code last", shop + "ada/secret-1", name, password, app().app(TEXT, "otp", "123456"));
+        saved("a hidden code nobody named after the sign-in", shop + "ada/secret-1", app().app(TEXT, "username", "ada").app(PASSWORD, "password", "secret-1"), app().app(PASSWORD, "field", "123456"));
+        saved("the name first, a hidden code nobody named last", shop + "ada/secret-1", name, password, app().app(PASSWORD, "field", "123456"));
+        saved("the name first, then digits as the password", shop + "ada/123456", name, app().app(PASSWORD, "password", "123456"));
+        saved("a hidden card number after the sign-in", shop + "ada/secret-1", app().app(TEXT, "username", "ada").app(PASSWORD, "password", "secret-1"), app().app(PASSWORD, "field", "4111 1111 1111 1111"));
         saved("the name first on a site", site + "ada/secret-1", page().web("text", "username", "", "ada"), page().web("password", "password", "", "secret-1"));
         saved("the name of another app", shop + "/secret-1", new Form("com.other", "").app(TEXT, "username", "eve"), password);
         saved("the name of another site", site + "/secret-1", new Form("browser", "https://other.example").web("text", "username", "", "eve"), page().web("password", "password", "", "secret-1"));

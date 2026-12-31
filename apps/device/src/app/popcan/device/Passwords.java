@@ -65,7 +65,7 @@ final class Passwords {
                     String name = e.username.isEmpty() ? e.label : e.username;
                     if (name.isEmpty()) continue;
                     Intent in = new Intent(c, Prompt.class).putExtra("requestId", requestId).putExtra("entryId", e.id).putExtra("user", user)
-                            .putExtra("package", who.pkg).putExtra("site", who.webDomain).putExtra("name", name)
+                            .putExtra("package", who.pkg).putExtra("site", who.webDomain)
                             .setData(Uri.parse("popcan://password/" + user + "/" + n));
                     PendingIntent pi = PendingIntent.getActivity(c, n++, in, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT);
                     JSONObject shown = new JSONObject().put("id", e.id).put("userName", name).put("userDisplayName", e.label);
@@ -129,7 +129,7 @@ final class Passwords {
                     failed = "no_value";
                 } else {
                     Bundle b = new Bundle();
-                    b.putString(ID, login.optString("username", in.getStringExtra("name")));
+                    b.putString(ID, login.optString("username"));
                     b.putString(PASSWORD, password);
                     result.putExtra(CredentialProviderService.EXTRA_GET_CREDENTIAL_RESPONSE, new GetCredentialResponse(new Credential(TYPE, b)));
                     failed = null;

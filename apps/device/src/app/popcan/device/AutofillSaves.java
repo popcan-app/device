@@ -42,21 +42,25 @@ final class AutofillSaves {
 
     private AutofillSaves() {}
 
-    /** Screens come oldest first. A name of an earlier screen counts only from the same app and site. */
+    /** Screens come oldest first. A name of an earlier screen counts only from the same app and site, a short number only without a better password. */
     static <T> Login login(List<Screen<T>> screens) {
+        Login digits = null;
         for (int i = screens.size() - 1; i >= 0; i--) {
             Screen<T> s = screens.get(i);
             AutofillTargets.Kept<T> kept = s.targets.kept(s::filled);
             if (kept == null) continue;
-            String name = s.value(kept.username).trim(), site = s.targets.site();
+            String own = s.value(kept.username).trim(), name = own, site = s.targets.site();
             for (int j = i - 1; j >= 0 && name.isEmpty(); j--) {
                 Screen<T> before = screens.get(j);
                 if (before.packageName.equals(s.packageName) && before.targets.site().equals(site)) name = before.value(before.targets.nameOnly()).trim();
             }
             String password = s.value(kept.password);
-            return worth(name, password) ? new Login(s.packageName, site, name, password) : null;
+            if (!worth(name, password)) continue;
+            Login l = new Login(s.packageName, site, name, password);
+            if (worth(own, password)) return digits != null && !(l.packageName.equals(digits.packageName) && l.site.equals(digits.site)) ? digits : l;
+            if (digits == null) digits = l;
         }
-        return null;
+        return digits;
     }
 
     static boolean worth(String name, String password) {

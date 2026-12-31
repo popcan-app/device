@@ -210,7 +210,11 @@ final class Autofill {
 
     static void save(int user, Bundle in) {
         App a = App.instance;
-        if (a == null || !saves.tryAcquire()) return;
+        if (a == null) return;
+        if (!saves.tryAcquire()) {
+            notSaved(a);
+            return;
+        }
         new Thread(() -> {
             String error;
             try {
@@ -224,8 +228,12 @@ final class Autofill {
                 saves.release();
             }
             if (error == null || error.equals(DECLINED)) return;
-            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(a, R.string.device_autofill_not_saved, Toast.LENGTH_LONG).show());
+            notSaved(a);
         }, "popcan-autofill-save").start();
+    }
+
+    private static void notSaved(Context c) {
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(c, R.string.device_autofill_not_saved, Toast.LENGTH_LONG).show());
     }
 
     static JSONObject respond(JSONObject p) throws Exception {
