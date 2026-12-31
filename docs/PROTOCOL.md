@@ -829,7 +829,8 @@ fields that have no `hint`.
 The phone does not ask for a one-time code, a card number, a PIN without a user
 name, an app of Android itself, a page of the pinned Chromium that is not
 `https`, or any other browser: a login bound to that browser would be offered
-on every site.
+on every site. When only the typed text shows that it is one of these, Android
+has asked already; after a yes nothing is sent and the phone shows the message.
 
 **Credential Manager** (feature `autofillSave`). An app that asks Android's
 Credential Manager for a password gets the same logins: the device sends

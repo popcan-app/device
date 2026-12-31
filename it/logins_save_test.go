@@ -4,6 +4,7 @@ package it
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,6 +114,37 @@ func TestSaveALoginOverTwoScreens(t *testing.T) {
 	takeSaved(t, sub, 0, proto.AutofillTyped{Username: secretUser, Password: secretPass})
 }
 
+func TestALoginThatIsNotKeptIsSaid(t *testing.T) {
+	phase(t, "")
+	needLogins(t)
+	clone := loginProfile(ctxFor(t, 5*time.Minute), t, "it-dropped")
+	for name, user := range map[string]int{"main": 0, "clone": clone} {
+		t.Run(name, func(t *testing.T) {
+			sub := dev.Subscribe(64, "autofill.*")
+			defer sub.Close()
+			since := time.Now().UnixMilli()
+			launchIn(t, user, url.Values{"login": {"one-time-code"}})
+			offerSave(t, sub)
+			typeInto(t, "password", secretCode)
+			closeAndSave(t)
+			if s, ok := nextEvent[proto.AutofillSave](t, sub, proto.EventAutofillSave, 5*time.Second); ok {
+				t.Fatalf("a code without a name is offered as a login: %+v", s)
+			}
+			r, err := dev.LogsRead(ctxFor(t, time.Minute), proto.LogFilter{Tags: []string{"Popcan"}, Since: since, Max: 1000})
+			if err != nil {
+				t.Fatalf("logs.read: %v", err)
+			}
+			said := false
+			for _, e := range r.Entries {
+				said = said || strings.Contains(e.Message, "autofill save: nothing to keep")
+			}
+			if !said {
+				t.Fatal("the phone does not say that nothing was saved")
+			}
+		})
+	}
+}
+
 func TestNoSaveWithoutTheServer(t *testing.T) {
 	phase(t, "")
 	needLogins(t)
@@ -162,6 +194,15 @@ func TestPasswordsOfTheCredentialManager(t *testing.T) {
 				t.Fatalf("autofill.done: %+v, %t", d, ok)
 			}
 			probeLogged(t, since, "password got "+secretUser+"|"+secretPass)
+
+			since = time.Now().UnixMilli()
+			launchIn(t, user, url.Values{"password": {"get"}})
+			offerSave(t, sub, proto.AutofillEntry{ID: "e2", Label: "Trial Shop"})
+			g = confirmed[proto.AutofillGet](t, sub, proto.EventAutofillGet)
+			if _, err := dev.AutofillRespond(ctxFor(t, time.Minute), proto.AutofillResponse{RequestID: g.RequestID, Password: secretPass}); err != nil {
+				t.Fatalf("autofill.respond: %v", err)
+			}
+			probeLogged(t, since, "password got |"+secretPass)
 
 			since = time.Now().UnixMilli()
 			launchIn(t, user, url.Values{"password": {"create"}})

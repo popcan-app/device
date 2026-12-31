@@ -211,6 +211,11 @@ final class Autofill {
     static void save(int user, Bundle in) {
         App a = App.instance;
         if (a == null) return;
+        if (!in.containsKey("password")) {
+            Log.i(App.TAG, "autofill save: nothing to keep");
+            notSaved(a);
+            return;
+        }
         if (!saves.tryAcquire()) {
             notSaved(a);
             return;
@@ -377,12 +382,13 @@ final class Autofill {
             callback.onSuccess();
             new Thread(() -> {
                 AutofillSaves.Login l = login(ctxs);
-                if (l == null) return;
                 Bundle in = new Bundle();
-                in.putString("package", l.packageName);
-                in.putString("site", l.site);
-                in.putString("username", l.username);
-                in.putString("password", l.password);
+                if (l != null) {
+                    in.putString("package", l.packageName);
+                    in.putString("site", l.site);
+                    in.putString("username", l.username);
+                    in.putString("password", l.password);
+                }
                 if (Clones.user() != 0) Clones.ask(this, SAVE, in);
                 else save(0, in);
             }, "popcan-autofill-save").start();
