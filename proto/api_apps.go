@@ -74,6 +74,31 @@ type AppFrozen struct {
 	PIDs    []int  `json:"pids"`
 }
 
+// AppClose asks for what a swipe in the recent apps does. An app in front on a display of Watched stays.
+type AppClose struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Watched []int  `json:"watched,omitempty"`
+}
+
+const (
+	KeptFront    = "front"
+	KeptCall     = "call"
+	KeptPlaying  = "playing"
+	KeptService  = "service"
+	KeptHome     = "home"
+	KeptKeyboard = "keyboard"
+)
+
+type AppClosed struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Closed  bool   `json:"closed"`
+	Tasks   int    `json:"tasks"`
+	Running bool   `json:"running"`
+	Kept    string `json:"kept,omitempty"`
+}
+
 type Profile struct {
 	User    int    `json:"user"`
 	Type    string `json:"type"`
@@ -178,6 +203,10 @@ func (a API) AppsRunning(ctx context.Context, p AppsRunning) (Processes, error) 
 
 func (a API) AppsFreeze(ctx context.Context, p AppFreeze) (AppFrozen, error) {
 	return call[AppFrozen](ctx, a, "apps.freeze", p)
+}
+
+func (a API) AppsClose(ctx context.Context, p AppClose) (AppClosed, error) {
+	return call[AppClosed](ctx, a, "apps.close", p)
 }
 
 func (a API) ProfilesList(ctx context.Context) (Profiles, error) {

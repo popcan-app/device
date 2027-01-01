@@ -97,6 +97,7 @@ const (
 	FeatureFilesSaved          = "filesSaved"
 	FeatureFileUsers           = "fileUsers"
 	FeatureAutofillSave        = "autofillSave"
+	FeatureAppClose            = "appClose"
 )
 
 var Features = []string{
@@ -130,7 +131,7 @@ var Features = []string{
 	FeatureCalendarAccounts, FeatureScreenFrames, FeatureCalendarOccurrences, FeatureProfileLogins, FeatureNotificationUsers,
 	FeatureBrowserSessions, FeatureWebFetch,
 	FeaturePrint, FeatureFilesSaved, FeatureFileUsers,
-	FeatureAutofillSave,
+	FeatureAutofillSave, FeatureAppClose,
 }
 
 type Image struct {

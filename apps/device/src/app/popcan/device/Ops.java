@@ -27,7 +27,7 @@ final class Ops {
     }
 
     static void features(JSONArray f) {
-        f.put("screen").put("files").put("logs").put("appdata").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze").put("packageUsers").put("dexopt").put("fileExpect").put("screenFrames").put("filesSaved").put("fileUsers");
+        f.put("screen").put("files").put("logs").put("appdata").put("appsControl").put("animations").put("mitmWindows").put("caCerts").put("inputSettle").put("profiles").put("appFreeze").put("packageUsers").put("dexopt").put("fileExpect").put("screenFrames").put("filesSaved").put("fileUsers").put("appClose");
         if (App.instance.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PRINTING)) f.put("print");
         Services.features(f);
     }
@@ -46,6 +46,8 @@ final class Ops {
                 return p -> Apps.running(app, p);
             case "apps.freeze":
                 return p -> Apps.freeze(app, p);
+            case "apps.close":
+                return p -> Close.close(app, p);
             case "services.configure":
                 return Services::configure;
             case "services.state":

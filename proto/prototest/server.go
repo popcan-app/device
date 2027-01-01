@@ -77,6 +77,9 @@ type State struct {
 	Autofill       Autofill
 	A11y           proto.A11yMode
 	Dexopt         proto.DexoptState
+	Tasks          []proto.Task
+	// Kept is what keeps an app open against apps.close, by package, or package@user in a clone.
+	Kept map[string]string
 }
 
 type Call struct {
@@ -953,6 +956,30 @@ func (s *Server) builtin() {
 			frozen = *p.Frozen
 		}
 		return proto.AppFrozen{Package: p.Package, User: p.User, Frozen: frozen, PIDs: []int{}}, nil
+	}
+	h["apps.close"] = func(c *Call) (any, error) {
+		var p proto.AppClose
+		if err := c.Decode(&p); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.closeApp(p)
+	}
+	h["tasks.list"] = func(c *Call) (any, error) {
+		var p proto.TasksList
+		if c.Params != nil {
+			if err := c.Decode(&p); err != nil {
+				return nil, err
+			}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		out := append([]proto.Task{}, s.st.Tasks...)
+		if p.Display != nil {
+			out = slices.DeleteFunc(out, func(t proto.Task) bool { return t.Display != *p.Display })
+		}
+		return proto.Tasks{Tasks: out}, nil
 	}
 	h["profiles.list"] = func(*Call) (any, error) {
 		s.mu.Lock()

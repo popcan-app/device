@@ -8,6 +8,8 @@ import (
 	"maps"
 	"net"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/popcan-app/device/proto"
 )
@@ -519,4 +521,36 @@ func (s *Server) serveExport(nc net.Conn, line []byte) {
 		return
 	}
 	_ = reply(nc, map[string]any{"ok": true, "sha256": sums})
+}
+
+func (s *Server) closeApp(p proto.AppClose) (any, error) {
+	if p.Package == "" || slices.ContainsFunc(p.Watched, func(d int) bool { return d < 0 }) {
+		return nil, &proto.Error{Code: proto.CodeBadParams}
+	}
+	if _, ok := s.installed(p.Package, p.User); !ok && len(s.st.Packages) > 0 {
+		return nil, &proto.Error{Code: proto.CodeNotFound}
+	}
+	if p.Package == "app.popcan.device" || p.Package == "org.chromium.chrome" && p.User == 0 {
+		return nil, &proto.Error{Code: proto.CodeRejected}
+	}
+	out := proto.AppClosed{Package: p.Package, User: p.User}
+	name := p.Package
+	if p.User != 0 {
+		name += "@" + strconv.Itoa(p.User)
+	}
+	seen := map[int]bool{}
+	for _, t := range s.st.Tasks {
+		if !seen[t.Display] && t.User == p.User && slices.Contains(p.Watched, t.Display) && (t.Package == p.Package || strings.HasPrefix(t.Top, p.Package+"/")) {
+			out.Kept = proto.KeptFront
+			return out, nil
+		}
+		seen[t.Display] = true
+	}
+	if out.Kept = s.st.Kept[name]; out.Kept != "" {
+		return out, nil
+	}
+	left := slices.DeleteFunc(slices.Clone(s.st.Tasks), func(t proto.Task) bool { return t.Package == p.Package && t.User == p.User })
+	out.Closed, out.Tasks = true, len(s.st.Tasks)-len(left)
+	s.st.Tasks = left
+	return out, nil
 }

@@ -478,7 +478,7 @@ final class Browser {
         disown(c, task);
     }
 
-    private static void removeTask(int task) {
+    static void removeTask(int task) {
         try {
             Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
             atm.getClass().getMethod("removeTask", int.class).invoke(atm, task);

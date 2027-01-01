@@ -150,6 +150,11 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("inside")) program("inside", getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("dump")) dump(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("block")) block(getIntent().getStringExtra("id"), Integer.parseInt(getIntent().getStringExtra("block")));
+        if (getIntent().hasExtra("stay")) startForegroundService(new android.content.Intent(this, Stay.class).putExtras(getIntent()));
+        if (getIntent().hasExtra("leave")) stopService(new android.content.Intent(this, Stay.class));
+        if (getIntent().hasExtra("alarm")) alarm(getIntent().getStringExtra("id"), Integer.parseInt(getIntent().getStringExtra("alarm")));
+        if (getIntent().hasExtra("session")) session(getIntent().getStringExtra("id"), "playing".equals(getIntent().getStringExtra("session")));
+        if (getIntent().hasExtra("call")) call(getIntent().getStringExtra("id"), "on".equals(getIntent().getStringExtra("call")));
         if (getIntent().hasExtra("nfc")) readTags();
         String open = getIntent().getStringExtra("open");
         if (open != null) root.postDelayed(() -> open(open, getIntent().getStringExtra("via")), 1500);
@@ -480,6 +485,35 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private static android.media.session.MediaSession session;
+
+    private void session(String id, boolean playing) {
+        if (session == null) session = new android.media.session.MediaSession(getApplicationContext(), "probe");
+        session.setPlaybackState(new android.media.session.PlaybackState.Builder()
+                .setState(playing ? android.media.session.PlaybackState.STATE_PLAYING : android.media.session.PlaybackState.STATE_PAUSED, 0, 1).build());
+        session.setActive(true);
+        log("session " + id + " " + playing);
+    }
+
+    private void call(String id, boolean on) {
+        android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+        nm.createNotificationChannel(new android.app.NotificationChannel("call", "Calls", android.app.NotificationManager.IMPORTANCE_HIGH));
+        if (on) {
+            nm.notify(9, new android.app.Notification.Builder(this, "call").setSmallIcon(android.R.drawable.stat_sys_phone_call).setContentTitle("Ada")
+                    .setCategory(android.app.Notification.CATEGORY_CALL).setOngoing(true).build());
+        } else {
+            nm.cancel(9);
+        }
+        log("call " + id + " " + on);
+    }
+
+    private void alarm(String id, int seconds) {
+        android.app.PendingIntent fired = android.app.PendingIntent.getBroadcast(this, 3, new android.content.Intent(this, Receiver.class).setAction("alarm").putExtra("id", id),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        getSystemService(android.app.AlarmManager.class).setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + seconds * 1000L, fired);
+        log("alarm set " + id);
+    }
+
     private void notifyDemo() {
         android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
         nm.createNotificationChannel(new android.app.NotificationChannel("chat", "Chat", android.app.NotificationManager.IMPORTANCE_HIGH));
@@ -535,6 +569,10 @@ public class MainActivity extends Activity {
                 if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION && confirm != null) {
                     c.startActivity(confirm.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
                 }
+                return;
+            }
+            if ("alarm".equals(i.getAction())) {
+                Log.i(TAG, "PROBE alarm fired " + i.getStringExtra("id"));
                 return;
             }
             Bundle r = android.app.RemoteInput.getResultsFromIntent(i);

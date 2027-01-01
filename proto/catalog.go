@@ -10,7 +10,7 @@ var Methods = []string{
 	"ime.state", "ime.setInset", "ime.commit", "ime.compose", "ime.finishCompose", "ime.delete", "ime.select", "ime.key", "ime.action", "ime.text", "ime.hide",
 	"biometric.status", "biometric.enroll", "biometric.remove", "biometric.respond",
 	"recents.show",
-	"apps.list", "apps.icon", "apps.launch", "apps.stop", "apps.clearData", "apps.clearCache", "apps.running", "apps.freeze",
+	"apps.list", "apps.icon", "apps.launch", "apps.stop", "apps.clearData", "apps.clearCache", "apps.running", "apps.freeze", "apps.close",
 	"profiles.list", "profiles.ensure", "profiles.remove", "profiles.stop", "profiles.policy", "profiles.install",
 	"contacts.push", "contacts.pull", "contacts.ack", "contacts.list", "contacts.reset", "contacts.visibility.set", "contacts.visibility.list",
 	"calendar.pushCalendars", "calendar.calendars", "calendar.push", "calendar.pull", "calendar.ack", "calendar.list", "calendar.reset", "calendar.accounts", "calendar.events",

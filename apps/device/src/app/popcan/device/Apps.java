@@ -292,6 +292,10 @@ final class Apps {
         return out;
     }
 
+    static boolean runs(Context c, String pkg, int user) {
+        return runningPackages(c, user).contains(pkg);
+    }
+
     private static boolean frozen(int uid, int pid) {
         for (String parent : new String[] {"/sys/fs/cgroup/apps/", "/sys/fs/cgroup/"}) {
             try {

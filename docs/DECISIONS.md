@@ -1849,3 +1849,16 @@ An app that never answers gets its waiting and new jobs back as failed after two
 - **The change.** `build/init` is a library preloaded into init. When init asks who is at its property socket and it is an app of any user, the answer is an error and init closes the connection. Everything below uid 10000 sets properties as before, and so does the system app, by the uid of `packages.list`. The build fails when a new base's init doesn't ask any more, and init doesn't start without the library.
 - **Crash dumps.** `tombstoned` hands the dump of any process to whoever asks at its intercept socket first. That socket is for root and system now; the ones on which an app delivers its own dump stay open.
 - **Rejected.** Closing `/dev/socket/property_service` by its mode: a dozen users of Android's own services need it, and no group holds them all without the apps.
+
+## 186. Closing an app is a swipe, not a force stop (2027-01-02)
+
+- **Why.** Popcan closes the apps its automations opened. `apps.stop` puts an app into Android's stopped state, in which it gets no push and no alarm until somebody opens it again. `apps.freeze` leaves it open.
+- **What.** `apps.close` removes the app's tasks and then calls `killBackgroundProcesses`, which ends only processes Android may take at any time.
+- **Who decides.** The server knows who opened the app and who looks at which display; the phone knows calls, sound, foreground services, the home screen and keyboards. It checks these in the same call, so nothing changes between an answer and the act.
+- **Foreground services come from Android's list of running services, not from notifications.** An app may have its notifications switched off.
+- **`KILL_ALL_BACKGROUND_PROCESSES`** is new. Without it Android answers `killBackgroundProcesses` for another app by doing nothing but a line in its log, even to the system app. The wait for a stopped Chromium before its sessions are deleted (`Browser.whileStopped`) relied on that call too and never ended a process.
+- **`MEDIA_CONTENT_CONTROL`** is new. A notification listener sees the media sessions of its own user only, and clones have theirs.
+- **`SoundPool` is left out of what plays.** Its players are reported as started from the first short sound on and never as stopped, so an app that clicked once would stay open for good.
+- **Rejected.** `am kill` and ending the process by its pid: both take it away while it works. Asking the apps in the recents screen of the system app: it knows neither displays nor clones.
+
+**Verified** (amd64, Alpine guest): `TestCloseIsASwipe`, `TestCloseKeepsToOneUser`, `TestCloseRefuses`, and the parts `browser` and `rest` of the suite with both restarts. Not verified live: a second home screen, a second keyboard, a call that shows only in the phone's audio mode, arm64.

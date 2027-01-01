@@ -100,6 +100,11 @@ final class Notifications {
         return user(s) == 0 ? o : o.put("user", user(s));
     }
 
+    static StatusBarNotification[] active() throws Server.Failure {
+        StatusBarNotification[] all = live().getActiveNotifications();
+        return all == null ? new StatusBarNotification[0] : all;
+    }
+
     static JSONObject list(Context c) throws Exception {
         Listener l = live();
         JSONArray out = new JSONArray();
