@@ -59,7 +59,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","browserSessions","webFetch","downloadsByApp","downloadsRetry","netLog","print","filesSaved","fileUsers","autofillSave","appClose"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","browserSessions","webFetch","downloadsByApp","downloadsRetry","netLog","print","filesSaved","fileUsers","autofillSave","appClose","protectedWindows"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -205,6 +205,7 @@ Features and what they bring, beyond the methods named after them:
 | `autofillSave` | `save` in `autofill.offer`, `autofill.take` and the event `autofill.save`: a login typed on the phone goes to the portal; listed with `autofill` ([Autofill](#autofill)) |
 | `notificationUsers` | `user` in `Notification`, `notification.removed` and every `notifications.*` call that names one, and `notifications.dismiss {all:true}` for one user ([Notifications](#notifications)) |
 | `browserSessions` | `session` in `browser.open`, `browser.opened` and `Page`, `browser.sessions.*`: one session for every display, and separate ones by name ([Browser sessions](#browser-sessions)) |
+| `protectedWindows` | windows with `FLAG_SECURE` show in streams, `display.screenshot` and `ui.capture`; without it they are black there ([Screen streams](#screen-streams)) |
 | `webFetch` | `web.fetch`; only when the installed browser can ([Requests without a page](#requests-without-a-page)) |
 
 ## Requests and replies
@@ -912,11 +913,9 @@ the system app; after a restart of it (or of the device) they are gone and
 `display.list` shows only Android's. Each display created gets a new name
 (`popcan-<n>`, counting from 1 since the system app started), so a name is
 never reused for another display while the system app runs.
-`display.screenshot` has the window manager capture a Popcan display when
-asked, at its full size; display 0 is captured through the UI tree's `UiAutomation` client
-(`takeScreenshot()`), which connects it as any `ui.*` call does (see
-[UI tree](#ui-tree)), so for the next 15 seconds Android reports an
-accessibility client to apps that ask. Prefer JPEG with `maxSide` for
+`display.screenshot` has the window manager capture the display when asked,
+at its full size, windows with `FLAG_SECURE` included (feature
+`protectedWindows`). Prefer JPEG with `maxSide` for
 frequent screenshots (while nothing streams, Chromium and WebViews stop
 drawing, so a screenshot then wakes them first and takes up to 0.9 s while
 a web page is open): a 1080×2400 PNG is several MB of base64 on a JSON
@@ -2203,7 +2202,7 @@ The primary clip, read and written by the system app with no app in the foregrou
 
 ## Screen streams
 
-Any display, the main screen (0) included, can be streamed as H.264 from inside the device, without adb or scrcpy: the system app mirrors the display into a virtual display that feeds a MediaCodec encoder (`CAPTURE_VIDEO_OUTPUT`) and writes what it encodes to the socket. Each connection is one stream with its own encoder, so clients of one display can ask for different sizes and rates.
+Any display, the main screen (0) included, can be streamed as H.264 from inside the device, without adb or scrcpy: the system app mirrors the display into a virtual display that feeds a MediaCodec encoder (`CAPTURE_VIDEO_OUTPUT`, `CAPTURE_SECURE_VIDEO_OUTPUT`) and writes what it encodes to the socket. Each connection is one stream with its own encoder, so clients of one display can ask for different sizes and rates.
 
 ### Socket: `@popcan.screen`
 
@@ -2239,7 +2238,7 @@ When the display changes size (the main screen rotates, a display is resized), t
 
 While streaming, the client may send JSON lines on the same connection: `{"keyframe":true}` makes the encoder emit a keyframe next (after a decoder reset or a dropped frame). The keyframe comes with the next frame the display draws. When the display draws nothing for 0.4 s, the device restarts the stream's encoder instead, and the stream goes on with SPS, PPS and a keyframe of the unchanged picture, as after a size change, usually within a second of the request; it does so at most once a second per stream, whatever the client asks. A display nothing has drawn on still sends nothing. `{"bitRate":n}` (feature `screenFrames`) changes the bit rate from the next frames on, without a keyframe and also for later restarts of the encoder; a value outside the range of `bitRate` above is ignored, and `display.streams` shows the rate in force. `display.keyframe {display}` on the control socket does the same for every stream of the display. Closing the connection stops the stream and its encoder.
 
-The mirror is a virtual display Android has while the stream runs (named `popcan-screen`). It has no windows, so the device keeps it out of `display.list` and answers `not_found` for it to streams, input, screenshots, `display.launch` and `browser.open` (DECISIONS 82). Protected (`FLAG_SECURE`) windows show black in streams, as in screenshots. The encoder is software (Codec2's `c2.android.avc.encoder`); a 1080 × 2400 display at 60 fps used about one CPU core, so lower `maxSize` and `maxFps` for many streams. The compositor draws at most 30 frames a second, whatever `androidboot.redroid_fps` asks for (DECISIONS 108).
+The mirror is a virtual display Android has while the stream runs (named `popcan-screen`). It has no windows, so the device keeps it out of `display.list` and answers `not_found` for it to streams, input, screenshots, `display.launch` and `browser.open` (DECISIONS 82). Protected (`FLAG_SECURE`) windows show in streams as in screenshots (feature `protectedWindows`, DECISIONS 187; an image without it gives black). The flag stays as the app set it, and every other app that records the screen or takes a picture of it still gets black. The encoder is software (Codec2's `c2.android.avc.encoder`); a 1080 × 2400 display at 60 fps used about one CPU core, so lower `maxSize` and `maxFps` for many streams. The compositor draws at most 30 frames a second, whatever `androidboot.redroid_fps` asks for (DECISIONS 108).
 
 ## Shared storage
 

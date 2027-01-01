@@ -1863,3 +1863,23 @@ An app that never answers gets its waiting and new jobs back as failed after two
 - **Rejected.** `am kill` and ending the process by its pid: both take it away while it works. Asking the apps in the recents screen of the system app: it knows neither displays nor clones.
 
 **Verified** (amd64, Alpine guest): `TestCloseIsASwipe`, `TestCloseKeepsToOneUser`, `TestCloseRefuses`, and the parts `browser` and `rest` of the suite with both restarts. Not verified live: a second home screen, a second keyboard, a call that shows only in the phone's audio mode, arm64.
+
+## 187. Protected windows show in Popcan's own pictures (2027-01-02, amends 35, 39)
+
+**Why.** Many apps set `FLAG_SECURE` on their sign-in and money screens. The phone has no glass of its own: the panel is the only way to look at it, and there such an app was black. The owner decided on 2027-01-02 that these windows show everywhere in Popcan, to agents too.
+
+**How.** Android has a right for exactly this, `CAPTURE_SECURE_VIDEO_OUTPUT`, which the system app gets through the platform signature. It is no privileged permission, so the allowlist stays as it is, and the framework needs no patch.
+
+- **Streams.** The mirror of `@popcan.screen` is a secure virtual display (`VIRTUAL_DISPLAY_FLAG_SECURE`), for the main screen and for Popcan's own displays.
+- **Pictures.** `display.screenshot` and `ui.capture` ask the window manager with `setCaptureSecureLayers(true)`, which `READ_FRAME_BUFFER` already guards. The second way for the main screen, through `UiAutomation`, is gone: it asked the same window manager without that flag, so it could only answer black, and it reported an accessibility client to apps.
+
+**What stays.**
+
+- The flag is as the app set it, and the app reads it as before. Popcan's own displays still say of themselves that they aren't secure.
+- Another app that records the screen (`MediaProjection`) or takes a picture as an accessibility service gets black. Only the platform's signature gives the two rights.
+- What an app marks as sensitive for accessibility is still black for agents, and an excluded app is still closed to them.
+- Protected video (DRM) is black as before.
+
+**Rejected.** Turning the flag off in `WindowState.isSecureLocked`, or Android's own switch `mDisableSecureWindows`: every recorder on the phone would see the window then.
+
+**Verified** (amd64, Alpine guest, system app built from this tree in the image of 427f158): a window protected from its start, later and no more, a dialog over it, a protected dialog, a text field with the keyboard open and a protected `SurfaceView` all show in the raw stream and in screenshots, on the main screen and on a second display, for the owner and for an agent. At the same time a recorder with the owner's consent and an accessibility service, both ordinary apps, got black. `TestProtectedWindows` checks the pictures and the stream. **Not verified**: arm64.

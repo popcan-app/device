@@ -2,6 +2,7 @@ package app.popcan.device;
 
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
+import android.hardware.display.VirtualDisplayConfig;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
@@ -214,14 +215,10 @@ final class Screen {
     }
 
     private static VirtualDisplay mirror(int display, int w, int h, Surface surface) throws Exception {
-        try {
-            return (VirtualDisplay) DisplayManager.class.getMethod("createVirtualDisplay", String.class, int.class, int.class, int.class, Surface.class)
-                    .invoke(null, "popcan-screen", w, h, display, surface);
-        } catch (ReflectiveOperationException e) {
-            if (display != 0) throw e;
-            DisplayManager dm = app.getSystemService(DisplayManager.class);
-            return dm.createVirtualDisplay("popcan-screen", w, h, 160, surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR);
-        }
+        VirtualDisplayConfig.Builder b = new VirtualDisplayConfig.Builder("popcan-screen", w, h, 160).setSurface(surface)
+                .setFlags(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR | DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE);
+        VirtualDisplayConfig.Builder.class.getMethod("setDisplayIdToMirror", int.class).invoke(b, display);
+        return app.getSystemService(DisplayManager.class).createVirtualDisplay(b.build());
     }
 
     private static void run(Stream s, OutputStream out) throws Exception {

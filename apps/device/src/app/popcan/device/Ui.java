@@ -1598,19 +1598,6 @@ final class Ui {
         }
     }
 
-    static Bitmap screenshot() throws Exception {
-        if (Reach.off() || Reach.excludedForeground() != null) throw new Server.Failure("not_ready", "no frame yet");
-        Bitmap b = reading(() -> ui().takeScreenshot());
-        if (b == null) throw new Server.Failure("not_ready", "no screenshot of display 0");
-        if (b.getConfig() == Bitmap.Config.HARDWARE) {
-            Bitmap sw = b.copy(Bitmap.Config.ARGB_8888, false);
-            b.recycle();
-            if (sw == null) throw new Server.Failure("not_ready", "no screenshot of display 0");
-            return sw;
-        }
-        return b;
-    }
-
     static boolean commitOnDisplay(int display, String text) throws Exception {
         return reading(() -> appendText(display, text));
     }

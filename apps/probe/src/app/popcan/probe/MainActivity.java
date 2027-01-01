@@ -111,6 +111,7 @@ public class MainActivity extends Activity {
         if (getIntent().hasExtra("save")) Saves.run(this, getIntent().getStringExtra("id"), getIntent().getStringExtra("save"), getIntent().getStringExtra("name"));
         if (getIntent().hasExtra("overlay")) overlay(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("popup")) popup(getIntent().getStringExtra("id"));
+        if (getIntent().hasExtra("secure")) getWindow().setFlags("on".equals(getIntent().getStringExtra("secure")) ? android.view.WindowManager.LayoutParams.FLAG_SECURE : 0, android.view.WindowManager.LayoutParams.FLAG_SECURE);
         if (getIntent().hasExtra("sensitive")) sensitive(getIntent().getStringExtra("id"));
         if (getIntent().hasExtra("silent")) silent(Integer.parseInt(getIntent().getStringExtra("silent")));
         if (getIntent().hasExtra("keys")) keys(getIntent().getStringExtra("id"));

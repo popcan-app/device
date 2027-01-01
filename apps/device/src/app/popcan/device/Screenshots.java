@@ -11,6 +11,7 @@ import android.hardware.display.DisplayManager;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.Display;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
@@ -20,6 +21,7 @@ import org.json.JSONObject;
 final class Screenshots {
     private static final int MAX_SIDE = 4096;
     private static Method wmsGet, syncListener, captureDisplay, getBuffer, asBitmap, getHwBuffer;
+    private static Object withSecure;
 
     private Screenshots() {}
 
@@ -52,6 +54,10 @@ final class Screenshots {
         Class<?> scl = Class.forName("android.window.ScreenCapture$ScreenCaptureListener");
         Class<?> sync = Class.forName("android.window.ScreenCapture$SynchronousScreenCaptureListener");
         Class<?> shb = Class.forName("android.window.ScreenCapture$ScreenshotHardwareBuffer");
+        Class<?> cb = Class.forName("android.window.ScreenCapture$CaptureArgs$Builder");
+        Object builder = cb.getConstructor().newInstance();
+        cb.getMethod("setCaptureSecureLayers", boolean.class).invoke(builder, true);
+        withSecure = cb.getMethod("build").invoke(builder);
         syncListener = sc.getMethod("createSyncCaptureListener");
         Object wms = wmsGet.invoke(null);
         captureDisplay = wms.getClass().getMethod("captureDisplay", int.class, ca, scl);
@@ -96,7 +102,7 @@ final class Screenshots {
             initCapture();
             Object wms = wmsGet.invoke(null);
             Object listener = syncListener.invoke(null);
-            captureDisplay.invoke(wms, id, null, listener);
+            captureDisplay.invoke(wms, id, withSecure, listener);
             Object buf = getBuffer.invoke(listener);
             if (buf != null) {
                 Bitmap hw = (Bitmap) asBitmap.invoke(buf);
@@ -113,9 +119,8 @@ final class Screenshots {
                 }
             }
         } catch (Exception e) {
-            if (id != Display.DEFAULT_DISPLAY) throw new Server.Failure("not_ready", "no frame yet");
+            Log.w(App.TAG, "screenshot of display " + id + ": " + (e.getCause() != null ? e.getCause() : e));
         }
-        if (id == Display.DEFAULT_DISPLAY) return Ui.screenshot();
         throw new Server.Failure("not_ready", "no frame yet");
     }
 
