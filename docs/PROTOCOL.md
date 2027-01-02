@@ -2339,7 +2339,9 @@ Backups, clones and live file transfers run over their own socket (the peer rule
 
 With feature `appClose`, `apps.close` does what a swipe in the recent apps does: it removes every task of that user's copy of the app, on all displays, and then ends its processes that do nothing Android counts as work. Unlike `apps.stop` it does not put the app into Android's stopped state, so pushes, alarms and jobs still start it. A task counts when its first activity is the app's; a screen of the app inside another app's task stays. An app frozen with `apps.freeze` is thawed first.
 
-The answer comes once the tasks and processes are gone, after 2 s at most:
+The answer comes once the tasks and processes are gone, after 2 s at most. An app that is just starting gets up to 2 s more to come up first: Android goes on waiting for a process that ends before it reported, and then takes down the task of whoever opened the app again meanwhile.
+
+The fields:
 
 - `closed`: no task is left. `tasks` is how many were removed, 0 when the app had none.
 - `running`: a process is still there, because Android needs it (a service another app uses, for example) or something started it again. `closed:true, running:true` is a success.

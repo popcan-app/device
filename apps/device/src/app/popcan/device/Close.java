@@ -27,7 +27,7 @@ import org.json.JSONObject;
 
 /** What a swipe in the recent apps does: the tasks go, then the process, and the app still gets its pushes and alarms. */
 final class Close {
-    private static final long GONE_MS = 2000, STEP_MS = 100;
+    private static final long GONE_MS = 2000, START_MS = 2000, STEP_MS = 100;
     private static final int MAX_WATCHED = 64, TASKS = 1000;
     private static final int PLAYER_JAM_SOUNDPOOL = 3;
 
@@ -42,6 +42,8 @@ final class Close {
         Set<Integer> watched = watched(p);
         JSONObject out = new JSONObject().put("package", pkg);
         if (user != 0) out.put("user", user);
+        long started = SystemClock.uptimeMillis() + START_MS;
+        while (PlatformClose.starting(pkg, user, fronts(c), Apps.runs(c, pkg, user)) && SystemClock.uptimeMillis() < started) SystemClock.sleep(STEP_MS);
         String kept = PlatformClose.keptTwice(pkg, user, uid, () -> seen(c, pkg, user, watched), () -> thaw(pkg, user));
         if (kept != null) return out.put("closed", false).put("tasks", 0).put("running", Apps.runs(c, pkg, user)).put("kept", kept);
         Set<Integer> tasks = tasks(c, pkg, user);

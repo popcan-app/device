@@ -60,6 +60,13 @@ final class PlatformClose {
         return s.keyboards.contains(pkg) ? "keyboard" : null;
     }
 
+    /** Android goes on waiting for a process that ends before it reported, and later takes down whatever was opened meanwhile. */
+    static boolean starting(String pkg, int user, List<Task> tasks, boolean running) {
+        if (running) return false;
+        for (Task t : tasks) if (t.shown && t.user == user && t.packages.contains(pkg)) return true;
+        return false;
+    }
+
     /** Asks again after the thaw, which takes long enough for the app to come to the front, to ring or to play. */
     static String keptTwice(String pkg, int user, int uid, Look look, Thaw thaw) throws Exception {
         String kept = kept(pkg, user, uid, look.now());

@@ -108,6 +108,13 @@ public final class PlatformCloseTest {
         twice("playing since the thaw", "playing", "look thaw look ", quiet, loud);
         twice("quiet all along", null, "look thaw look ", quiet, quiet);
 
+        List<PlatformClose.Task> front = List.of(new PlatformClose.Task(3, 0, true, APP, APP));
+        same("no process yet", true, PlatformClose.starting(APP, 0, front, false));
+        same("its process is up", false, PlatformClose.starting(APP, 0, front, true));
+        same("another user's", false, PlatformClose.starting(APP, 10, front, false));
+        same("another app's", false, PlatformClose.starting("c.d", 0, front, false));
+        same("long gone behind another", false, PlatformClose.starting(APP, 0, List.of(new PlatformClose.Task(3, 0, false, APP, APP)), false));
+
         same("one keyboard", Set.of("a.b"), PlatformClose.keyboards("a.b/.Keys"));
         same("several with subtypes", Set.of("a.b", "c.d"), PlatformClose.keyboards("a.b/.Keys;12;-7:c.d/c.d.Ime"));
         same("none", Set.of(), PlatformClose.keyboards(null));
