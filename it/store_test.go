@@ -233,6 +233,30 @@ func TestStoreWithoutNetwork(t *testing.T) {
 	}
 }
 
+func TestStoreAnswersWhileItIsSwitchedOn(t *testing.T) {
+	phase(t, "")
+	yes, no := true, false
+	t.Cleanup(func() { configure(t, nil, &no) })
+	ctx := ctxFor(t, 5*time.Minute)
+	for i := range 24 {
+		configure(t, nil, &no)
+		answer := make(chan error, 1)
+		go func() {
+			for {
+				_, err := dev.StoreAuthSelect(ctx, proto.StoreAuthSelect{Mode: proto.StoreNone})
+				if !proto.IsCode(err, proto.CodeRejected) && !proto.IsCode(err, proto.CodeAborted) {
+					answer <- err
+					return
+				}
+			}
+		}()
+		configure(t, nil, &yes)
+		if err := <-answer; err != nil {
+			t.Fatalf("round %d: %v", i, err)
+		}
+	}
+}
+
 func TestStoreCancelWithoutAnswer(t *testing.T) {
 	phase(t, "")
 	cutOff(t, true)

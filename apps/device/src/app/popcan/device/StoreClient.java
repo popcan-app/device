@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
@@ -33,7 +34,8 @@ final class StoreClient {
     private static final ComponentName SERVICE = new ComponentName(Services.STORE, "app.popcan.store.StoreService");
     private static final int MAX_REQUEST = 65536;
     private static final int THREADS = 8;
-    private static final long BIND_SECONDS = 20;
+    private static final int BINDS = 10;
+    private static final long BIND_SECONDS = 2;
     private static final long CALL_SECONDS = 90;
     private static final long LOOK_MS = 250;
     private static final long IDLE_MS = 5 * 60 * 1000;
@@ -85,6 +87,7 @@ final class StoreClient {
     }
 
     private static final Object BINDING = new Object();
+    private static final Executor DIRECT = Runnable::run;
     private static final ThreadPoolExecutor calls = new ThreadPoolExecutor(0, THREADS, 30, TimeUnit.SECONDS, new SynchronousQueue<>());
     private static final long CHECK_MS = 60_000L;
     private static final Runnable IDLE_CHECK = Bg.quiet("store idle", StoreClient::checkIdle);
@@ -193,6 +196,15 @@ final class StoreClient {
         }
     }
 
+    /** Android forgets a start that a change of the package kills; binding the same link again asks for it anew. */
+    private static boolean bind(Link l) {
+        try {
+            return ctx.bindService(new Intent().setComponent(SERVICE), Context.BIND_AUTO_CREATE, DIRECT, l);
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
     private static IBinder connect() throws Server.Failure, InterruptedException {
         synchronized (BINDING) {
             Link l = link;
@@ -204,13 +216,12 @@ final class StoreClient {
             if (!Services.store()) throw new Server.Failure("rejected", "Popcan Store is off");
             l = new Link();
             link = l;
-            boolean bound;
-            try {
-                bound = ctx.bindService(new Intent().setComponent(SERVICE), Context.BIND_AUTO_CREATE, Runnable::run, l);
-            } catch (SecurityException e) {
-                bound = false;
-            }
+            boolean bound = bind(l);
             boolean answered = bound && l.ready.await(BIND_SECONDS, TimeUnit.SECONDS);
+            for (int i = 1; i < BINDS && bound && !answered; i++) {
+                bind(l);
+                answered = l.ready.await(BIND_SECONDS, TimeUnit.SECONDS);
+            }
             IBinder b = l.binder;
             if (b != null && link == l) {
                 armIdleCheck();
