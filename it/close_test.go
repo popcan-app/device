@@ -138,10 +138,14 @@ func TestCloseIsASwipe(t *testing.T) {
 		closes(t, ctx, "the call is over", app)
 	})
 	t.Run("the moment it starts, and opened again", func(t *testing.T) {
-		probe(t, d.ID, url.Values{"reader": {""}})
-		closes(t, ctx, "while it starts", app)
-		probeUp(t, 0)
-		closes(t, ctx, "the next one", app)
+		for range 5 {
+			if _, err := dev.DisplayLaunch(ctx, proto.DisplayLaunch{Display: d.ID, Package: probePkg}); err != nil {
+				t.Fatal(err)
+			}
+			closes(t, ctx, "while it starts", app)
+			probeUp(t, 0)
+			closes(t, ctx, "the next one", app)
+		}
 	})
 	t.Run("without a task", func(t *testing.T) {
 		if r := closeApp(t, ctx, app); !r.Closed || r.Tasks != 0 || r.Running {
