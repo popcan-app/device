@@ -35,6 +35,14 @@ final class PlatformClose {
         Set<String> home = Set.of(), keyboards = Set.of();
     }
 
+    interface Look {
+        Seen now() throws Exception;
+    }
+
+    interface Thaw {
+        void run() throws Exception;
+    }
+
     static String refusal(String pkg, int user, int uid, String own) {
         if (pkg.equals(own)) return "the system app can't do that to itself";
         if (uid % PER_USER < FIRST_APP) return "cannot close system package " + pkg;
@@ -50,6 +58,14 @@ final class PlatformClose {
         if (s.services.contains(uid)) return "service";
         if (s.home.contains(pkg)) return "home";
         return s.keyboards.contains(pkg) ? "keyboard" : null;
+    }
+
+    /** Asks again after the thaw, which takes long enough for the app to come to the front, to ring or to play. */
+    static String keptTwice(String pkg, int user, int uid, Look look, Thaw thaw) throws Exception {
+        String kept = kept(pkg, user, uid, look.now());
+        if (kept != null) return kept;
+        thaw.run();
+        return kept(pkg, user, uid, look.now());
     }
 
     /** The packages of Android's list of input methods: pkg/.Name;subtype;subtype:pkg/.Name. */

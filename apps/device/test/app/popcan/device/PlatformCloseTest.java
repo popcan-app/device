@@ -35,7 +35,18 @@ public final class PlatformCloseTest {
         s.tasks = List.of(tasks);
     }
 
-    public static void main(String[] args) {
+    private static void twice(String what, String want, String calls, PlatformClose.Seen... looks) throws Exception {
+        StringBuilder did = new StringBuilder();
+        int[] n = {0};
+        String got = PlatformClose.keptTwice(APP, 0, UID, () -> {
+            did.append("look ");
+            return looks[n[0]++];
+        }, () -> did.append("thaw "));
+        same(what, want, got);
+        same(what + ", in this order", calls, did.toString());
+    }
+
+    public static void main(String[] args) throws Exception {
         kept("nothing", null, s -> {});
         kept("in front where somebody looks", "front", s -> front(s, 0, task(0, 0, true, APP)));
         kept("its screen over another app's task", "front", s -> front(s, 0, task(0, 0, true, "org.example.other", APP)));
@@ -90,6 +101,12 @@ public final class PlatformCloseTest {
             all(s);
             s.calling = s.playing = s.services = Set.of();
         });
+
+        PlatformClose.Seen quiet = new PlatformClose.Seen(), loud = new PlatformClose.Seen();
+        loud.playing = Set.of(UID);
+        twice("playing at once", "playing", "look ", loud);
+        twice("playing since the thaw", "playing", "look thaw look ", quiet, loud);
+        twice("quiet all along", null, "look thaw look ", quiet, quiet);
 
         same("one keyboard", Set.of("a.b"), PlatformClose.keyboards("a.b/.Keys"));
         same("several with subtypes", Set.of("a.b", "c.d"), PlatformClose.keyboards("a.b/.Keys;12;-7:c.d/c.d.Ime"));

@@ -377,7 +377,7 @@ may change.
 | `apps.clearCache` | `{package, user?=0}` | `{package, user?}`: deletes its cache directories only |
 | `apps.running` | `{package?, user?}` | `{processes:[{process, pid, uid, packages, importance, user?, frozen?}]}`: every running app process, sorted by pid; `frozen:true` (feature `appFrozen`) while Android's freezer holds it |
 | `apps.freeze` | `{package, user?=0, frozen?=true}` | `{package, user?, frozen, pids}`: freezes or unfreezes an app's running processes (`appFreeze`) |
-| `apps.close` | `{package, user?=0, watched?=[display]}` | `{package, user?, closed, tasks, running, kept?}`: removes the app's tasks and lets its process go, as a swipe in the recent apps; with `kept` nothing was changed (`appClose`, [Closing an app](#closing-an-app)) |
+| `apps.close` | `{package, user?=0, watched?=[display]}` | `{package, user?, closed, tasks, running, kept?}`: removes the app's tasks and lets its process go, as a swipe in the recent apps; with `kept` no task was touched (`appClose`, [Closing an app](#closing-an-app)) |
 | `profiles.list` | | `{profiles:[{user, type, name, running, storage}]}`: lists Android user 0 and clone profiles; `storage` says whether its shared storage is mounted (`profiles`) |
 | `profiles.ensure` | `{user? \| name?, fresh?=false}` | `{user, type, name, running, storage, created}`: ensures a running clone profile and waits up to 10 s for its shared storage; with `storage:false` it runs without it (`profiles`) |
 | `profiles.remove` | `{user}` | `{user, removed}`: deletes a clone profile (`profiles`); once Android has dropped the user, the phone's NFC forgets the cards of its apps |
@@ -2343,7 +2343,7 @@ The answer comes once the tasks and processes are gone, after 2 s at most:
 
 - `closed`: no task is left. `tasks` is how many were removed, 0 when the app had none.
 - `running`: a process is still there, because Android needs it (a service another app uses, for example) or something started it again. `closed:true, running:true` is a success.
-- `kept`: why the app was left alone. Then `closed` is false, `tasks` is 0 and nothing was changed: a frozen app is still frozen. The first that applies:
+- `kept`: why the app was left alone. Then `closed` is false, `tasks` is 0 and no task was touched: a frozen app is still frozen, unless the reason only came up while it was being thawed, since the phone looks again right before it removes the tasks. The first that applies:
 
 | `kept` | When |
 |---|---|

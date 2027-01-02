@@ -42,9 +42,8 @@ final class Close {
         Set<Integer> watched = watched(p);
         JSONObject out = new JSONObject().put("package", pkg);
         if (user != 0) out.put("user", user);
-        String kept = PlatformClose.kept(pkg, user, uid, seen(c, pkg, user, watched));
+        String kept = PlatformClose.keptTwice(pkg, user, uid, () -> seen(c, pkg, user, watched), () -> thaw(pkg, user));
         if (kept != null) return out.put("closed", false).put("tasks", 0).put("running", Apps.runs(c, pkg, user)).put("kept", kept);
-        thaw(pkg, user);
         Set<Integer> tasks = tasks(c, pkg, user);
         for (int t : tasks) Browser.removeTask(t);
         ActivityManager am = Profiles.as(c, user).getSystemService(ActivityManager.class);

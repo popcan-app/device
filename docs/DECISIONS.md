@@ -1854,7 +1854,7 @@ An app that never answers gets its waiting and new jobs back as failed after two
 
 - **Why.** Popcan closes the apps its automations opened. `apps.stop` puts an app into Android's stopped state, in which it gets no push and no alarm until somebody opens it again. `apps.freeze` leaves it open.
 - **What.** `apps.close` removes the app's tasks and then calls `killBackgroundProcesses`, which ends only processes Android may take at any time.
-- **Who decides.** The server knows who opened the app and who looks at which display; the phone knows calls, sound, foreground services, the home screen and keyboards. It checks these in the same call, so nothing changes between an answer and the act.
+- **Who decides.** The server knows who opened the app and who looks at which display; the phone knows calls, sound, foreground services, the home screen and keyboards. It checks these in the same call, and once more after the thaw, right before the tasks go: a thaw may take seconds, in which the app can come to the front or ring.
 - **Foreground services come from Android's list of running services, not from notifications.** An app may have its notifications switched off.
 - **`KILL_ALL_BACKGROUND_PROCESSES`** is new. Without it Android answers `killBackgroundProcesses` for another app by doing nothing but a line in its log, even to the system app. The wait for a stopped Chromium before its sessions are deleted (`Browser.whileStopped`) relied on that call too and never ended a process.
 - **`MEDIA_CONTENT_CONTROL`** is new. A notification listener sees the media sessions of its own user only, and clones have theirs.
