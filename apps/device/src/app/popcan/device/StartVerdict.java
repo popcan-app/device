@@ -1,7 +1,9 @@
 package app.popcan.device;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,18 +36,33 @@ final class StartVerdict {
         }
     }
 
+    /** The task in front of a display. */
+    static final class Front {
+        final int task, activities;
+        final String top;
+
+        Front(int task, int activities, String top) {
+            this.task = task;
+            this.activities = activities;
+            this.top = top;
+        }
+    }
+
     final long began;
     private final long from;
     private final String process;
+    private final Front before;
+    private final Set<Integer> brought = new HashSet<>();
     private long alive = -1, gone = -1;
     private long touched = Long.MAX_VALUE;
     private boolean told;
 
-    /** began is the clock of the exit records, from the one of step. */
-    StartVerdict(long began, long from, String process) {
+    /** began is the clock of the exit records, from the one of step; before is what was in front, null for none. */
+    StartVerdict(long began, long from, String process, Front before) {
         this.began = began;
         this.from = from;
         this.process = process;
+        this.before = before;
     }
 
     Step step(long now, boolean shown, List<Exit> exits) {
@@ -67,6 +84,16 @@ final class StartVerdict {
     /** Somebody did something on the display. Before the app was there it can't be what the app ended by. */
     void touched(long at) {
         if (told) touched = Math.min(touched, at);
+    }
+
+    /** A start brought this task of another app to the front. */
+    void brought(int task) {
+        brought.add(task);
+    }
+
+    /** Whether the app opened what is in front now. When an app only goes away, what was there before comes back as it was. */
+    boolean passedOn(Front now) {
+        return before == null || now.task != before.task || brought.contains(now.task) || now.activities > before.activities || !now.top.equals(before.top);
     }
 
     /** The end that counts: of the process that was started, else of another one of the app. Null when it is no failure. */

@@ -33,7 +33,7 @@ public final class StartVerdictTest {
     }
 
     private static String run(long touch, Life life, StartVerdict.Exit... exits) {
-        StartVerdict v = new StartVerdict(BEGAN, 0, APP);
+        StartVerdict v = new StartVerdict(BEGAN, 0, APP, null);
         StringBuilder out = new StringBuilder();
         for (long t = 250; t <= 30000; t += 250) {
             if (t == touch) v.touched(BEGAN + t);
@@ -45,6 +45,12 @@ public final class StartVerdictTest {
             if (s != StartVerdict.Step.STARTED) return out.toString().trim();
         }
         return out.append("never over").toString();
+    }
+
+    private static boolean passedOn(int task, int activities, String top, int... brought) {
+        StartVerdict v = new StartVerdict(BEGAN, 0, APP, new StartVerdict.Front(119, 1, "a/.Main"));
+        for (int b : brought) v.brought(b);
+        return v.passedOn(new StartVerdict.Front(task, activities, top));
     }
 
     public static void main(String[] args) {
@@ -61,7 +67,7 @@ public final class StartVerdictTest {
         same("one the owner closes after a part of it failed", run(t -> t < 8000, exit(2000, SIDE, CRASH), exit(8000, APP, STOPPED)), "1250:STARTED 15000:OVER");
         same("the end of the run before", run(t -> false, exit(-20, APP, CRASH)), "15000:OVER");
 
-        StartVerdict v = new StartVerdict(BEGAN, 0, APP);
+        StartVerdict v = new StartVerdict(BEGAN, 0, APP, null);
         StartVerdict.Exit first = exit(50, APP, CRASH), second = exit(90, SIDE, QUIT);
         same("the process that was started counts", v.exit(List.of(second, first)), first);
         same("another one when it is alone", v.exit(List.of(second)), second);
@@ -72,6 +78,14 @@ public final class StartVerdictTest {
         same("one that fails after a touch", touched(5000, CRASH), "1250:STARTED 9000:CLOSED");
         same("a touch after its end", touched(6250, QUIT), "1250:STARTED 9000:CLOSED");
         same("a touch before it was there", touched(500, QUIT), "1250:STARTED 9000:CLOSED");
+
+        same("back to what was there", passedOn(119, 1, "a/.Main"), false);
+        same("another task", passedOn(120, 1, "a/.Main"), true);
+        same("one more screen in what was there", passedOn(119, 2, "a/.Main"), true);
+        same("another screen in what was there", passedOn(119, 1, "a/.Page"), true);
+        same("what was there, opened by it", passedOn(119, 1, "a/.Main", 119), true);
+        same("something else opened, then back", passedOn(119, 1, "a/.Main", 118), false);
+        same("opened from the home screen", new StartVerdict(BEGAN, 0, APP, null).passedOn(new StartVerdict.Front(119, 1, "a/.Main")), true);
 
         String log = "FATAL EXCEPTION: main\nProcess: com.example.bank, PID: 7\n"
                 + "java.lang.RuntimeException: Unable to start: com.example.bank.Shield: mail me@example.com\n\tat android.app.ActivityThread.main(ActivityThread.java:1)\n"

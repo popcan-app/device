@@ -2,6 +2,7 @@ package app.popcan.device;
 
 import android.app.ActivityManager;
 import android.app.ApplicationExitInfo;
+import android.app.TaskStackListener;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
@@ -22,10 +23,10 @@ final class Starts {
     private static final class Start {
         final Context context;
         final String key, pkg, process;
-        final int user, uid, display, before;
+        final int user, uid, display;
         final StartVerdict verdict;
 
-        Start(Context context, String pkg, String process, int user, int uid, int display, int before, StartVerdict verdict) {
+        Start(Context context, String pkg, String process, int user, int uid, int display, StartVerdict verdict) {
             this.context = context;
             this.key = user + ":" + pkg;
             this.pkg = pkg;
@@ -33,7 +34,6 @@ final class Starts {
             this.user = user;
             this.uid = uid;
             this.display = display;
-            this.before = before;
             this.verdict = verdict;
         }
     }
@@ -50,13 +50,13 @@ final class Starts {
         try {
             Context as = Profiles.as(c, user);
             ActivityInfo a = as.getPackageManager().getActivityInfo(what, 0);
-            ActivityManager.RunningTaskInfo front = front(c, display, c.getPackageName());
-            Start s = new Start(as, pkg, a.processName == null ? pkg : a.processName, user, a.applicationInfo.uid, display, front == null ? -1 : front.taskId,
-                    new StartVerdict(System.currentTimeMillis(), SystemClock.elapsedRealtime(), a.processName == null ? pkg : a.processName));
+            Start s = new Start(as, pkg, a.processName == null ? pkg : a.processName, user, a.applicationInfo.uid, display,
+                    new StartVerdict(System.currentTimeMillis(), SystemClock.elapsedRealtime(), a.processName == null ? pkg : a.processName, seen(front(c, display, c.getPackageName()))));
             synchronized (starts) {
                 starts.put(s.key, s);
                 if (watching) return;
                 watching = true;
+                listen(true);
             }
             Thread t = new Thread(() -> run(c), "popcan-starts");
             t.setDaemon(true);
@@ -74,6 +74,24 @@ final class Starts {
         }
     }
 
+    private static final TaskStackListener BROUGHT = new TaskStackListener() {
+        @Override
+        public void onActivityRestartAttempt(ActivityManager.RunningTaskInfo t, boolean home, boolean cleared, boolean visible) {
+            synchronized (starts) {
+                for (Start s : starts.values()) if (Browser.display(t) == s.display && !of(s, t)) s.verdict.brought(t.taskId);
+            }
+        }
+    };
+
+    private static void listen(boolean on) {
+        try {
+            Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
+            atm.getClass().getMethod(on ? "registerTaskStackListener" : "unregisterTaskStackListener", Class.forName("android.app.ITaskStackListener")).invoke(atm, BROUGHT);
+        } catch (ReflectiveOperationException e) {
+            Log.w(App.TAG, "listen to the tasks: " + e);
+        }
+    }
+
     private static void run(Context c) {
         for (;;) {
             SystemClock.sleep(StartVerdict.EVERY_MS);
@@ -81,6 +99,7 @@ final class Starts {
             synchronized (starts) {
                 if (starts.isEmpty()) {
                     watching = false;
+                    listen(false);
                     return;
                 }
                 now = new ArrayList<>(starts.values());
@@ -188,10 +207,17 @@ final class Starts {
         return front;
     }
 
-    /** Another app is in front that was not there before the start: this one opened it and left. */
+    private static StartVerdict.Front seen(ActivityManager.RunningTaskInfo t) {
+        return t == null ? null : new StartVerdict.Front(t.taskId, t.numActivities, t.topActivity.flattenToString());
+    }
+
+    /** Another app is in front, and this one opened it before it left. */
     private static boolean passedOn(Context c, Start s) {
         ActivityManager.RunningTaskInfo front = front(c, s.display, null);
-        return front != null && !of(s, front) && front.taskId != s.before && !front.topActivity.getPackageName().equals(c.getPackageName());
+        if (front == null || of(s, front) || front.topActivity.getPackageName().equals(c.getPackageName())) return false;
+        synchronized (starts) {
+            return s.verdict.passedOn(seen(front));
+        }
     }
 
     private static List<String> chain(Start s, StartVerdict.Exit e) {

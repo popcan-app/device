@@ -2379,7 +2379,7 @@ Feature `appEnded`. The system app follows every start made with `display.launch
 | `quit` | it ended its own process; `status` is the exit code |
 | `ended` | a signal (`status`) ended it, or it could not be initialised; who sent the signal is not known |
 
-An app stopped by the owner, by Popcan, for an update or for a changed permission gives no event, also when another process of it failed before. Neither does one that ends without an error (`quit`, `ended`) after somebody did something on its display while it ran, or after it opened another app. A start that is followed by another one of the same app gives no event of its own.
+An app stopped by the owner, by Popcan, for an update or for a changed permission gives no event, also when another process of it failed before. Neither does one that ends without an error (`quit`, `ended`) after somebody did something on its display while it ran, or after it opened another app, also one that was there before the start. An app that only goes back to what was there before is told. A start that is followed by another one of the same app gives no event of its own.
 
 `error` is the class of the exception, at most 200 characters, from the log of the crash; its message may hold personal data and is never sent. `own:true` states one fact: that class is neither Android's nor Kotlin's or AndroidX's. An app that refuses a phone usually ends this way, but Android does not say why an app ended, so neither does this protocol. `error` and `own` come from the app and are untrusted.
 

@@ -124,5 +124,53 @@ public final class Ends {
         }
     }
 
+    public static class Over extends Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            startActivity(second("MainActivity"));
+            new Handler(Looper.getMainLooper()).postDelayed(() -> System.exit(0), 50);
+        }
+    }
+
+    public static class Hurry extends Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            startActivity(second("MainActivity"));
+            System.exit(0);
+        }
+    }
+
+    public static class Page extends Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            startActivity(second("Ends$Back"));
+            new Handler(Looper.getMainLooper()).postDelayed(() -> System.exit(0), 50);
+        }
+    }
+
+    public static class Exit extends Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> System.exit(0), 300);
+        }
+    }
+
+    public static class Shut extends Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            finishAndRemoveTask();
+            System.exit(0);
+        }
+    }
+
+    private static Intent second(String activity) {
+        return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName("app.popcan.probe.second", "app.popcan.probe." + activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
     private Ends() {}
 }

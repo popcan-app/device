@@ -3,6 +3,8 @@
 package it
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,7 +127,7 @@ func TestStartsOfACopy(t *testing.T) {
 
 func TestAppsThatLeaveAreNoFailure(t *testing.T) {
 	phase(t, "")
-	ctx := ctxFor(t, 3*time.Minute)
+	ctx := ctxFor(t, 6*time.Minute)
 	t.Cleanup(func() {
 		_, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg})
 	})
@@ -141,7 +143,7 @@ func TestAppsThatLeaveAreNoFailure(t *testing.T) {
 		}
 		return sub
 	}
-	gone := func(what string, sub *proto.Subscription) {
+	gone := func(what, activity string, sub *proto.Subscription) {
 		t.Helper()
 		if got, closed := nextEvent[proto.AppEnded](t, sub, proto.EventAppEnded, 8*time.Second); closed {
 			t.Errorf("%s is told as a failure: %+v", what, got)
@@ -151,7 +153,7 @@ func TestAppsThatLeaveAreNoFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, p := range r.Processes {
-			if p.Process == probePkg+":leave" || p.Process == probePkg+":pass" {
+			if p.Process == probePkg+":"+strings.ToLower(activity) {
 				t.Errorf("%s still runs", what)
 			}
 		}
@@ -163,6 +165,51 @@ func TestAppsThatLeaveAreNoFailure(t *testing.T) {
 	if _, err := dev.InputTap(ctx, proto.Tap{X: 500, Y: 1200}); err != nil {
 		t.Fatal(err)
 	}
-	gone("an app that quits at a touch", sub)
-	gone("an app that opens another one and quits", launch("Pass"))
+	gone("an app that quits at a touch", "Leave", sub)
+	gone("an app that opens another one and quits", "Pass", launch("Pass"))
+	gone("an app that opens the one it came from and quits", "Pass", launch("Pass"))
+	second := secondProbe(t)
+	for _, before := range []bool{false, true} {
+		for _, activity := range []string{"Over", "Hurry", "Page"} {
+			secondInFront(t, second, before)
+			gone(fmt.Sprintf("%s with the other app there before %v", activity, before), activity, launch(activity))
+		}
+	}
+}
+
+func TestAppsThatQuitAreToldOverAnotherApp(t *testing.T) {
+	phase(t, "")
+	second := secondProbe(t)
+	t.Cleanup(func() {
+		_, _ = dev.AppsStop(ctxFor(t, time.Minute), proto.PackageRef{Package: probePkg})
+	})
+	for _, before := range []bool{false, true} {
+		for _, activity := range []string{"Exit", "Shut"} {
+			secondInFront(t, second, before)
+			if got, closed := startOf(t, 0, 0, activity, false); !closed || got.Kind != "quit" {
+				t.Errorf("%s with another app there before %v: %+v %v", activity, before, got, closed)
+			}
+		}
+	}
+}
+
+func secondInFront(t *testing.T, second string, there bool) {
+	t.Helper()
+	ctx := ctxFor(t, time.Minute)
+	for _, pkg := range []string{probePkg, second} {
+		if _, err := dev.AppsStop(ctx, proto.PackageRef{Package: pkg}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !there {
+		return
+	}
+	sub := dev.Subscribe(64, "apps.*")
+	defer sub.Close()
+	if _, err := dev.DisplayLaunch(ctx, proto.DisplayLaunch{Package: second}); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := nextEvent[proto.AppStarted](t, sub, proto.EventAppStarted, 20*time.Second); !ok || s.Package != second {
+		t.Fatalf("the other app did not start: %+v %v", s, ok)
+	}
 }

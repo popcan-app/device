@@ -70,6 +70,11 @@
         <activity android:name=".Ends$Back" android:exported="true" android:process=":back" />
         <activity android:name=".Ends$Leave" android:exported="true" android:process=":leave" />
         <activity android:name=".Ends$Pass" android:exported="true" android:process=":pass" />
+        <activity android:name=".Ends$Over" android:exported="true" android:process=":over" />
+        <activity android:name=".Ends$Hurry" android:exported="true" android:process=":hurry" />
+        <activity android:name=".Ends$Page" android:exported="true" android:process=":page" />
+        <activity android:name=".Ends$Exit" android:exported="true" android:process=":exit" />
+        <activity android:name=".Ends$Shut" android:exported="true" android:process=":shut" />
         <activity android:name=".Ends$Door" android:exported="true" android:process=":door" />
         <receiver android:name=".MainActivity$Receiver" android:exported="false" />
         <service android:name=".Stay" android:exported="false" android:foregroundServiceType="dataSync" />
