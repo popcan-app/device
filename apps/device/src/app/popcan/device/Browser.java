@@ -346,7 +346,7 @@ final class Browser {
                 && (n.equals(WINDOW) || n.getClassName().equals("com.google.android.apps.chrome.Main"));
     }
 
-    private static long used(TaskInfo t) {
+    static long used(TaskInfo t) {
         try {
             return TaskInfo.class.getField("lastActiveTime").getLong(t);
         } catch (Exception e) {
@@ -478,12 +478,13 @@ final class Browser {
         disown(c, task);
     }
 
-    static void removeTask(int task) {
+    static boolean removeTask(int task) {
         try {
             Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
-            atm.getClass().getMethod("removeTask", int.class).invoke(atm, task);
+            return (Boolean) atm.getClass().getMethod("removeTask", int.class).invoke(atm, task);
         } catch (Exception e) {
-            Log.w(App.TAG, "close browser window " + task + ": " + e);
+            Log.w(App.TAG, "close window " + task + ": " + e);
+            return false;
         }
     }
 

@@ -21,6 +21,30 @@ type Apps struct {
 	User int   `json:"user,omitempty"`
 }
 
+// AppStarted says that an app Popcan started has run for a second.
+type AppStarted struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Display int    `json:"display"`
+}
+
+// AppEnded says that an app ended within 15 seconds of its start and did not come back.
+type AppEnded struct {
+	Package string `json:"package"`
+	User    int    `json:"user,omitempty"`
+	Display int    `json:"display"`
+	// Kind is crash, missing, memory, silent, quit or ended.
+	Kind string `json:"kind"`
+	// Error is the class of the exception. Own says that it is neither Android's nor a common library's.
+	Error string `json:"error,omitempty"`
+	Own   bool   `json:"own,omitempty"`
+	// Status is the exit code or the signal, as Android has it.
+	Status  int   `json:"status"`
+	AfterMs int64 `json:"afterMs"`
+	// Cleared says that its empty window was still on the screen and was taken away.
+	Cleared bool `json:"cleared"`
+}
+
 type PackageRef struct {
 	Package string `json:"package"`
 	User    int    `json:"user,omitempty"`

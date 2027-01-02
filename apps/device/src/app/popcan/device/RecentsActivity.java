@@ -119,6 +119,8 @@ public class RecentsActivity extends Activity {
 
     private void open(ActivityManager.RecentTaskInfo t) {
         ActivityManager am = getSystemService(ActivityManager.class);
+        ComponentName top = t.topActivity != null ? t.topActivity : t.baseIntent.getComponent();
+        Starts.watch(App.instance, top, Browser.user(t), t.isRunning ? Browser.display(t) : getDisplay().getDisplayId());
         if (t.isRunning) {
             am.moveTaskToFront(t.taskId, 0);
         } else {

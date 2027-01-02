@@ -59,7 +59,7 @@ The first line the server sends on every connection:
 
 ```json
 {"event":"hello","data":{"protocol":"popcan.device","version":1,
- "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","browserSessions","webFetch","downloadsByApp","downloadsRetry","netLog","print","filesSaved","fileUsers","autofillSave","appClose","protectedWindows"],
+ "features":["ime","biometric","recents","apps","contacts","calendar","passkeys","notifications","displays","input","compose","camera","microphone","sensors","location","device","ui","browser","net","packages","nfc","clipboard","isolation","screenshots","launchUri","uiWatchDisplays","screen","files","logs","appdata","appsControl","animations","mitmWindows","caCerts","web","peerUid","isolationSubnets","browserClosed","ready","managementNetworks","dnsSteering","contactsVisibility","contactsGuard","audioOut","appPermissions","appEnabled","appSizes","appAccess","packageExport","packageSigners","imeSuppress","deviceStorage","pendingChoices","guardedBinds","appColors","permissionPolicy","inputSettle","linkSelection","profiles","appFreeze","services","googleAccounts","store","packageUsers","storePage","appUsers","appFrozen","netHeld","autofill","a11yMode","uiBridge","dexopt","uiMoving","agentCalls","uiBrief","fileExpect","calendarAccounts","readingModes","screenFrames","calendarOccurrences","profileLogins","notificationUsers","browserSessions","webFetch","downloadsByApp","downloadsRetry","netLog","print","filesSaved","fileUsers","autofillSave","appClose","protectedWindows","appEnded"],
  "image":{"version":"16-0123456789abcdef0123456789abcdef01234567","android":"16","sdk":36},"uid":10026,"ready":false}}
 ```
 
@@ -206,6 +206,7 @@ Features and what they bring, beyond the methods named after them:
 | `notificationUsers` | `user` in `Notification`, `notification.removed` and every `notifications.*` call that names one, and `notifications.dismiss {all:true}` for one user ([Notifications](#notifications)) |
 | `browserSessions` | `session` in `browser.open`, `browser.opened` and `Page`, `browser.sessions.*`: one session for every display, and separate ones by name ([Browser sessions](#browser-sessions)) |
 | `protectedWindows` | windows with `FLAG_SECURE` show in streams, `display.screenshot` and `ui.capture`; without it they are black there ([Screen streams](#screen-streams)) |
+| `appEnded` | the events `apps.started` and `apps.ended`: how the start of an app went ([Starts of apps](#starts-of-apps)) |
 | `webFetch` | `web.fetch`; only when the installed browser can ([Requests without a page](#requests-without-a-page)) |
 
 ## Requests and replies
@@ -481,6 +482,8 @@ connection of its own counts as a text field, whatever it does with the text.
 | `files.saved` | `{files:[SavedFile], last, more?}`: files on the shared storage became whole ([Saved files](#saved-files)) |
 | `browser.opened` | `{display, taskId, created, url, from?, session?}`: a link was routed to a display's Chromium window ([Browser per display](#browser-per-display)); `url` and `from` come from the app and are untrusted |
 | `browser.closed` | `{display, taskId, reason:"closed"\|"gone"}`: a display's routed Chromium window went away, closed by `browser.close` or `display.remove` (`closed`) or by anything else (`gone`), such as Chromium restarting itself after `device.locale`; checked once a second |
+| `apps.started` | `{package, user?, display}`: an app started by Popcan has run for a second ([Starts of apps](#starts-of-apps)) |
+| `apps.ended` | `{package, user?, display, kind, error?, own?, status, afterMs, cleared}`: it ended at its start |
 | `clipboard.changed` | `Clip`: the primary clip changed, from an app or from `clipboard.set` |
 | `packages.progress` | `{id, stage:"inspecting"\|"writing"\|"committing"\|"obb", bytes?, total?}`: at most two a second while writing |
 | `packages.installed` | `{id, package, format, versionCode, versionName?, splits, obb?, ms}` |
@@ -2358,6 +2361,29 @@ The fields:
 What keeps one user's copy does not keep another's. Muted video without a media session isn't recognised, and an app whose foreground service never ends always stays. `playing` and `service` of a frozen app can't change until it is thawed.
 
 Errors: `bad_params`; `not_found` for an app or a user that isn't there; `rejected` for the system app, packages with a system uid and the main user's Chromium, whose windows `browser.close` closes; `not_ready` while the notification listener isn't connected. If one of the checks fails, nothing is closed.
+### Starts of apps
+
+Feature `appEnded`. The system app follows every start made with `display.launch`, `apps.launch` or its recents screen for up to 15 seconds, without holding up the answer of the call. Starts from a notification, a link on the phone or another app are not followed, nor is Chromium's own window.
+
+- `apps.started`: the process of the app's window has run for one second. The app is still followed, so an `apps.ended` can come after it.
+- `apps.ended`: Android recorded the end of a process of the app after the start, and for three seconds the process its window belongs to was not running. An app that starts itself again gives no such event, nor does one that only opened another app.
+
+`kind` comes from Android's exit record alone:
+
+| `kind` | Android says |
+|---|---|
+| `crash` | a crash of Java or native code |
+| `missing` | a crash by `UnsatisfiedLinkError`, `NoClassDefFoundError`, `ClassNotFoundException` or `Resources$NotFoundException` |
+| `memory` | killed for lack of memory, or a crash by `OutOfMemoryError` |
+| `silent` | it did not answer |
+| `quit` | it ended its own process; `status` is the exit code |
+| `ended` | a signal (`status`) ended it, or it could not be initialised; who sent the signal is not known |
+
+An app stopped by the owner, by Popcan, for an update or for a changed permission gives no event, also when another process of it failed before. Neither does one that ends without an error (`quit`, `ended`) after somebody did something on its display while it ran, or after it opened another app. A start that is followed by another one of the same app gives no event of its own.
+
+`error` is the class of the exception, at most 200 characters, from the log of the crash; its message may hold personal data and is never sent. `own:true` states one fact: that class is neither Android's nor Kotlin's or AndroidX's. An app that refuses a phone usually ends this way, but Android does not say why an app ended, so neither does this protocol. `error` and `own` come from the app and are untrusted.
+
+`cleared:true`: the window Android kept of the dead app (its splash screen, when the next activity belongs to a process that never started) was still in front on its display, and the device removed that task. The app's data stays.
 
 ### Profiles
 

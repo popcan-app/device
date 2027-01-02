@@ -189,6 +189,7 @@ final class Displays {
         if (p.optBoolean("newTask")) i.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         ActivityOptions o = ActivityOptions.makeBasic().setLaunchDisplayId(id);
         Hwc.boost(id);
+        Starts.watch(c, i.getComponent(), user, id);
         startForUser(c, i, o.toBundle(), user);
         JSONObject out = new JSONObject().put("component", i.getComponent().flattenToShortString());
         if (user != 0) out.put("user", user);

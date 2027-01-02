@@ -109,6 +109,8 @@ const (
 	EventUIPaneTitle           = "ui.paneTitle"
 	EventA11yChanged           = "a11y.changed"
 	EventFilesSaved            = "files.saved"
+	EventAppStarted            = "apps.started"
+	EventAppEnded              = "apps.ended"
 )
 
 type ImeSelection struct {
@@ -325,6 +327,8 @@ var eventTypes = map[string]func() any{
 	EventUIChanged:             func() any { return new(UIChanged) },
 	EventBrowserOpened:         func() any { return new(BrowserOpened) },
 	EventBrowserClosed:         func() any { return new(BrowserClosed) },
+	EventAppStarted:            func() any { return new(AppStarted) },
+	EventAppEnded:              func() any { return new(AppEnded) },
 	EventClipboardChanged:      func() any { return new(Clip) },
 	EventPackagesProgress:      func() any { return new(PackagesProgress) },
 	EventPackagesInstalled:     func() any { return new(PackagesInstalled) },

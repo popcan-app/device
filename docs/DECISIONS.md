@@ -1883,3 +1883,22 @@ An app that never answers gets its waiting and new jobs back as failed after two
 **Rejected.** Turning the flag off in `WindowState.isSecureLocked`, or Android's own switch `mDisableSecureWindows`: every recorder on the phone would see the window then.
 
 **Verified** (amd64, Alpine guest, system app built from this tree in the image of 427f158): a window protected from its start, later and no more, a dialog over it, a protected dialog, a text field with the keyboard open and a protected `SurfaceView` all show in the raw stream and in screenshots, on the main screen and on a second display, for the owner and for an agent. At the same time a recorder with the owner's consent and an accessibility service, both ordinary apps, got black. `TestProtectedWindows` checks the pictures and the stream. **Not verified**: arm64.
+
+## 188. An app that ends at its start is told, and its dead window goes away (2027-01-02, amends 35)
+
+**Why.** Some apps end themselves within a second of their start. Android says nothing on the screen then, and in one case keeps the splash window for ever: the app's `Application` starts an activity of a second process with `NEW_TASK|CLEAR_TASK` before anything of it is visible and ends. Android blocks a background start, makes the task all the same and never starts the process, so nobody draws the window and nobody takes it away. To its owner the phone looks frozen.
+
+**How.** `Starts` follows each start made through the device API or the recents screen for up to 15 seconds, `StartVerdict` decides. Android's own records are the only source: the running processes, the tasks and `ApplicationExitInfo`. Nothing is put into the app and nothing is asked of it.
+
+- **The process of the window counts, not the one that was started.** An app that restarts itself, or hands over to another of its processes, is there as soon as that process runs.
+- **An end needs a record after the start and three seconds without the process.** Shorter waits called an app dead that was starting itself again.
+- **`apps.ended` states what Android recorded.** The class of the exception comes from the crash log, its message never leaves the phone. `own` says only whose class it is. There is no kind "refused": nobody can know that.
+- **An app that was told to leave is no failure.** Many apps end their own process at their own exit button. Once the app has run for a second, a touch or a key on its display explains an end without an error; a crash is told all the same. A touch before that does not count: people tap a splash window that hangs. An app that opens another one and ends is no failure either.
+- **The watch begins right before the start.** The dead task goes under the same lock, and only while no newer start of the app is known, so the window of a second try is never taken for the first one's.
+- **The dead task is removed** when it is the one used last on its display and the process of its window does not run. Whether Android calls it visible is no help: after a boot it says no of a window that hides the whole screen.
+
+**Rejected.** Starting the blocked process after all, or giving apps the right to start from the background: that changes what an app finds on the phone. Hiding anything the app looked at: never. Waiting for the end inside `display.launch`: a good start would wait as well.
+
+**Not covered.** Starts from a notification, a link on the phone or another app; an end after 15 seconds; Android's own dialog about an app that keeps stopping.
+
+**Verified** (amd64, Alpine guest, system app built from this tree in the image of 427f158), `TestStartsOfApps` and `TestStartsOfACopy`: a crash at once, an end by an exception and by `System.exit` with a second process that never starts, a missing library, a crash after six seconds, an app that needs six seconds, one that restarts itself, one that opens another app, an app that quits at a touch, one that opens another app and quits (`TestAppsThatLeaveAreNoFailure`), a second display and a copy in a profile. The verdict came about 3.3 seconds after the start. With the system app before this change every case fails and the splash window was still there after 20 seconds. In some runs Android started the second process after all; then the app is there and no event comes, so the test tries such a case again. **Not verified**: arm64, and a real app that refuses the phone.

@@ -25,7 +25,9 @@ public class Prints extends ContentProvider {
             JSONArray all = p.optJSONArray("events");
             for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i) != null) events.add(all.getJSONObject(i).optString("type"));
             if (!PrintTouch.begins(method, p.optString("action"), events)) return h.handle(p);
-            PrintTouch.Act act = touch.note(displays(method, p), SystemClock.elapsedRealtime());
+            Set<Integer> on = displays(method, p);
+            Starts.touched(on);
+            PrintTouch.Act act = touch.note(on, SystemClock.elapsedRealtime());
             try {
                 return h.handle(p);
             } catch (Server.Failure f) {
@@ -37,6 +39,7 @@ public class Prints extends ContentProvider {
 
     /** For the calls that learn only on their way where they act. */
     static void acted(Set<Integer> displays) {
+        Starts.touched(displays);
         touch.note(displays, SystemClock.elapsedRealtime());
     }
 

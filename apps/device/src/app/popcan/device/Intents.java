@@ -37,6 +37,7 @@ final class Intents {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (p.optBoolean("newTask")) i.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
         Browser.sawApp(r.activityInfo.packageName, display);
+        Starts.watch(c, target, user, display);
         try {
             Displays.startForUser(c, i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle(), user);
         } catch (java.lang.reflect.InvocationTargetException e) {

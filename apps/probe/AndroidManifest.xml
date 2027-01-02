@@ -27,7 +27,7 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.READ_LOGS" />
-    <application android:label="@string/app_name" android:extractNativeLibs="true" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.DeviceDefault.DayNight">
+    <application android:name=".Ends$App" android:label="@string/app_name" android:extractNativeLibs="true" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.DeviceDefault.DayNight">
         <meta-data android:name="fake-signature" android:value="@string/fake_signature" />
         <activity android:name=".PrintActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize">
@@ -58,6 +58,19 @@
         </activity-alias>
         <activity android:name=".WebActivity" android:exported="true" />
         <activity android:name=".CameraActivity" android:exported="true" />
+        <activity android:name=".Ends$Crash" android:exported="true" android:process=":crash" />
+        <activity android:name=".Ends$Plain" android:exported="true" android:process=":plain" />
+        <activity android:name=".Ends$Missing" android:exported="true" android:process=":missing" />
+        <activity android:name=".Ends$Refuse" android:exported="true" android:process=":refuse" />
+        <activity android:name=".Ends$Quit" android:exported="true" android:process=":quit" />
+        <activity android:name=".Ends$Never" android:exported="true" android:process=":never" />
+        <activity android:name=".Ends$Slow" android:exported="true" android:process=":slow" />
+        <activity android:name=".Ends$Late" android:exported="true" android:process=":late" />
+        <activity android:name=".Ends$Again" android:exported="true" android:process=":again" />
+        <activity android:name=".Ends$Back" android:exported="true" android:process=":back" />
+        <activity android:name=".Ends$Leave" android:exported="true" android:process=":leave" />
+        <activity android:name=".Ends$Pass" android:exported="true" android:process=":pass" />
+        <activity android:name=".Ends$Door" android:exported="true" android:process=":door" />
         <receiver android:name=".MainActivity$Receiver" android:exported="false" />
         <service android:name=".Stay" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".Card" android:exported="true" android:permission="android.permission.BIND_NFC_SERVICE">
